@@ -57,10 +57,33 @@ import re
 # as the already-trusted Ms/Rt/D/P/2D series codes. Evidence collected and
 # confirmed before adding -- see the investigation script's output for the
 # full list.
+# "3D" series: found during Phase 2/3 Category B evidence gathering -- 19
+# header-region matches across 10 distinct production documents in 4
+# departments (Health and Family Welfare, Environment/Climate Change and
+# Forests, Water Resources, Industries/Investment Promotion and Commerce),
+# same "G.O.(3D) No.X" structural position as the already-trusted 2D/4D
+# codes, plus corroborating "Read:" citations to other 3D-series orders.
+# Phase 4 punctuation variants (each confirmed with a full-corpus evidence
+# count before adding -- see 3d_series_validation_report.md /
+# punctuation_variant_validation.md):
+#  - ,?\s* after "G.O": a comma directly between "G.O" and the series
+#    bracket ("G.O, (Ms) No. 41") -- 10 header-region matches across 8
+#    departments.
+#  - [({]\s*[({]? for the opening bracket: OCR occasionally doubles the
+#    opening character ("G.O.{(Ms).No.34", literally "{" then "(") -- 6
+#    header-region matches across 5 departments. Only the opening side is
+#    widened; no doubled closing bracket was ever observed.
+#  - the (?<=(?:19|20)[0-9]{2}) leading alternative: a G.O. line glued
+#    directly onto the end of a preceding date with no separator
+#    ("...2025G.O.(Ms).No.12") -- \bG can never match here since a digit and
+#    a letter are both \w characters with no boundary between them; this
+#    lookbehind fires specifically (and only) when the four characters
+#    immediately before "G" are a 19xx/20xx year. 2 header-region matches.
 GO_NUMBER_FULL = re.compile(
     r"""
-    \bG\s*\.?\s*[O0]\.?\s*                # G.O. (or G.0. / G .0. -- OCR O/0 confusion, misplaced space)
-    (?:[({]\s*(?P<series>Ms|MS|Rt|RT|D|P|2D|4D)\s*\.?\s*[)}]|(?P<series2>Ms|MS|Rt|RT|D|P)\s*[.,])?  # (Ms) / {Ms.) / Ms. / Ms, / (4D)
+    (?:\bG|(?<=(?:19|20)[0-9]{2})G)\s*\.?\s*[O0]\.?\s*,?\s*  # G.O. (or G.0. / G .0. / G.O, -- OCR O/0 confusion, misplaced space,
+                                                              # stray comma), plus the boundary carve-out for a date-glued header
+    (?:[({]\s*[({]?\s*(?P<series>Ms|MS|Rt|RT|D|P|2D|3D|4D)\s*\.?\s*[)}]|(?P<series2>Ms|MS|Rt|RT|D|P)\s*[.,])?  # (Ms) / {(Ms) / {Ms.) / Ms. / Ms, / (3D) / (4D)
     [\s.,]*(?:No\.?|Number)?[\s:]*
     (?P<number>[0-9]{1,5})
     (?:\s*[/,]?\s*(?P<year>(?:19|20)[0-9]{2}))?
@@ -85,14 +108,40 @@ ORDER_NUMBER_LOOSE = re.compile(
 GO_NUMBER_DOUBLE_MISREAD = re.compile(
     r"""
     \b0\s*\.?\s*[O06]\.?\s*
-    [({]\s*(?P<series>Ms|MS|Rt|RT|D|P|2D|4D)\s*\.?\s*[)}]
+    [({]\s*(?P<series>Ms|MS|Rt|RT|D|P|2D|3D|4D)\s*\.?\s*[)}]
     \s*\.?\s*No\.?\s*
     (?P<number>[0-9]{1,5})
     """,
     re.IGNORECASE | re.VERBOSE,
 )
 
-GO_SERIES_LABELS = {"MS": "Ms", "RT": "Rt", "D": "D", "P": "P", "2D": "2D", "4D": "4D"}
+GO_SERIES_LABELS = {"MS": "Ms", "RT": "Rt", "D": "D", "P": "P", "2D": "2D", "3D": "3D", "4D": "4D"}
+
+# ---------------------------------------------------------------------------
+# Tamil numeral normalization
+# ---------------------------------------------------------------------------
+# Found during Phase 3 Category B evidence gathering: OCR occasionally reads
+# a Tamil digit glyph (௦-௯) in place of the equivalent Arabic digit
+# inside a G.O. number line -- e.g. "6௰. (Ms) No. 36" for what a sighted
+# reader would read as "G.O. (Ms) No. 36". A straight 1:1 character mapping
+# keeps every string the same length, so character offsets computed against
+# the normalized text remain valid against the original for evidence
+# purposes -- see metadata.extract_go_number's normalize-then-slice-original
+# approach.
+TAMIL_DIGIT_MAP: dict[str, str] = {
+    "௦": "0", "௧": "1", "௨": "2", "௩": "3", "௪": "4",
+    "௫": "5", "௬": "6", "௭": "7", "௮": "8", "௯": "9",
+}
+_TAMIL_DIGIT_RE = re.compile("[" + "".join(TAMIL_DIGIT_MAP) + "]")
+
+
+def normalize_tamil_numerals(text: str) -> str:
+    """Replaces Tamil digit characters with their Arabic equivalents,
+    1-for-1, so the result is always the same length as `text`. Returns
+    `text` unchanged if it contains no Tamil digits."""
+    if not _TAMIL_DIGIT_RE.search(text):
+        return text
+    return _TAMIL_DIGIT_RE.sub(lambda m: TAMIL_DIGIT_MAP[m.group(0)], text)
 
 # ---------------------------------------------------------------------------
 # Dates

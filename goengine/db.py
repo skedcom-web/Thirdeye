@@ -43,6 +43,16 @@ EXTRACTION_PAGES_PHASE2_COLUMNS: dict[str, str] = {
     "source": "TEXT NOT NULL DEFAULT 'digital'",
 }
 
+# Phase 3 -- Tamil numeral normalization audit trail. `text` is always the
+# untouched OCR/text-layer original; `normalized_text` is populated only
+# when normalization actually changed something (a Tamil digit glyph was
+# replaced), so a reviewer can see exactly which pages were affected and
+# compare both versions, per the zero-hallucination "preserve original
+# evidence" principle -- NULL means "unchanged from `text`", not "unknown".
+EXTRACTION_PAGES_PHASE3_TAMIL_COLUMNS: dict[str, str] = {
+    "normalized_text": "TEXT",
+}
+
 # Modules 1-5 (Phase 3): geography linkage and the operational lifecycle
 # state, distinct from the certification_status *result* columns Phase 2
 # already added.
@@ -290,6 +300,7 @@ def init_db(settings: Settings) -> sqlite3.Connection:
     _ensure_columns(conn, "sources", SOURCES_PHASE2_COLUMNS)
     _ensure_columns(conn, "extractions", EXTRACTIONS_PHASE2_COLUMNS)
     _ensure_columns(conn, "extraction_pages", EXTRACTION_PAGES_PHASE2_COLUMNS)
+    _ensure_columns(conn, "extraction_pages", EXTRACTION_PAGES_PHASE3_TAMIL_COLUMNS)
     conn.executescript(SCHEMA_PHASE3_PATH.read_text(encoding="utf-8"))
     _ensure_columns(conn, "sources", SOURCES_PHASE3_COLUMNS)
     _ensure_columns(conn, "sources", SOURCES_PHASE33_COLUMNS)

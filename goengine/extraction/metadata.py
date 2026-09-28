@@ -156,15 +156,28 @@ def _positional_weight(
 # Field extractors
 # ---------------------------------------------------------------------------
 def extract_go_number(pages: Iterable[PageText]) -> list[FieldCandidate]:
+    """Matches run against a Tamil-numeral-normalized copy of each page's
+    text (see patterns.normalize_tamil_numerals) so a Tamil digit glyph
+    inside a G.O. number line doesn't silently defeat the pattern -- but
+    every stored evidence snippet still slices the page's ORIGINAL text.
+    The normalization is a 1:1 character substitution, so match offsets are
+    valid against both strings; this preserves the real OCR text as
+    evidence per Third Eye's zero-hallucination principle while still
+    recovering the number itself."""
     pages = list(pages)
     region_state = _document_region_state(pages)
     found: list[FieldCandidate] = []
     for page in pages:
-        for match in P.GO_NUMBER_FULL.finditer(page.text):
+        normalized_text = P.normalize_tamil_numerals(page.text)
+        for match in P.GO_NUMBER_FULL.finditer(normalized_text):
             number = match.group("number")
             series_raw = match.group("series") or match.group("series2") or ""
             series = P.GO_SERIES_LABELS.get(series_raw.upper(), series_raw)
-            value = match.group(0).strip()
+            # Sliced from the ORIGINAL page text at the same offsets (the
+            # normalization is 1:1, so this is always valid) rather than
+            # match.group(0) off the normalized copy, so a Tamil-digit
+            # source line is never silently rewritten in the stored value.
+            value = page.text[match.start():match.end()].strip()
             normalized = f"G.O.({series}) No.{number}" if series else f"G.O. No.{number}"
 
             # An explicit series is the strongest signal that this is the
@@ -184,14 +197,14 @@ def extract_go_number(pages: Iterable[PageText]) -> list[FieldCandidate]:
                     method=f"GO_NUMBER_FULL{'+series' if series else ''}@{region}",
                 )
             )
-        for match in P.GO_NUMBER_DOUBLE_MISREAD.finditer(page.text):
+        for match in P.GO_NUMBER_DOUBLE_MISREAD.finditer(normalized_text):
             number = match.group("number")
             series = P.GO_SERIES_LABELS.get(match.group("series").upper(), match.group("series"))
             weight, region = _positional_weight("go_number", page, match.start(), region_state)
             found.append(
                 FieldCandidate(
                     field_name="go_number",
-                    value=match.group(0).strip(),
+                    value=page.text[match.start():match.end()].strip(),
                     normalized_value=f"G.O.({series}) No.{number}",
                     source_page=page.page_number,
                     source_text=_evidence(page.text, match.start(), match.end()),
@@ -548,6 +561,23 @@ def extract_metadata(pages: list[PageText]) -> ExtractedMetadata:
 # ---------------------------------------------------------------------------
 # Persistence
 # ---------------------------------------------------------------------------
+def _persist_normalized_pages(conn: sqlite3.Connection, extraction_id: int, pages: list[PageText]) -> None:
+    """Audit trail for Tamil numeral normalization (Phase 3): writes
+    `extraction_pages.normalized_text` for any page where normalization
+    actually changed something, so both the original OCR text (`text`,
+    never touched) and the normalized text extraction ran against are
+    visible side by side. Idempotent -- re-running recomputes the same
+    value."""
+    for page in pages:
+        normalized = P.normalize_tamil_numerals(page.text)
+        if normalized == page.text:
+            continue
+        conn.execute(
+            "UPDATE extraction_pages SET normalized_text = ? WHERE extraction_id = ? AND page_number = ?",
+            (normalized, extraction_id, page.page_number),
+        )
+
+
 def extract_and_store(
     conn: sqlite3.Connection,
     extraction_id: int,
@@ -575,6 +605,7 @@ def extract_and_store(
         return int(existing["id"])
 
     pages = load_pages(conn, extraction_id)
+    _persist_normalized_pages(conn, extraction_id, pages)
     metadata = extract_metadata(pages)
 
     cur = conn.execute(
