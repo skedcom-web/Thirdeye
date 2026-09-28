@@ -43,6 +43,35 @@ _T = TypeVar("_T")
 _RETRYABLE_EXCEPTIONS = (aiohttp.ClientError, OSError, TimeoutError)
 
 
+class WriteBlocked(RuntimeError):
+    """Raised when Turso rejects a write with its plan/quota "writes are
+    blocked" response, surfaced as a clean, single, catchable type instead
+    of the two different shapes the underlying client can produce for it
+    (see _is_write_blocked). Found and confirmed against a real production
+    outage (2026-09-28): every write operation -- INSERT, UPDATE, DELETE,
+    CREATE TABLE, ALTER TABLE -- failed identically with this condition
+    while reads kept working, and the server's own response was
+    {"code": "BLOCKED", "message": "...writes are blocked..."}.
+
+    This exists so callers whose write is for idempotent bootstrap purposes
+    only (a migration column that may already exist, a seed row that may
+    already be there) can catch this one type and choose to skip rather
+    than let it crash the whole application boot -- see db.py's init_db()."""
+
+
+def _is_write_blocked(exc: Exception) -> bool:
+    if isinstance(exc, libsql_client.LibsqlError):
+        return exc.code == "BLOCKED"
+    # libsql_client's http.py unconditionally does response["result"] on a
+    # 200 response, with no check for an error body -- which is exactly the
+    # shape Turso sends for a blocked write ({"code": "BLOCKED", "message":
+    # ...}, no "result" key). That crashes as a bare KeyError('result')
+    # instead of the LibsqlError the library's own API implies it would
+    # raise. Confirmed directly against production by monkeypatching the
+    # client to print the raw response before this KeyError fires.
+    return isinstance(exc, KeyError) and exc.args == ("result",)
+
+
 def _with_retry(func: Callable[[], _T], *, attempts: int = 4, base_delay: float = 0.5) -> _T:
     last_exc: Exception | None = None
     for attempt in range(attempts):
@@ -52,6 +81,10 @@ def _with_retry(func: Callable[[], _T], *, attempts: int = 4, base_delay: float 
             last_exc = exc
             if attempt < attempts - 1:
                 time.sleep(base_delay * (2**attempt))
+        except Exception as exc:
+            if _is_write_blocked(exc):
+                raise WriteBlocked(str(exc)) from exc
+            raise
     assert last_exc is not None
     raise last_exc
 

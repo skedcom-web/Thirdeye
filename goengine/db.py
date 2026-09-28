@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import sys
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator, TypeVar
 
 from .config import PACKAGE_DIR, Settings
+
+_T = TypeVar("_T")
 
 SCHEMA_PATH = PACKAGE_DIR / "schema.sql"
 SCHEMA_PHASE2_PATH = PACKAGE_DIR / "schema_phase2.sql"
@@ -211,11 +214,42 @@ def connect(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
+def _tolerate_write_blocked(fn: Callable[[], _T], description: str) -> _T | None:
+    """Runs a boot-time schema/seed write, swallowing turso_db.WriteBlocked
+    (2026-09-28 production outage: Turso rejected every write with a
+    plan/quota "writes are blocked" response, and because init_db() ran
+    these writes unconditionally at module-import time, the whole
+    application failed to boot -- not just admin/write features, everything,
+    including the citizen portal). Every write in init_db() is either
+    idempotent DDL (`CREATE TABLE IF NOT EXISTS`, an `ALTER TABLE` gated on
+    the column not already existing) or idempotent seeding (gated on the
+    target being empty, or upserted by natural key) -- so on a database
+    whose schema was already correct before writes got blocked, skipping is
+    safe: it costs a not-yet-applied migration or seed row until writes
+    resume, not correctness of what's already there. Only `WriteBlocked` is
+    swallowed; any other failure (a genuine bad statement, a network error
+    that exhausted retries) still propagates and fails the boot, same as
+    before this existed."""
+    try:
+        return fn()
+    except Exception as exc:
+        from .turso_db import WriteBlocked
+
+        if not isinstance(exc, WriteBlocked):
+            raise
+        print(f"init_db: skipping boot-time write ({description}) -- database writes are blocked: {exc}",
+              file=sys.stderr)
+        return None
+
+
 def _ensure_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
     existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
     for name, ddl_type in columns.items():
         if name not in existing:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl_type}")
+            _tolerate_write_blocked(
+                lambda name=name, ddl_type=ddl_type: conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl_type}"),
+                f"ALTER TABLE {table} ADD COLUMN {name}",
+            )
 
 
 def _seed_tamil_nadu(conn: sqlite3.Connection) -> None:
@@ -292,37 +326,44 @@ def _seed_tamil_nadu(conn: sqlite3.Connection) -> None:
             )
 
 
+def _boot_script(conn: sqlite3.Connection, path: Path) -> None:
+    _tolerate_write_blocked(lambda: conn.executescript(path.read_text(encoding="utf-8")), f"executescript {path.name}")
+
+
 def init_db(settings: Settings) -> sqlite3.Connection:
     settings.ensure_dirs()
     conn = connect(settings.db_path)
-    conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
-    conn.executescript(SCHEMA_PHASE2_PATH.read_text(encoding="utf-8"))
+    _boot_script(conn, SCHEMA_PATH)
+    _boot_script(conn, SCHEMA_PHASE2_PATH)
     _ensure_columns(conn, "sources", SOURCES_PHASE2_COLUMNS)
     _ensure_columns(conn, "extractions", EXTRACTIONS_PHASE2_COLUMNS)
     _ensure_columns(conn, "extraction_pages", EXTRACTION_PAGES_PHASE2_COLUMNS)
     _ensure_columns(conn, "extraction_pages", EXTRACTION_PAGES_PHASE3_TAMIL_COLUMNS)
-    conn.executescript(SCHEMA_PHASE3_PATH.read_text(encoding="utf-8"))
+    _boot_script(conn, SCHEMA_PHASE3_PATH)
     _ensure_columns(conn, "sources", SOURCES_PHASE3_COLUMNS)
     _ensure_columns(conn, "sources", SOURCES_PHASE33_COLUMNS)
-    conn.executescript(SCHEMA_DIAGNOSTICS_PATH.read_text(encoding="utf-8"))
+    _boot_script(conn, SCHEMA_DIAGNOSTICS_PATH)
     _ensure_columns(conn, "crawl_runs", CRAWL_RUNS_DIAGNOSTICS_COLUMNS)
     _ensure_columns(conn, "sources", SOURCES_DIAGNOSTICS_COLUMNS)
     _ensure_columns(conn, "crawl_evidences", ROOT_CAUSE_COLUMNS)
-    conn.executescript(SCHEMA_NETWORK_TESTS_PATH.read_text(encoding="utf-8"))
+    _boot_script(conn, SCHEMA_NETWORK_TESTS_PATH)
     _ensure_columns(conn, "network_connectivity_tests", ROOT_CAUSE_COLUMNS)
     _ensure_columns(conn, "network_connectivity_tests", NETWORK_TEST_COMPARISON_COLUMNS)
-    conn.executescript(SCHEMA_AGENT_PATH.read_text(encoding="utf-8"))
+    _boot_script(conn, SCHEMA_AGENT_PATH)
     _ensure_columns(conn, "ocr_runs", OCR_RUNS_AGENT_COLUMNS)
     _ensure_columns(conn, "documents", DOCUMENTS_AGENT_SYNC_COLUMNS)
     _ensure_columns(conn, "extraction_requests", EXTRACTION_REQUESTS_KIND_COLUMNS)
-    conn.executescript(SCHEMA_CITIZEN_PATH.read_text(encoding="utf-8"))
-    conn.executescript(SCHEMA_DOCUMENT_BLOBS_PATH.read_text(encoding="utf-8"))
-    conn.executescript(SCHEMA_ENGAGEMENT_PATH.read_text(encoding="utf-8"))
+    _boot_script(conn, SCHEMA_CITIZEN_PATH)
+    _boot_script(conn, SCHEMA_DOCUMENT_BLOBS_PATH)
+    _boot_script(conn, SCHEMA_ENGAGEMENT_PATH)
     _ensure_columns(conn, "go_records", GO_RECORDS_IDENTITY_COLUMNS)
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_go_records_url_slug ON go_records(go_url_slug)")
+    _tolerate_write_blocked(
+        lambda: conn.execute("CREATE INDEX IF NOT EXISTS idx_go_records_url_slug ON go_records(go_url_slug)"),
+        "CREATE INDEX idx_go_records_url_slug",
+    )
     _ensure_columns(conn, "go_records", GO_RECORDS_REPUBLISH_COLUMNS)
-    conn.executescript(SCHEMA_REPUBLISH_PATH.read_text(encoding="utf-8"))
-    conn.executescript(SCHEMA_REVIEW_OPS_PATH.read_text(encoding="utf-8"))
+    _boot_script(conn, SCHEMA_REPUBLISH_PATH)
+    _boot_script(conn, SCHEMA_REVIEW_OPS_PATH)
 
     # NOTE: go_identity.backfill_all()/migrate_department_code() used to run
     # here on every boot. Real record creation already computes identity
@@ -338,7 +379,7 @@ def init_db(settings: Settings) -> sqlite3.Connection:
     if "PYTEST_CURRENT_TEST" not in os.environ:
         states_count = conn.execute("SELECT COUNT(*) AS n FROM states").fetchone()["n"]
         if states_count == 0:
-            _seed_tamil_nadu(conn)
+            _tolerate_write_blocked(lambda: _seed_tamil_nadu(conn), "seed Tamil Nadu states/districts")
 
         # registry.seed() is idempotent by source name, so calling it on
         # every boot (not just the first) is what lets a department added to
@@ -347,7 +388,7 @@ def init_db(settings: Settings) -> sqlite3.Connection:
         # department source would silently never appear until a full reset.
         from . import registry
 
-        registry.seed(conn)
+        _tolerate_write_blocked(lambda: registry.seed(conn), "registry.seed")
 
     return conn
 
