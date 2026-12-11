@@ -58,3 +58,27 @@ docker compose -p thirdeye -f compose.yaml -f compose.local.yaml --profile agent
 **Expected result in each database:**
 - states 1, districts 38, sources 41, source_versions 41, system_settings 1 (existing rows are kept);
 - the reconciliation is re-run and appended to this report.
+
+## 5. Executed (11 Dec 2026, about 13:45 UTC, approved by Sitha at 19:04 IST)
+
+**App DB** `thirdeye` (role from `secrets/dev/migrate.env`):
+- Command: `docker compose -p thirdeye -f compose.yaml -f compose.local.yaml --profile migrate run --rm seed`
+- Output: "Seed complete; sources registered: 41".
+
+**Agent DB** `thirdeye_agent`:
+- Command: `docker compose -p thirdeye -f compose.yaml -f compose.local.yaml --profile agent run --rm -e THIRDEYE_DATA_DIR=/tmp/seed --entrypoint python agent-migrate -m goengine.cli seed`
+- Output: "Seed complete; sources registered: 41".
+
+| Check | Rehearsal | `thirdeye` | `thirdeye_agent` |
+|---|---|---|---|
+| states / districts / sources / source_versions / system_settings | 1 / 38 / 41 / 41 / 1 | 1 / 38 / 41 / 41 / 1 | 1 / 38 / 41 / 41 / 1 |
+| departments / go_records / documents | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+| Sources fingerprint (md5 of name, department, URL, type, category, priority, adapter, sorted by name) | `e366cee194996ab40071aeba58597a63` | identical | identical |
+| Districts fingerprint (md5 of name and code, sorted) | `5cfa62933b9004cdb57ac52a5fc8bee0` | identical | identical |
+| Health source | — | id 4, `https://www.tn.gov.in/go.php?dep_id=MTE=&year=MjAyNg==` | id 4, same URL |
+
+**Verdict:** both databases were seeded exactly as rehearsed.
+
+**Rows already present before seeding (kept; nothing was reset):**
+- App DB: Sitha's admin user (1), the bootstrap agent key (1), audit rows (4), engagement events (7: the 2 from my earlier page checks plus Sitha's browsing).
+- Agent DB: none besides `schema_migrations`.
