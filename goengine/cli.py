@@ -54,13 +54,54 @@ def _print_table(headers: list[str], rows: list[list[str]]) -> None:
 # Commands
 # ---------------------------------------------------------------------------
 def cmd_init(args: argparse.Namespace) -> int:
+    """Fresh installation: apply schema migrations, then seed. Never run this
+    before importing existing production data (the import brings the real
+    rows); use `thirdeye migrate up` alone for that."""
+    from . import migrations, seed
+    from .db import connect
+
     settings = _settings(args)
-    with session(settings) as conn:
-        ids = registry.seed(conn) if not args.no_seed else []
-    print(f"Initialised database at {settings.db_path}")
+    settings.ensure_dirs()
+    import psycopg
+
+    with psycopg.connect(migrations.migration_url(), autocommit=True) as raw:
+        done = migrations.up(raw)
+    print(f"Schema migrations applied: {len(done)} (head V{migrations.head():03d})")
+    conn = connect(settings)
+    try:
+        if args.no_seed:
+            seed.seed_defaults(conn)
+        else:
+            seed.seed_all(conn)
+        n = conn.execute("SELECT COUNT(*) AS n FROM sources").fetchone()["n"]
+    finally:
+        conn.close()
     print(f"Document repository    {settings.repository_dir}")
-    if ids:
-        print(f"Seeded {len(ids)} official sources (thirdeye sources list)")
+    print(f"Sources registered     {n}")
+    return 0
+
+
+def cmd_migrate(args: argparse.Namespace) -> int:
+    from . import migrations
+
+    return migrations.main([args.action])
+
+
+def cmd_seed(args: argparse.Namespace) -> int:
+    """Explicit one-off seeding of a FRESH database (see goengine/seed.py)."""
+    from . import seed
+
+    with session(_settings(args)) as conn:
+        existing = conn.execute("SELECT COUNT(*) AS n FROM go_records").fetchone()["n"]
+        if existing and not args.force:
+            print("refusing: this database already holds GO records (use --force to seed anyway)")
+            return 1
+        if args.defaults_only:
+            seed.seed_defaults(conn)
+        else:
+            seed.seed_all(conn)
+        n = conn.execute("SELECT COUNT(*) AS n FROM sources").fetchone()["n"]
+    print(f"Seed complete; sources registered: {n}")
     return 0
 
 
@@ -1576,9 +1617,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("init", help="create the database and seed official sources")
+    p = sub.add_parser("init", help="fresh install: apply schema migrations and seed official sources")
     p.add_argument("--no-seed", action="store_true", help="skip the seed source list")
     p.set_defaults(func=cmd_init)
+
+    p = sub.add_parser("migrate", help="explicit schema migrations (status | up | verify)")
+    p.add_argument("action", choices=["status", "up", "verify"])
+    p.set_defaults(func=cmd_migrate)
+
+    p = sub.add_parser("seed", help="seed a FRESH database (TN geography, official sources, defaults)")
+    p.add_argument("--defaults-only", action="store_true", help="only system defaults")
+    p.add_argument("--force", action="store_true", help="seed even if GO records exist")
+    p.set_defaults(func=cmd_seed)
 
     p = sub.add_parser(
         "backfill-identity",

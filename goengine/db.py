@@ -1,16 +1,22 @@
-"""SQLite connection handling and schema bootstrap."""
+"""Database connection handling (PostgreSQL) and schema-version check.
+
+Schema creation/changes live in goengine/migrations (explicit one-off
+step); seed data in goengine/seed.py. The historical *_COLUMNS maps below
+document how the SQLite schema grew; they are folded into
+migrations/V001__baseline.sql and no longer applied at runtime."""
 
 from __future__ import annotations
 
 import os
-import sqlite3
 import sys
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Iterator, TypeVar
 
+from . import migrations, pg
 from .config import PACKAGE_DIR, Settings
+from .pg import DatabaseError, IntegrityError, OperationalError, PgConnection as Connection  # noqa: F401
 
 _T = TypeVar("_T")
 
@@ -191,27 +197,39 @@ def utcnow() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def connect(db_path: Path) -> sqlite3.Connection:
-    """Local SQLite by default (dev/tests -- unchanged). If
-    TURSO_DATABASE_URL/TURSO_AUTH_TOKEN are set, connects to a remote Turso
-    database instead: the free-tier Render disk this local file would
-    otherwise live on doesn't survive a redeploy, so production points here
-    instead. See goengine/turso_db.py for why it's a remote-only connection
-    (no local replica, no sync() durability gap) and exactly what subset of
-    the sqlite3 API it mirrors."""
+SchemaNotReady = migrations.SchemaNotReady
+
+
+def _database_url(target) -> str | None:
+    if isinstance(target, Settings):
+        return target.database_url or os.environ.get("THIRDEYE_DATABASE_URL") or None
+    if isinstance(target, str) and target.startswith(("postgresql://", "postgres://")):
+        return target
+    return os.environ.get("THIRDEYE_DATABASE_URL") or None
+
+
+def connect(target) -> Connection:
+    """Open a pooled PostgreSQL connection for `target` (a Settings, or a
+    postgresql:// URL). The returned object keeps the sqlite3-style API the
+    code base was written against (see pg.py).
+
+    Legacy path, kept unchanged until Sitha approves the Turso cleanup: with
+    no PostgreSQL URL configured and TURSO_DATABASE_URL/TURSO_AUTH_TOKEN
+    set, this still returns the old Turso shim. The PostgreSQL-dialect SQL
+    in this branch is not supported there; the Docker runtime never sets
+    those variables."""
+    url = _database_url(target)
+    if url:
+        return pg.connect_url(url)
     turso_url = os.environ.get("TURSO_DATABASE_URL")
     turso_token = os.environ.get("TURSO_AUTH_TOKEN")
     if turso_url and turso_token:
         from .turso_db import TursoConnection
 
         return TursoConnection(turso_url, turso_token)  # type: ignore[return-value]
-
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(db_path, isolation_level=None)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA journal_mode = WAL")
-    return conn
+    raise OperationalError(
+        "no database configured: set THIRDEYE_DATABASE_URL to the PostgreSQL connection URL"
+    )
 
 
 def _tolerate_write_blocked(fn: Callable[[], _T], description: str) -> _T | None:
@@ -242,159 +260,23 @@ def _tolerate_write_blocked(fn: Callable[[], _T], description: str) -> _T | None
         return None
 
 
-def _ensure_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
-    existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
-    for name, ddl_type in columns.items():
-        if name not in existing:
-            _tolerate_write_blocked(
-                lambda name=name, ddl_type=ddl_type: conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl_type}"),
-                f"ALTER TABLE {table} ADD COLUMN {name}",
-            )
-
-
-def _seed_tamil_nadu(conn: sqlite3.Connection) -> None:
-    now_ts = utcnow()
-    # Insert State
-    conn.execute(
-        "INSERT OR IGNORE INTO states (name, code, status, active, created_at) VALUES (?, ?, ?, ?, ?)",
-        ("Tamil Nadu", "TN", "ACTIVE", 1, now_ts)
-    )
-    state_row = conn.execute("SELECT id FROM states WHERE code = 'TN'").fetchone()
-    if not state_row:
-        return
-    state_id = state_row["id"]
-
-    # Insert 38 Districts of Tamil Nadu
-    districts = [
-        ("Ariyalur", "AR"), ("Chengalpattu", "CGL"), ("Chennai", "CHN"), ("Coimbatore", "CBE"),
-        ("Cuddalore", "CUD"), ("Dharmapuri", "DPI"), ("Dindigul", "DGL"), ("Erode", "ERD"),
-        ("Kallakurichi", "KKI"), ("Kanchipuram", "KPM"), ("Kanyakumari", "KK"), ("Karur", "KRR"),
-        ("Krishnagiri", "KGI"), ("Madurai", "MDU"), ("Mayiladuthurai", "MYD"), ("Nagapattinam", "NGP"),
-        ("Namakkal", "NKL"), ("Nilgiris", "NIL"), ("Perambalur", "PBL"), ("Pudukkottai", "PDK"),
-        ("Ramanathapuram", "RMD"), ("Ranipet", "RPT"), ("Salem", "SLM"), ("Sivaganga", "SVG"),
-        ("Tenkasi", "TKS"), ("Thanjavur", "TJV"), ("Theni", "TNI"), ("Thoothukudi", "TUT"),
-        ("Tiruchirappalli", "TRY"), ("Tirunelveli", "TNV"), ("Tirupathur", "TPT"), ("Tiruppur", "TPU"),
-        ("Tiruvallur", "TLR"), ("Tiruvannamalai", "TVM"), ("Tiruvarur", "TVR"), ("Vellore", "VEL"),
-        ("Viluppuram", "VPM"), ("Virudhunagar", "VDG")
-    ]
-    for name, code in districts:
-        conn.execute(
-            "INSERT OR IGNORE INTO districts (state_id, name, code, status, certification_status, publication_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (state_id, name, code, "CONFIGURED", "PENDING", "NOT_PUBLISHED", now_ts)
-        )
-
-    # Insert Official Sources from registry
-    from . import registry
-    year = registry._year_param()
-    for spec in registry.SEED_SOURCES:
-        name = spec["name"]
-        department = spec["department"]
-        if "dep_id" in spec:
-            url = f"https://www.tn.gov.in/go.php?dep_id={spec['dep_id']}&year={year}"
-            src_type = "department_site"
-            src_category = "Department Portal"
-            priority = "High"
-        else:
-            url = spec["url"].format(year=year)
-            src_type = spec["source_type"]
-            src_category = spec["source_category"]
-            priority = spec["priority"]
-        
-        adapter = "tn_go_portal"
-        
-        existing = conn.execute("SELECT id FROM sources WHERE name = ?", (name,)).fetchone()
-        if existing is None:
-            host = url.split("//")[-1].split("/")[0]
-            cur = conn.execute(
-                """
-                INSERT INTO sources
-                    (name, department, url, host, source_type, adapter, active,
-                     crawl_frequency, priority, source_category, state_id, discovery_method, lifecycle_status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, 1, 'daily', ?, ?, ?, 'listing_page', 'ACTIVE', ?)
-                """,
-                (name, department, url, host, src_type, adapter, priority, src_category, state_id, now_ts)
-            )
-            source_id = cur.lastrowid
-            conn.execute(
-                """
-                INSERT INTO source_versions
-                    (source_id, version, name, department, url, discovery_method, active,
-                     crawl_frequency, changed_by, changed_at, change_reason)
-                VALUES (?, 1, ?, ?, ?, 'listing_page', 1, 'daily', 'system', ?, 'initial seed')
-                """,
-                (source_id, name, department, url, now_ts)
-            )
-
-
-def _boot_script(conn: sqlite3.Connection, path: Path) -> None:
-    _tolerate_write_blocked(lambda: conn.executescript(path.read_text(encoding="utf-8")), f"executescript {path.name}")
-
-
-def init_db(settings: Settings) -> sqlite3.Connection:
+def init_db(settings: Settings) -> Connection:
+    """Open a connection and confirm the schema is at the version this code
+    expects. Unlike the SQLite era, this performs NO schema changes and NO
+    seeding: those are explicit one-off steps (`thirdeye migrate up`,
+    `thirdeye seed`), never something every process start does."""
     settings.ensure_dirs()
-    conn = connect(settings.db_path)
-    _boot_script(conn, SCHEMA_PATH)
-    _boot_script(conn, SCHEMA_PHASE2_PATH)
-    _ensure_columns(conn, "sources", SOURCES_PHASE2_COLUMNS)
-    _ensure_columns(conn, "extractions", EXTRACTIONS_PHASE2_COLUMNS)
-    _ensure_columns(conn, "extraction_pages", EXTRACTION_PAGES_PHASE2_COLUMNS)
-    _ensure_columns(conn, "extraction_pages", EXTRACTION_PAGES_PHASE3_TAMIL_COLUMNS)
-    _boot_script(conn, SCHEMA_PHASE3_PATH)
-    _ensure_columns(conn, "sources", SOURCES_PHASE3_COLUMNS)
-    _ensure_columns(conn, "sources", SOURCES_PHASE33_COLUMNS)
-    _boot_script(conn, SCHEMA_DIAGNOSTICS_PATH)
-    _ensure_columns(conn, "crawl_runs", CRAWL_RUNS_DIAGNOSTICS_COLUMNS)
-    _ensure_columns(conn, "sources", SOURCES_DIAGNOSTICS_COLUMNS)
-    _ensure_columns(conn, "crawl_evidences", ROOT_CAUSE_COLUMNS)
-    _boot_script(conn, SCHEMA_NETWORK_TESTS_PATH)
-    _ensure_columns(conn, "network_connectivity_tests", ROOT_CAUSE_COLUMNS)
-    _ensure_columns(conn, "network_connectivity_tests", NETWORK_TEST_COMPARISON_COLUMNS)
-    _boot_script(conn, SCHEMA_AGENT_PATH)
-    _ensure_columns(conn, "ocr_runs", OCR_RUNS_AGENT_COLUMNS)
-    _ensure_columns(conn, "documents", DOCUMENTS_AGENT_SYNC_COLUMNS)
-    _ensure_columns(conn, "extraction_requests", EXTRACTION_REQUESTS_KIND_COLUMNS)
-    _boot_script(conn, SCHEMA_CITIZEN_PATH)
-    _boot_script(conn, SCHEMA_DOCUMENT_BLOBS_PATH)
-    _boot_script(conn, SCHEMA_ENGAGEMENT_PATH)
-    _ensure_columns(conn, "go_records", GO_RECORDS_IDENTITY_COLUMNS)
-    _tolerate_write_blocked(
-        lambda: conn.execute("CREATE INDEX IF NOT EXISTS idx_go_records_url_slug ON go_records(go_url_slug)"),
-        "CREATE INDEX idx_go_records_url_slug",
-    )
-    _ensure_columns(conn, "go_records", GO_RECORDS_REPUBLISH_COLUMNS)
-    _boot_script(conn, SCHEMA_REPUBLISH_PATH)
-    _boot_script(conn, SCHEMA_REVIEW_OPS_PATH)
-
-    # NOTE: go_identity.backfill_all()/migrate_department_code() used to run
-    # here on every boot. Real record creation already computes identity
-    # inline at parse time (see extract_and_store/correct_field), so this
-    # was only ever a legacy-data safety net -- but compute_identity() does
-    # 2-3 network round trips per record, and at real production scale
-    # (thousands of records still missing identity, against a remote Turso
-    # database) that turned a boot into a multi-minute operation, which
-    # reads as a hung/crashed app to any platform's health check. Run it
-    # explicitly instead: `python -m goengine.cli backfill-identity`.
-
-    # Automatically seed Tamil Nadu if table is empty and we are not in test mode
-    if "PYTEST_CURRENT_TEST" not in os.environ:
-        states_count = conn.execute("SELECT COUNT(*) AS n FROM states").fetchone()["n"]
-        if states_count == 0:
-            _tolerate_write_blocked(lambda: _seed_tamil_nadu(conn), "seed Tamil Nadu states/districts")
-
-        # registry.seed() is idempotent by source name, so calling it on
-        # every boot (not just the first) is what lets a department added to
-        # SEED_SOURCES after the database was already seeded actually reach
-        # an already-running deployment -- without this, a newly-added
-        # department source would silently never appear until a full reset.
-        from . import registry
-
-        _tolerate_write_blocked(lambda: registry.seed(conn), "registry.seed")
-
+    conn = connect(settings)
+    try:
+        migrations.assert_at_head(conn)
+    except Exception:
+        conn.close()
+        raise
     return conn
 
 
 @contextmanager
-def session(settings: Settings) -> Iterator[sqlite3.Connection]:
+def session(settings: Settings) -> Iterator[Connection]:
     conn = init_db(settings)
     try:
         yield conn
@@ -403,7 +285,7 @@ def session(settings: Settings) -> Iterator[sqlite3.Connection]:
 
 
 @contextmanager
-def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+def transaction(conn: Connection) -> Iterator[Connection]:
     conn.execute("BEGIN")
     try:
         yield conn

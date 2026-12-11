@@ -247,7 +247,7 @@ def start_diagnostic_run(
     created_by: str,
     fetcher_factory: Callable[[], Fetcher] = HttpFetcher,
 ) -> int:
-    conn = connect(settings.db_path)
+    conn = connect(settings)
     try:
         cur = conn.execute(
             "INSERT INTO network_diagnostic_runs (status, created_by, created_at) VALUES (?, ?, ?)",
@@ -263,7 +263,7 @@ def start_diagnostic_run(
 
 
 def _run_diagnostic_run(settings: Settings, run_id: int, fetcher_factory: Callable[[], Fetcher]) -> None:
-    conn = connect(settings.db_path)
+    conn = connect(settings)
     fetcher = fetcher_factory()
     try:
         conn.execute(

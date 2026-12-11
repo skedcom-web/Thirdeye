@@ -82,6 +82,10 @@ class Settings:
     data_dir: Path
     db_path: Path
     repository_dir: Path
+    # PostgreSQL connection URL for this process (THIRDEYE_DATABASE_URL).
+    # `db_path` is kept only for the legacy SQLite/Turso era and the agent's
+    # former local file; the product database is PostgreSQL.
+    database_url: str | None = None
 
     @classmethod
     def load(cls, data_dir: str | os.PathLike[str] | None = None) -> "Settings":
@@ -91,6 +95,7 @@ class Settings:
             data_dir=root,
             db_path=root / "thirdeye.db",
             repository_dir=root / "documents",
+            database_url=os.environ.get("THIRDEYE_DATABASE_URL") or None,
         )
 
     def ensure_dirs(self) -> None:

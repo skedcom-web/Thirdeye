@@ -163,22 +163,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # detailed, login-only view stays at /api/health.
     # -----------------------------------------------------------------------
     @app.get("/healthz")
-    def healthz():
+    def healthz(request: Request):
         import tempfile
 
+        from .. import migrations, pg
+        from ..db import _database_url
+
+        current = request.app.state.settings
         try:
-            # Opened read-only and directly, not via db.connect(): that helper
-            # creates a missing data dir and database, which would let a
-            # detached or empty volume report healthy.
-            probe = sqlite3.connect(f"{resolved.db_path.as_uri()}?mode=ro", uri=True)
+            # A direct (unpooled) probe with a short connect timeout, so a
+            # down database answers 503 quickly instead of waiting on the pool.
+            probe = pg.connect_url(_database_url(current), pooled=False)
             try:
-                if probe.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'documents'"
-                ).fetchone() is None:
-                    raise RuntimeError("schema not initialised")
+                probe.execute("SELECT 1").fetchone()
+                # Real readiness: the schema this code expects, not merely an
+                # open port or a reachable server.
+                migrations.assert_at_head(probe)
             finally:
                 probe.close()
-            with tempfile.NamedTemporaryFile(dir=resolved.data_dir, prefix=".healthz-"):
+            current.repository_dir.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=current.repository_dir, prefix=".healthz-"):
                 pass
         except Exception:
             return JSONResponse({"status": "error"}, status_code=503)
@@ -1365,4 +1369,12 @@ def _register_agent_routes(app: FastAPI) -> None:
     agent_routes.register(app)
 
 
-app = create_app()
+def __getattr__(name: str):
+    """`goengine.workbench.app:app` (uvicorn's target) is created on first
+    access instead of at import time, so importing this module never opens a
+    database connection or touches the data directory."""
+    if name == "app":
+        instance = create_app()
+        globals()["app"] = instance
+        return instance
+    raise AttributeError(name)

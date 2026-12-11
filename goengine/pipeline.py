@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import acquisition, audit, registry, repository
 from .certification import categorize
+from .db import DatabaseError
 from .config import Settings
 from .discovery import crawler
 from .extraction import metadata as meta
@@ -188,7 +189,7 @@ def run_parsing(
                 conn, settings, document_id, preferred_backend=preferred_backend
             )
             report.succeeded += 1
-        except (textengine.ExtractionError, LookupError, sqlite3.Error) as exc:
+        except (textengine.ExtractionError, LookupError, DatabaseError) as exc:
             report.note_failure(f"document {document_id}: {exc}")
             audit.record(
                 conn,

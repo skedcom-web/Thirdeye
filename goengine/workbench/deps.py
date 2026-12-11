@@ -86,7 +86,7 @@ def get_settings(request: Request) -> Settings:
 
 
 def get_conn(request: Request) -> Iterator[sqlite3.Connection]:
-    conn = connect(request.app.state.settings.db_path)
+    conn = connect(request.app.state.settings)
     try:
         yield conn
     finally:
