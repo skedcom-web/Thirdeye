@@ -59,8 +59,16 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
   CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4).status == 200 else 1)"]
 
 # Exec form so SIGTERM reaches uvicorn directly for a graceful shutdown.
-# One worker on purpose: SQLite (one writer) plus in-process background jobs.
+# One worker on purpose: the in-process background jobs assume a single process.
 CMD ["uvicorn", "goengine.workbench.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--proxy-headers", "--forwarded-allow-ips", "*"]
+
+# ---------------------------------------------------------------------------
+# migrate: the same code, run as a one-off schema-migration / seed step
+# (MilesWeb manual 8.1: never on every app start). Image thirdeye-migrate.
+# ---------------------------------------------------------------------------
+FROM runtime AS migrate
+ENTRYPOINT ["python", "-m", "goengine.migrations"]
+CMD ["status"]
 
 # ---------------------------------------------------------------------------
 # test: runtime + pytest + the test suite (never shipped)
@@ -74,7 +82,8 @@ COPY tests ./tests
 RUN chown -R thirdeye:thirdeye /app/tests
 USER thirdeye
 ENV THIRDEYE_DATA_DIR=/tmp/thirdeye-test-data
+# Needs THIRDEYE_TEST_ADMIN_DATABASE_URL (a disposable PostgreSQL: compose test-db).
 CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "-rfEs"]
 
 # Default build target is the runtime image.
-FROM runtime
+FROM runtime AS default

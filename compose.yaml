@@ -1,35 +1,61 @@
-# Third Eye -- shared Compose base. Use with an environment overlay:
-#   local:  docker compose -f compose.yaml -f compose.local.yaml up -d
-#   prod:   docker compose -f compose.yaml -f compose.prod.yaml up -d   (later, MilesWeb)
+# Third Eye -- shared Compose base (environment-agnostic: no builds, no
+# published ports, no secrets). Always use with an overlay and the fixed
+# project name (MilesWeb manual section 3.2):
 #
-# Data lives in host folders under THIRDEYE_DATA_ROOT (default ./data, which
-# git ignores). `docker compose down` never removes it; never use `down -v`
-# as a routine command.
+#   dev:   docker compose -p thirdeye -f compose.yaml -f compose.local.yaml up -d
+#   prod:  docker compose -p thirdeye -f compose.yaml -f compose.prod.yaml --no-build up -d   (MilesWeb stage)
+#
+# One-off steps (never automatic on app start):
+#   docker compose -p thirdeye -f compose.yaml -f compose.local.yaml --profile migrate run --rm migrate up
+#   docker compose -p thirdeye -f compose.yaml -f compose.local.yaml --profile migrate run --rm seed      (FRESH database only)
+#
+# Never use `down -v` as a routine command: it deletes the data volumes.
 name: thirdeye
 
-x-logging: &default-logging
+x-logging: &logging
   driver: json-file
   options:
     max-size: "10m"
     max-file: "5"
 
+x-app-image: &app-image thirdeye-app:${THIRDEYE_IMAGE_TAG:-local}
+
 services:
-  thirdeye:
-    image: thirdeye:${THIRDEYE_IMAGE_TAG:-local}
-    build:
-      context: .
-      target: runtime
+  postgres:
+    image: ${THIRDEYE_POSTGRES_IMAGE:-postgres:16-alpine}
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      # C locale: byte-order text sorting, matching SQLite/Turso ordering.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    volumes:
+      - thirdeye-pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
+    networks: [thirdeye-private]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d thirdeye && psql -U postgres -d thirdeye -tAc 'SELECT 1' | grep -q 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 6
+    restart: unless-stopped
+    stop_grace_period: 60s
+    logging: *logging
+
+  app:
+    image: *app-image
     environment:
       THIRDEYE_DATA_DIR: /data
-      # Same value as the agent's THIRDEYE_AGENT_KEY: on startup the web app
-      # guarantees this key is a valid agent key (see app._bootstrap_agent_key_from_env).
       THIRDEYE_BOOTSTRAP_AGENT_KEY: ${THIRDEYE_AGENT_KEY:?set THIRDEYE_AGENT_KEY in .env}
       THIRDEYE_PROXY: ${THIRDEYE_PROXY:-}
-      # Optional first-run admin bootstrap (no-op once any user exists).
       THIRDEYE_ADMIN_USERNAME: ${THIRDEYE_ADMIN_USERNAME:-}
       THIRDEYE_ADMIN_PASSWORD: ${THIRDEYE_ADMIN_PASSWORD:-}
     volumes:
-      - ${THIRDEYE_DATA_ROOT:-./data}/server:/data
+      - thirdeye-documents:/data
+    networks: [thirdeye-private]
+    depends_on:
+      postgres:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4).status == 200 else 1)"]
       interval: 30s
@@ -38,36 +64,100 @@ services:
       retries: 3
     restart: unless-stopped
     stop_grace_period: 30s
-    logging: *default-logging
+    logging: *logging
 
-  # Local Extraction Agent (crawl, download, OCR), same image. Not started by
-  # a plain `up`: it is operated on demand with
-  #   docker compose -f compose.yaml -f compose.local.yaml --profile agent up -d agent
+  # One-off schema migrations (and fresh-install seed). Profile "migrate".
+  migrate:
+    image: thirdeye-migrate:${THIRDEYE_IMAGE_TAG:-local}
+    profiles: ["migrate"]
+    entrypoint: ["python", "-m", "goengine.migrations"]
+    command: ["status"]
+    networks: [thirdeye-private]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    logging: *logging
+
+  seed:
+    image: thirdeye-migrate:${THIRDEYE_IMAGE_TAG:-local}
+    profiles: ["migrate"]
+    entrypoint: ["python", "-m", "goengine.cli", "seed"]
+    command: []
+    environment:
+      THIRDEYE_DATA_DIR: /tmp/seed
+    networks: [thirdeye-private]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    logging: *logging
+
+  # Local Extraction Agent: its own working database (thirdeye_agent) and
+  # data volume. Started ONLY by hand (profile "agent").
   agent:
-    image: thirdeye:${THIRDEYE_IMAGE_TAG:-local}
+    image: *app-image
     profiles: ["agent"]
-    command:
-      - python
-      - -m
-      - goengine.cli
-      - agent-daemon
-      - --daemon
-      - --idle-exit-after
-      - "0"
-      - --server-url
-      - http://thirdeye:8000
+    command: ["python", "-m", "goengine.cli", "agent-daemon", "--daemon", "--idle-exit-after", "0",
+              "--server-url", "http://app:8000"]
     environment:
       THIRDEYE_DATA_DIR: /data
       THIRDEYE_AGENT_KEY: ${THIRDEYE_AGENT_KEY:?set THIRDEYE_AGENT_KEY in .env}
       THIRDEYE_PROXY: ${THIRDEYE_PROXY:-}
     volumes:
-      - ${THIRDEYE_DATA_ROOT:-./data}/agent:/data
+      - thirdeye-agent-data:/data
+    networks: [thirdeye-private]
     depends_on:
-      thirdeye:
+      app:
         condition: service_healthy
-    # The image HEALTHCHECK probes the web port; the agent serves none.
     healthcheck:
       disable: true
-    restart: unless-stopped
+    restart: "no"
     stop_grace_period: 30s
-    logging: *default-logging
+    logging: *logging
+
+  agent-migrate:
+    image: thirdeye-migrate:${THIRDEYE_IMAGE_TAG:-local}
+    profiles: ["agent"]
+    entrypoint: ["python", "-m", "goengine.migrations"]
+    command: ["status"]
+    networks: [thirdeye-private]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    logging: *logging
+
+  # Turso -> PostgreSQL one-off migrator. Reads Turso with a READ-ONLY token
+  # only; writes only to this project's PostgreSQL. Runs only after Sitha
+  # approves the exact command (profile "turso-migration").
+  turso-migrator:
+    image: thirdeye-turso-migrator:${THIRDEYE_IMAGE_TAG:-local}
+    profiles: ["turso-migration"]
+    volumes:
+      - thirdeye-migration-staging:/staging
+    networks: [thirdeye-private, thirdeye-egress]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    logging: *logging
+
+networks:
+  thirdeye-private:
+    name: thirdeye-private
+    driver: bridge
+  # Outbound-only network for the one-off Turso read (internet egress).
+  thirdeye-egress:
+    name: thirdeye-egress
+    driver: bridge
+
+volumes:
+  thirdeye-pgdata:
+    name: thirdeye-pgdata
+  thirdeye-documents:
+    name: thirdeye-documents
+  thirdeye-agent-data:
+    name: thirdeye-agent-data
+  thirdeye-migration-staging:
+    name: thirdeye-migration-staging

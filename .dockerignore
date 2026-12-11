@@ -31,3 +31,8 @@ compose*.yaml
 docker-compose*.yml
 Dockerfile
 .dockerignore
+
+# Local secret env files.
+secrets
+
+!tools/migration

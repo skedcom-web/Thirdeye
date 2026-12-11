@@ -19,3 +19,6 @@ vendor/tessdata/
 
 # Docker Compose local settings (holds the agent key). Never commit.
 .env
+
+# Local secret env files (PostgreSQL roles, test DB). Never commit.
+secrets/
