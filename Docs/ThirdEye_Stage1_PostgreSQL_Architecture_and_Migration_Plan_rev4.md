@@ -59,7 +59,7 @@ The three manuals Sitha supplied were found in `D:\Vthink Laptop\Milesweb` and c
 | One-off migrations; never on every start (§8.1–8.4) | A `migrate` one-off service runs versioned SQL migrations. The app checks at startup that the schema version matches; it never changes the schema. |
 | Admin bootstrap is a separate one-time task (§8.6) | The existing `/setup` page, or a one-off `bootstrap-admin` command that reuses the existing `auth.create_user`. Auto-bootstrap from `THIRDEYE_ADMIN_*` stays available but is off by default in prod compose. |
 | Secrets in env files outside git, mode 600 (§6.3) | Dev uses `.env` (git-ignored, already present) plus `secrets/dev/*.env`. Prod uses `/opt/thirdeye/.env.production` (later). Dev and prod credentials are distinct. The Turso read-only file stays outside the repo. |
-| Health checks test real readiness (§6.2) | `/healthz` checks: a pool connection; `SELECT 1`; the schema version equals the expected head; the document folder is writable. Postgres uses `pg_isready` plus a `SELECT 1` as the app role. |
+| Health checks test real readiness (§6.2) | `/healthz` checks: a direct (unpooled, short-timeout) connection; `SELECT 1`; the schema version equals the expected head; the document folder is writable. Postgres uses `pg_isready` plus a `SELECT 1` as the app role. |
 | Bounded logs, restart policies, resource limits (§6.2, §6.5, §10.2) | json-file logs, 10 MB × 5, on every service. `restart: unless-stopped` for app and postgres; `no` for one-off services. Memory and CPU limits are set after measuring the migrated dataset (§6.5 says measure first). |
 | Backups per product, restore-tested (§9) | `pg_dump -Fc` of the Third Eye DB plus a tar of the document volume, run by a one-off `backup` service. Restore is tested into a disposable DB. On the laptop backups are an on-demand tool only, so no permanent backup collection is created (Sitha's condition). Off-server strategy is a MilesWeb-stage owner decision. |
 | Non-root app (OMG §5.1) | The app, migrate and agent images run as uid 10001. |
@@ -165,7 +165,7 @@ The three manuals Sitha supplied were found in `D:\Vthink Laptop\Milesweb` and c
 | `BLOB` (`document_blobs.data`, 1 other) | `BYTEA` | bytes copied verbatim; SHA-256 checked after the load |
 | `TIMESTAMP` (3 declared) | `TEXT` | SQLite stored the text as written |
 | `UNIQUE`, `CHECK`, `NOT NULL`, `DEFAULT` | same | defaults such as `'NEW'`, `0`, `1` carry over |
-| `REFERENCES … ` (FKs) | `FOREIGN KEY` constraints, created **after** the data load | SQLite FKs are only enforced with the PRAGMA, so the production data may contain orphans. These are reported; never silently dropped or "fixed" (section 4). |
+| `REFERENCES … ` (FKs) | Named `FOREIGN KEY` constraints, `DEFERRABLE INITIALLY IMMEDIATE` (per-statement checks, as with SQLite's `foreign_keys=ON`); the loader defers them to commit | Turso may not have enforced FKs, so the production data may contain orphans. The loader pre-scans for them and stops with a report; they are never silently dropped or "fixed" (section 4). |
 | Indexes | same definitions | |
 | `RAISE(ABORT, msg)` triggers | PL/pgSQL trigger functions | same messages, SQLSTATE 23000 |
 | `INSERT OR IGNORE` | `INSERT … ON CONFLICT DO NOTHING` | |
@@ -290,7 +290,7 @@ The three manuals Sitha supplied were found in `D:\Vthink Laptop\Milesweb` and c
 
 - `compose.yaml` is the shared base: services, networks, volumes, healthchecks, logging and restart. It contains no `build:` and no ports.
 - `compose.local.yaml` (the dev overlay; the name is kept from the Docker foundation) adds `build:` targets for the laptop, `127.0.0.1:8000` for the app, `secrets/dev/*.env`, and the `test-db` service. `test-db` publishes `127.0.0.1:55432` only, uses tmpfs, and is started only for test runs.
-- `compose.prod.yaml` is a skeleton, unused in Stage 1. It adds immutable `image:` tags, `/opt/thirdeye/.env.production`, the external `gateway` network for `app` only, resource limits, and no ports.
+- `compose.prod.yaml` is a skeleton, unused in Stage 1. It adds immutable `image:` tags, `/opt/thirdeye/secrets/*.env`, the `thirdeye-web` nginx service as the only member of the external `gateway` network, resource limits, and no ports for the database.
 - The existing SQLite dev stack is stopped with plain `docker compose down` (never `-v`), and `D:\Projects\Thirdeye\data\server` is left untouched. Its removal follows the documented removal procedure, only on Sitha's instruction.
 
 ## 9. Implementation steps (local branch `stage1-postgres` from `stage1-docker`, no push; commits in reviewable steps)
