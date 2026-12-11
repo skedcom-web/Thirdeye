@@ -6,6 +6,7 @@ import sqlite3
 
 import pytest
 
+from goengine import db
 from goengine import acquisition, registry, repository
 from goengine.discovery import crawler
 from goengine.pipeline import run_discovery, run_downloads
@@ -70,9 +71,9 @@ def test_documents_cannot_be_overwritten(conn, settings, fetcher, source_id):
     _download_all(conn, settings, fetcher)
     document_id = conn.execute("SELECT MIN(id) AS id FROM documents").fetchone()["id"]
 
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(db.IntegrityError):
         conn.execute("UPDATE documents SET sha256 = 'tampered' WHERE id = ?", (document_id,))
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(db.IntegrityError):
         conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
 
 

@@ -7,6 +7,7 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
+from goengine import db
 from goengine import registry
 from goengine.operations import sources as ops_sources
 from goengine.workbench.app import create_app, get_fetcher
@@ -70,9 +71,9 @@ def test_source_versions_table_is_append_only(conn):
         conn, name="X", department="D", url="https://cms.tn.gov.in/x", source_type="go_portal", actor="admin",
     )
     version_id = ops_sources.version_history(conn, source_id)[0]["id"]
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(db.IntegrityError):
         conn.execute("UPDATE source_versions SET url = 'https://cms.tn.gov.in/tampered' WHERE id = ?", (version_id,))
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(db.IntegrityError):
         conn.execute("DELETE FROM source_versions WHERE id = ?", (version_id,))
 
 

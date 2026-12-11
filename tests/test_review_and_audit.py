@@ -6,6 +6,7 @@ import sqlite3
 
 import pytest
 
+from goengine import db
 from goengine import audit, review
 from goengine.discovery import crawler
 from goengine.pipeline import run_all
@@ -133,9 +134,9 @@ def test_queue_orders_by_lowest_confidence(conn, records):
 def test_audit_log_is_append_only(conn, records):
     entry_id = audit.trail(conn, limit=1)[0].id
 
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(db.IntegrityError):
         conn.execute("UPDATE audit_log SET actor = 'nobody' WHERE id = ?", (entry_id,))
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(db.IntegrityError):
         conn.execute("DELETE FROM audit_log WHERE id = ?", (entry_id,))
 
 
