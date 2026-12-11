@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from . import audit
-from .config import APPROVED_HOST_SUFFIXES, BLOCKED_HOSTS
+from .config import APPROVED_HOST_SUFFIXES, BLOCKED_HOSTS, approved_host_suffixes  # noqa: F401
 from .db import utcnow
 
 VALID_SOURCE_TYPES = ("go_portal", "gazette", "department_site")
@@ -76,12 +76,13 @@ def assert_approved(url: str) -> str:
         raise SourceRejected(
             f"host {host!r} is explicitly blocked (news/aggregator, not an order source)"
         )
-    for suffix in APPROVED_HOST_SUFFIXES:
+    suffixes = approved_host_suffixes()
+    for suffix in suffixes:
         if host == suffix or host.endswith("." + suffix):
             return host
     raise SourceRejected(
         f"host {host!r} is not an approved government source; "
-        f"approved suffixes: {', '.join(APPROVED_HOST_SUFFIXES)}"
+        f"approved suffixes: {', '.join(suffixes)}"
     )
 
 
