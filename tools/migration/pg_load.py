@@ -132,9 +132,37 @@ class Hasher:
         return {"rows": self.count, "first_key": self.first, "last_key": self.last, "rows_sha256": self.h.hexdigest()}
 
 
+def _int_pk(sc, table: str, order: list[str]) -> bool:
+    if len(order) != 1:
+        return False
+    for r in sc.execute(f"PRAGMA table_info({_q(table)})"):
+        if r[1] == order[0]:
+            return "INT" in (r[2] or "").upper()
+    return False
+
+
 def _sqlite_rows(sc, table: str, cols: list[str], order: list[str], page: int = 500) -> Iterable[tuple]:
-    sql = (f"SELECT {', '.join(_q(c) for c in cols)} FROM {_q(table)} "
-           f"ORDER BY {', '.join(_q(c) for c in order)} LIMIT ? OFFSET ?")
+    """Rows in primary-key order, keyset-paged for integer keys (constant
+    cost per page even for multi-GB tables), OFFSET-paged otherwise (small
+    text/composite-key tables only). Tables with BLOBs use small pages so
+    memory stays bounded."""
+    if any(t.upper() == "BLOB" for _, t in _declared(sc, table)):
+        page = 5
+    col_sql = ", ".join(_q(c) for c in cols)
+    if _int_pk(sc, table, order):
+        pk = order[0]
+        idx = cols.index(pk)
+        last = None
+        while True:
+            where = "" if last is None else f" WHERE {_q(pk)} > ?"
+            rows = sc.execute(f"SELECT {col_sql} FROM {_q(table)}{where} ORDER BY {_q(pk)} LIMIT {page}",
+                              () if last is None else (last,)).fetchall()
+            if not rows:
+                return
+            yield from rows
+            last = rows[-1][idx]
+        return
+    sql = f"SELECT {col_sql} FROM {_q(table)} ORDER BY {', '.join(_q(c) for c in order)} LIMIT ? OFFSET ?"
     offset = 0
     while True:
         rows = sc.execute(sql, (page, offset)).fetchall()
@@ -142,6 +170,10 @@ def _sqlite_rows(sc, table: str, cols: list[str], order: list[str], page: int = 
             return
         yield from rows
         offset += len(rows)
+
+
+def _declared(sc, table: str) -> list[tuple[str, str]]:
+    return [(r[1], r[2] or "") for r in sc.execute(f"PRAGMA table_info({_q(table)})")]
 
 
 def _pg_rows(pgc, table: str, cols: list[str], order: list[str]) -> Iterable[tuple]:
@@ -218,16 +250,26 @@ def load(sc: sqlite3.Connection, pgc, manifest: dict, log=print) -> dict:
     pgcols = pg_columns(pgc)
     tables = [t for t in sqlite_tables(sc) if t in pgcols]
     loaded: dict[str, int] = {}
+    import time
+
     with pgc.transaction():
+        # Bulk-load settings, scoped to this transaction only.
+        pgc.execute("SET LOCAL maintenance_work_mem = '1GB'")
+        pgc.execute("SET LOCAL synchronous_commit = off")
         pgc.execute("SET CONSTRAINTS ALL DEFERRED")
         for t in tables:
             cols = sqlite_columns(sc, t)
             order = order_columns(sc, t)
-            n = 0
+            n, nbytes, started, last_log = 0, 0, time.time(), time.time()
             with pgc.cursor().copy(f"COPY {_q(t)} ({', '.join(_q(c) for c in cols)}) FROM STDIN") as cp:
                 for row in _sqlite_rows(sc, t, cols, order):
                     cp.write_row(row)
                     n += 1
+                    nbytes += sum(len(v) for v in row if isinstance(v, (bytes, bytearray)))
+                    if time.time() - last_log >= 30:
+                        last_log = time.time()
+                        log(f"    {t}: {n} rows, {nbytes / 1024 ** 2:.0f} MB, "
+                            f"{nbytes / 1024 ** 2 / max(last_log - started, 0.001):.1f} MB/s")
             loaded[t] = n
             log(f"  loaded {t}: {n} rows")
         # Identity sequences: next value after max(id) and after Turso's own

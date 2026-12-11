@@ -220,11 +220,44 @@ The three manuals Sitha supplied were found in `D:\Vthink Laptop\Milesweb` and c
   **Nothing runs until Sitha explicitly approves.**
 - **Production cutover (later):** the same images run on MilesWeb, from Turso directly into the production PostgreSQL, so the laptop is not involved.
 
+### 4.1 Designed for a ~5.35 GB source
+
+The September 2026 incident reports measured the Turso database at about **5.35 GB** (1,305,171 pages × 4,096 B), almost all of it PDF bytes in `document_blobs`. At that time Turso was **blocking writes** while reads still worked. The tools and procedure are built for that size (implemented in `tools/migration`, migrator tests 18/18 passing):
+
+- **Read-only checks first** (`turso_export.py check`): the token's `"a":"ro"` claim is decoded locally; only the claim, the expiry and the URL host are printed, never the token. A `SELECT 1` then confirms connectivity.
+- **Two-step inventory, quota-aware.** Turso bills rows read.
+  - `inventory --quick` reads a handful of rows per table: the schema, `MIN`/`MAX(rowid)` per table (an upper bound on row counts), `pragma_page_count`/`pragma_page_size` (database size; reported as not determinable if libSQL refuses) and `sqlite_sequence`. Sitha can compare the row estimate with the plan's monthly rows-read allowance before anything large is read.
+  - The full `inventory` then makes **one pass per table**, which computes the exact count, every column's value-type distribution and the NUL checks together. It adds blob statistics computed from metadata (`COUNT`, `SUM(length(data))`, largest blob, documents without a blob, size mismatches), the FK orphan check, and a **sample** SHA-256 check of 20 blobs spread over the id range. The sample is labelled as a sample; **every** blob is hashed during the export.
+  - Expected rows read: quick ≈ a few hundred; full inventory ≈ 2–3 × total rows; export ≈ 1 × total rows, plus 1 row per table for the drift check.
+- **Export (hop 1).**
+  - Keyset paging (`rowid > last`): 500 rows per request for ordinary tables.
+  - `document_blobs` is fetched in batches of at most 5 rows **and** at most 32 MB. Blob sizes are read first with `length()`, which does not load the blob content, so memory stays bounded whatever the PDF size.
+  - Every request is retried with exponential backoff (8 attempts, 2 s doubling to 60 s), reconnecting after a dropped HTTPS connection. SQL errors are not retried.
+  - **Checkpoints:** after every committed batch, `export.db.state.json` in the staging volume records, per table, the last rowid and the running fingerprint. After an interruption, `export --resume` continues from that point instead of re-reading from the start (saving time and quota), after checking that the staging rows still match the checkpoint. A resumed export produces the same manifest as an uninterrupted one (tested).
+  - The table fingerprint is an order-independent sum of row SHA-256s, so it can be checkpointed.
+  - Progress is logged every 30 s: table, rows, MB and MB/s, never secrets.
+  - Source drift is checked by `MAX(rowid)` per table (one row each). It cannot detect in-place updates, so the hosted app should be frozen for the final export.
+- **Disk.** Docker Desktop's VM reports ~897 GB free, but that disk is a sparse file on `C:`, which had **44.6 GB free** on 11 Dec. The real limit is therefore `C:`.
+  - Needed: staging copy ≈ 5.4 GB + PostgreSQL ≈ 5.4 GB (BYTEA/TOAST) + indexes + WAL during the load (≈ data size) + headroom, so **≈ 20 GB**.
+  - The exporter refuses to start below `--min-free-gb` (default **25 GB**) at the staging volume. Before the run, `C:` free space is checked on the host and the run does not start below 25 GB.
+  - The staging volume `thirdeye-migration-staging` is temporary. It is removed after reconciliation, with Sitha's OK (section 4a of rev 3.1 still applies).
+- **Load (hop 2).**
+  - One transaction, with `SET LOCAL maintenance_work_mem = '1GB'`, `SET LOCAL synchronous_commit = off` and FKs deferred to commit.
+  - Every table is streamed by `COPY` from keyset-paged staging reads; blob tables use 5-row pages.
+  - Indexes exist from V001; FK validation happens at commit.
+  - Reconciliation then streams every table and **every PDF** from both sides: record present, blob present, size equal, recalculated SHA-256 equals the stored hash, and PostgreSQL bytes equal staging bytes. Server-side cursors keep memory flat.
+  - A failure rolls everything back, leaving the destination empty and the run repeatable.
+- **Estimated duration.** This depends on Turso's throughput to the laptop, which is not yet measured; the quick inventory measures request latency.
+  - Export: about **1–3 hours**, for 5.35 GB at roughly 0.5–1.5 MB/s, plus the small tables.
+  - Load into PostgreSQL: about **15–30 min**.
+  - Reconciliation: about **15–30 min**.
+  - The measured rate is reported during the run.
+
 ## 5. Document storage
 
 `document_blobs.data` (BYTEA) remains the durable copy of every original PDF in PostgreSQL, so the data model is unchanged. The app writes working files to `thirdeye-documents` only when OCR or reprocessing needs them (`repository.ensure_file_on_disk`). No separate PDF archive is created.
 
-**Size note:** if the PDF total turns out large (the inventory reports it), PostgreSQL handles BYTEA through TOAST, but backups grow accordingly. Moving PDFs to file or object storage is a later, separately approved change.
+**Size note:** at the expected ~5.35 GB, the PDFs make up nearly the whole database. PostgreSQL stores them as BYTEA via TOAST; PDFs are already compressed, so expect roughly 5.5–6 GB on disk plus indexes. Backups (`pg_dump -Fc`) will be of similar size, because PDFs do not compress further. Moving PDFs to file or object storage is a later, separately approved change.
 
 ## 6. Test strategy
 
@@ -348,6 +381,14 @@ Sitha's message of 16:17 states that "Stage 1 can be presented for acceptance on
 - **Legacy data shape in Turso** (type mismatches, NUL characters, FK orphans, documents without blobs) is unknown until the inventory. Each finding is presented to Sitha, never coerced.
 - **Hosted app writes during the export:** cutover freeze vs final re-export is still Sitha's decision.
 - **Image size:** the pymupdf 2.2 transitive dependencies make the image 1.37 GB.
+- **Source size and quota (~5.35 GB).**
+  - A full export reads every row and may approach the Turso plan's monthly rows-read limit. The quick inventory shows the row estimate first, so Sitha can check the quota.
+  - Turso was write-blocked in September; reads are expected to work but are confirmed by `check`.
+- **Laptop disk.** `C:` had 44.6 GB free; the run needs about 20 GB and refuses below 25 GB. Other projects' Docker build cache (≈ 39 GB, about half reclaimable) is not touched.
+- **MilesWeb production sizing (later stage).**
+  - Plan the PostgreSQL volume at **≥ 15 GB** for Third Eye (≈ 6 GB data, indexes, WAL and growth).
+  - Each `pg_dump` is ≈ 5.5–6 GB, so retained backups need **≈ 6 GB × copies kept**, plus off-server space.
+  - The 2 vCPU / 7.8 GB RAM VPS also hosts OMG and Academy, so capacity must be re-measured (MilesWeb manual §6.5, §10.4).
 - **Effort:** this is a full data-layer port. The adapter design keeps it contained, but the test run on PostgreSQL is the real measure. Progress is reported with exact counts at each step.
 
 ## 12. Superseded documents

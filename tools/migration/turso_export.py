@@ -40,13 +40,17 @@ import re
 import shutil
 import sqlite3
 import sys
+import time
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 from urllib.parse import urlparse
 
-TOOL_VERSION = "1.0.0"
+TOOL_VERSION = "1.1.0"
 ROW_PAGE = 500
-BLOB_PAGE = 5
+BLOB_PAGE = 5            # max rows per blob request
+BLOB_BATCH_BYTES = 32 * 1024 * 1024  # and at most ~32 MB of blob bytes per request
+RETRIES = 8
+DEFAULT_MIN_FREE_GB = 25.0
 ROWID_ALIAS = "__te_rowid__"
 SESSION_TABLES = ("sessions", "citizen_sessions")
 
@@ -111,12 +115,37 @@ class TursoSource:
         http_url = url.replace("libsql://", "https://", 1) if url.startswith("libsql://") else url
         self.host = urlparse(http_url).hostname or "?"
         self.label = f"turso:{self.host}"
+        self._libsql = libsql_client
+        self._url, self._token = http_url, token
         self._client = libsql_client.create_client_sync(http_url, auth_token=token)
+        self.requests = 0
 
     def select(self, sql: str, params: Sequence[Any] = ()) -> tuple[list[str], list[tuple]]:
+        """One read request, retried with exponential backoff on transient
+        network failures (a dropped HTTPS connection reconnects and repeats
+        the same SELECT). SQL errors are not retried. Never logs the token."""
         _assert_select(sql)
-        rs = self._client.execute(sql, list(params))
-        return list(rs.columns), [tuple(r) for r in rs.rows]
+        delay = 2.0
+        for attempt in range(1, RETRIES + 1):
+            try:
+                rs = self._client.execute(sql, list(params))
+                self.requests += 1
+                return list(rs.columns), [tuple(r) for r in rs.rows]
+            except self._libsql.LibsqlError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - network/transport failure
+                if attempt == RETRIES:
+                    raise MigrationError(f"source unreachable after {RETRIES} attempts: {type(exc).__name__}") from exc
+                print(f"  transient source error ({type(exc).__name__}); retry {attempt}/{RETRIES - 1} in {delay:.0f}s",
+                      flush=True)
+                time.sleep(delay)
+                delay = min(delay * 2, 60.0)
+                try:
+                    self._client.close()
+                except Exception:  # noqa: BLE001
+                    pass
+                self._client = self._libsql.create_client_sync(self._url, auth_token=self._token)
+        raise AssertionError("unreachable")
 
     def close(self) -> None:
         self._client.close()
@@ -140,20 +169,35 @@ def _canon(value: Any) -> list:
     return ["t", str(value)]
 
 
+_MOD = 1 << 256
+
+
 class TableHasher:
-    def __init__(self) -> None:
-        self._h = hashlib.sha256()
-        self.count = 0
-        self.min_rowid: int | None = None
-        self.max_rowid: int | None = None
+    """Table fingerprint = sum of SHA-256(row line) mod 2^256, plus count and
+    rowid range. Each row line includes its rowid, so a missing, extra,
+    duplicated or altered row changes the result; the sum makes the state a
+    few numbers that can be checkpointed, so a resumed export produces the
+    same fingerprint as an uninterrupted one."""
+
+    def __init__(self, state: dict | None = None) -> None:
+        state = state or {}
+        self._sum = int(state.get("sum", "0"), 16)
+        self.count = int(state.get("count", 0))
+        self.min_rowid = state.get("min_rowid")
+        self.max_rowid = state.get("max_rowid")
 
     def add(self, rowid: int | None, values: Iterable[Any]) -> None:
         line = json.dumps([_canon(rowid)] + [_canon(v) for v in values], separators=(",", ":"), ensure_ascii=False)
-        self._h.update(line.encode("utf-8", "surrogatepass") + b"\n")
+        digest = hashlib.sha256(line.encode("utf-8", "surrogatepass")).digest()
+        self._sum = (self._sum + int.from_bytes(digest, "big")) % _MOD
         self.count += 1
         if rowid is not None:
             self.min_rowid = rowid if self.min_rowid is None else min(self.min_rowid, rowid)
             self.max_rowid = rowid if self.max_rowid is None else max(self.max_rowid, rowid)
+
+    def state(self) -> dict:
+        return {"sum": f"{self._sum:064x}", "count": self.count,
+                "min_rowid": self.min_rowid, "max_rowid": self.max_rowid}
 
     def result(self, columns: list[str]) -> dict:
         return {
@@ -161,7 +205,7 @@ class TableHasher:
             "row_count": self.count,
             "min_rowid": self.min_rowid,
             "max_rowid": self.max_rowid,
-            "rows_sha256": self._h.hexdigest(),
+            "rows_sha256": f"{self._sum:064x}",
         }
 
 
@@ -173,28 +217,61 @@ def _is_without_rowid(create_sql: str) -> bool:
     return bool(re.search(r"\bWITHOUT\s+ROWID\b", create_sql or "", re.IGNORECASE))
 
 
-def _iter_rows(select, table: str, create_sql: str, columns: list[str] | None = None):
-    """Yields (column_names, rowid, values) in rowid order, paged."""
+def _blob_columns(create_sql: str) -> list[str]:
+    return re.findall(r"^\s*(\w+)\s+BLOB\b", create_sql or "", re.IGNORECASE | re.MULTILINE)
+
+
+def _iter_batches(select, table: str, create_sql: str, columns: list[str] | None = None, after: int | None = None):
+    """Yields (column_names, [(rowid, values), ...]) batches in rowid order,
+    keyset-paged (`rowid > last`), starting after rowid `after` (resume).
+    Tables with BLOB columns are fetched in batches bounded by row count AND
+    by total blob bytes (sizes are read first with length(), which does not
+    load the blob content), so memory stays bounded however large a PDF is."""
     col_sql = ", ".join(_q(c) for c in columns) if columns else "*"
     if _is_without_rowid(create_sql):
         cols, rows = select(f"SELECT {col_sql} FROM {_q(table)} ORDER BY 1")
-        for r in rows:
-            yield cols, None, r
+        if rows:
+            yield cols, [(None, r) for r in rows]
         return
-    page = BLOB_PAGE if table == "document_blobs" else ROW_PAGE
-    last = None
+    blobs = _blob_columns(create_sql)
+    last = after
     while True:
         where = "" if last is None else f" WHERE rowid > {int(last)}"
-        cols, rows = select(
-            f"SELECT rowid AS {ROWID_ALIAS}, {col_sql} FROM {_q(table)}{where} ORDER BY rowid LIMIT {page}"
-        )
+        if blobs:
+            size_expr = " + ".join(f"COALESCE(length({_q(b)}), 0)" for b in blobs)
+            _, sizes = select(f"SELECT rowid, {size_expr} FROM {_q(table)}{where} ORDER BY rowid LIMIT {BLOB_PAGE}")
+            if not sizes:
+                return
+            take, total = 0, 0
+            for _, size in sizes:
+                if take and total + int(size or 0) > BLOB_BATCH_BYTES:
+                    break
+                take += 1
+                total += int(size or 0)
+            hi = sizes[take - 1][0]
+            cols, rows = select(
+                f"SELECT rowid AS {ROWID_ALIAS}, {col_sql} FROM {_q(table)}"
+                f"{where}{' AND' if where else ' WHERE'} rowid <= {int(hi)} ORDER BY rowid"
+            )
+            more = len(sizes) == BLOB_PAGE or take < len(sizes)
+        else:
+            cols, rows = select(
+                f"SELECT rowid AS {ROWID_ALIAS}, {col_sql} FROM {_q(table)}{where} ORDER BY rowid LIMIT {ROW_PAGE}"
+            )
+            more = len(rows) == ROW_PAGE
         if not rows:
             return
-        for r in rows:
-            yield cols[1:], r[0], r[1:]
+        yield cols[1:], [(r[0], r[1:]) for r in rows]
         last = rows[-1][0]
-        if len(rows) < page:
+        if not more:
             return
+
+
+def _iter_rows(select, table: str, create_sql: str, columns: list[str] | None = None):
+    """Yields (column_names, rowid, values) in rowid order (see _iter_batches)."""
+    for cols, batch in _iter_batches(select, table, create_sql, columns):
+        for rowid, values in batch:
+            yield cols, rowid, values
 
 
 # ---------------------------------------------------------------------------
@@ -213,65 +290,134 @@ def _user_tables(schema: list[dict]) -> list[dict]:
     return [o for o in schema if o["type"] == "table" and not o["name"].startswith("sqlite_") and o["sql"]]
 
 
-def export(source, out_db: Path, manifest_path: Path) -> dict:
-    if out_db.exists() or manifest_path.exists():
-        raise MigrationError("output file already exists; refusing to overwrite")
+def _free_gb(path: Path) -> float:
+    return shutil.disk_usage(path).free / 1024 ** 3
+
+
+def _write_state(path: Path, state: dict) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def export(source, out_db: Path, manifest_path: Path, *, resume: bool = False,
+           min_free_gb: float = DEFAULT_MIN_FREE_GB, log=print) -> dict:
+    """Exact SQLite copy of the source plus manifest.
+
+    Resumable: after every committed batch, `<out>.state.json` records per
+    table the last copied rowid and the running fingerprint. With
+    resume=True an interrupted run continues from there (the staging file
+    must still match the checkpoint) instead of re-reading the source from
+    the start, which matters for a multi-GB Turso database and its
+    rows-read quota."""
+    state_path = out_db.with_name(out_db.name + ".state.json")
+    if manifest_path.exists():
+        raise MigrationError("manifest already exists; refusing to overwrite")
+    if resume:
+        if not (out_db.exists() and state_path.exists()):
+            raise MigrationError("nothing to resume: staging file or checkpoint missing")
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    else:
+        if out_db.exists() or state_path.exists():
+            raise MigrationError("output file already exists; refusing to overwrite (use --resume to continue)")
+        state = None
     out_db.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    free = _free_gb(out_db.parent)
+    if free < min_free_gb:
+        raise MigrationError(f"only {free:.1f} GB free at {out_db.parent}; need at least {min_free_gb:.1f} GB")
+    log(f"  free space at staging: {free:.1f} GB (threshold {min_free_gb:.1f} GB)")
 
-    started = _now()
     schema = _schema(source.select)
     tables = _user_tables(schema)
-    has_seq = any(o["name"] == "sqlite_sequence" for o in schema)
-    seq: dict[str, int] = {}
-    if has_seq:
-        _, rows = source.select("SELECT name, seq FROM sqlite_sequence")
-        seq = {n: s for n, s in rows}
-
-    target = sqlite3.connect(out_db, isolation_level=None)
-    target.execute("PRAGMA journal_mode = DELETE")
-    target.execute("PRAGMA foreign_keys = OFF")  # load in any order; checked afterwards
-    manifest_tables: dict[str, dict] = {}
-    try:
+    schema_sha = hashlib.sha256(
+        json.dumps([[o["type"], o["name"], o["sql"]] for o in schema], ensure_ascii=False).encode()
+    ).hexdigest()
+    if state is None:
+        seq: dict[str, int] = {}
+        if any(o["name"] == "sqlite_sequence" for o in schema):
+            _, rows = source.select("SELECT name, seq FROM sqlite_sequence")
+            seq = {n: s for n, s in rows}
+        state = {"started_at": _now(), "schema_sha256": schema_sha, "sqlite_sequence": seq,
+                 "tables": {}, "finished_tables": [], "resumes": 0}
+        target = sqlite3.connect(out_db, isolation_level=None)
+        target.execute("PRAGMA journal_mode = DELETE")
         for t in tables:
             target.execute(t["sql"])
+        _write_state(state_path, state)
+    else:
+        if state["schema_sha256"] != schema_sha:
+            raise MigrationError("source schema changed since the interrupted run; start a fresh export")
+        state["resumes"] = state.get("resumes", 0) + 1
+        target = sqlite3.connect(out_db, isolation_level=None)
+        for name, ts in state["tables"].items():
+            have = target.execute(f"SELECT COUNT(*) FROM {_q(name)}").fetchone()[0]
+            if have != ts["hash"]["count"]:
+                raise MigrationError(f"staging table {name} has {have} rows but the checkpoint says "
+                                     f"{ts['hash']['count']}; start a fresh export")
+        log(f"  resuming: {len(state['finished_tables'])}/{len(tables)} tables already complete")
+    target.execute("PRAGMA foreign_keys = OFF")  # load in any order; checked afterwards
+
+    try:
         for t in tables:
             name = t["name"]
-            hasher = TableHasher()
-            columns: list[str] = []
-            target.execute("BEGIN")
-            for cols, rowid, values in _iter_rows(source.select, name, t["sql"]):
-                columns = cols
-                hasher.add(rowid, values)
-                if rowid is None:
-                    sql = f"INSERT INTO {_q(name)} ({', '.join(_q(c) for c in cols)}) VALUES ({', '.join('?' * len(cols))})"
-                    target.execute(sql, values)
-                else:
-                    sql = (f"INSERT INTO {_q(name)} (rowid, {', '.join(_q(c) for c in cols)}) "
-                           f"VALUES ({', '.join('?' * (len(cols) + 1))})")
-                    target.execute(sql, (rowid, *values))
-            target.execute("COMMIT")
-            if not columns:
+            if name in state["finished_tables"]:
+                continue
+            ts = state["tables"].setdefault(name, {"hash": None, "last_rowid": None, "columns": None, "bytes": 0})
+            hasher = TableHasher(ts["hash"])
+            started, done_rows, done_bytes, last_log = time.time(), 0, 0, time.time()
+            for cols, batch in _iter_batches(source.select, name, t["sql"], after=ts["last_rowid"]):
+                ts["columns"] = cols
+                target.execute("BEGIN")
+                for rowid, values in batch:
+                    hasher.add(rowid, values)
+                    done_bytes += sum(len(v) for v in values if isinstance(v, (bytes, bytearray, memoryview)))
+                    if rowid is None:
+                        target.execute(f"INSERT INTO {_q(name)} ({', '.join(_q(c) for c in cols)}) "
+                                       f"VALUES ({', '.join('?' * len(cols))})", values)
+                    else:
+                        target.execute(f"INSERT INTO {_q(name)} (rowid, {', '.join(_q(c) for c in cols)}) "
+                                       f"VALUES ({', '.join('?' * (len(cols) + 1))})", (rowid, *values))
+                target.execute("COMMIT")
+                done_rows += len(batch)
+                ts["hash"], ts["last_rowid"] = hasher.state(), batch[-1][0]
+                _write_state(state_path, state)
+                if time.time() - last_log >= 30:
+                    last_log = time.time()
+                    secs = max(last_log - started, 0.001)
+                    log(f"    {name}: {hasher.count} rows so far; this run {done_rows} rows, "
+                        f"{done_bytes / 1024 ** 2:.0f} MB, {done_bytes / 1024 ** 2 / secs:.2f} MB/s")
+            if ts["columns"] is None:
                 c, _ = source.select(f"SELECT * FROM {_q(name)} LIMIT 0")
-                columns = c
-            manifest_tables[name] = hasher.result(columns)
-            print(f"  exported {name}: {hasher.count} rows", flush=True)
+                ts["columns"] = c
+            ts["hash"] = hasher.state()
+            state["finished_tables"].append(name)
+            _write_state(state_path, state)
+            log(f"  exported {name}: {hasher.count} rows")
 
         # Indexes, views and triggers after the data, so write-protection
         # triggers never interfere with the load.
-        for o in schema:
-            if o["type"] in ("index", "view", "trigger") and o["sql"]:
-                target.execute(o["sql"])
-        if seq:
-            target.execute("DELETE FROM sqlite_sequence")
-            target.executemany("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", list(seq.items()))
+        if not state.get("objects_created"):
+            for o in schema:
+                if o["type"] in ("index", "view", "trigger") and o["sql"]:
+                    target.execute(o["sql"])
+            if state["sqlite_sequence"]:
+                target.execute("DELETE FROM sqlite_sequence")
+                target.executemany("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)",
+                                   list(state["sqlite_sequence"].items()))
+            state["objects_created"] = True
+            _write_state(state_path, state)
 
-        # Did the source change while we were reading it?
+        # Did the source grow while we were reading it? MAX(rowid) per table
+        # reads one row (cheap against a rows-read quota). It cannot see
+        # in-place updates: freezing the hosted app for the final export is
+        # the real control.
         drift = {}
-        for name, info in manifest_tables.items():
-            _, rows = source.select(f"SELECT COUNT(*) FROM {_q(name)}")
-            if rows[0][0] != info["row_count"]:
-                drift[name] = {"exported": info["row_count"], "now": rows[0][0]}
+        for name, ts in state["tables"].items():
+            _, rows = source.select(f"SELECT MAX(rowid) FROM {_q(name)}")
+            now_max = rows[0][0]
+            if now_max != ts["hash"]["max_rowid"]:
+                drift[name] = {"exported_max_rowid": ts["hash"]["max_rowid"], "now_max_rowid": now_max}
     finally:
         target.close()
 
@@ -279,14 +425,13 @@ def export(source, out_db: Path, manifest_path: Path) -> dict:
         "tool": "thirdeye-turso-export",
         "tool_version": TOOL_VERSION,
         "source": source.label,
-        "started_at": started,
+        "started_at": state["started_at"],
         "finished_at": _now(),
+        "resumes": state.get("resumes", 0),
         "schema_objects": [{"type": o["type"], "name": o["name"]} for o in schema if o["sql"]],
-        "schema_sha256": hashlib.sha256(
-            json.dumps([[o["type"], o["name"], o["sql"]] for o in schema], ensure_ascii=False).encode()
-        ).hexdigest(),
-        "sqlite_sequence": seq,
-        "tables": manifest_tables,
+        "schema_sha256": schema_sha,
+        "sqlite_sequence": state["sqlite_sequence"],
+        "tables": {n: TableHasher(ts["hash"]).result(ts["columns"]) for n, ts in state["tables"].items()},
         "source_changed_during_export": drift,
     }
     report = verify(out_db, manifest)
@@ -411,12 +556,19 @@ def verify(db_path: Path, manifest: dict, *, expect_cleared: Sequence[str] = ())
 # ---------------------------------------------------------------------------
 # Read-only source inventory (run against Turso before any migration)
 # ---------------------------------------------------------------------------
-def inventory(source) -> dict:
+def inventory(source, *, quick: bool = False, hash_sample: int = 20) -> dict:
     """Everything Sitha needs to see before approving a migration, read with
-    SELECT statements only: tables, row counts, keys, indexes, triggers, BLOB
-    storage, SQLite type-affinity mismatches, NUL characters, FK orphans,
-    documents without blobs, and a schema fingerprint. A check the source
-    refuses is reported as "not determinable", never guessed."""
+    SELECT statements only. A check the source refuses is reported as "not
+    determinable", never guessed.
+
+    Rows-read cost (Turso bills rows read):
+      quick  -- schema, MIN/MAX(rowid) per table, page count/size, sequence
+                table: a handful of rows per table. Gives an upper bound on
+                row counts so the quota can be checked BEFORE any full scan.
+      full   -- additionally ONE pass per table that computes the exact row
+                count, every column's SQLite value-type distribution and NUL
+                checks together (about one rows-read per row), plus the blob
+                statistics and the foreign-key orphan check."""
     sel = source.select
 
     def attempt(fn):
@@ -427,9 +579,14 @@ def inventory(source) -> dict:
 
     schema = _schema(sel)
     tables = _user_tables(schema)
+    page_count = attempt(lambda: sel("SELECT * FROM pragma_page_count()")[1][0][0])
+    page_size = attempt(lambda: sel("SELECT * FROM pragma_page_size()")[1][0][0])
+    size_bytes = (page_count * page_size) if isinstance(page_count, int) and isinstance(page_size, int) else None
     out: dict[str, Any] = {
         "tool": "thirdeye-turso-inventory", "tool_version": TOOL_VERSION, "source": source.label,
-        "generated_at": _now(),
+        "mode": "quick" if quick else "full", "generated_at": _now(),
+        "database_size": {"page_count": page_count, "page_size": page_size, "bytes": size_bytes,
+                          "gb": round(size_bytes / 1e9, 2) if size_bytes else None},
         "schema_fingerprint_sha256": hashlib.sha256(
             json.dumps([[o["type"], o["name"], o["sql"]] for o in schema], ensure_ascii=False).encode()
         ).hexdigest(),
@@ -437,46 +594,70 @@ def inventory(source) -> dict:
         "objects": {k: sorted(o["name"] for o in schema if o["type"] == k) for k in ("table", "index", "trigger", "view")},
         "tables": {},
     }
+    upper_bound_rows = 0
     for t in tables:
         name = t["name"]
         info: dict[str, Any] = {}
-        info["row_count"] = attempt(lambda: sel(f"SELECT COUNT(*) FROM {_q(name)}")[1][0][0])
         cols = attempt(lambda: sel(f"SELECT name, type, \"notnull\", pk FROM pragma_table_info('{name}')")[1])
         if isinstance(cols, list):
             info["columns"] = [{"name": c[0], "declared_type": c[1], "not_null": bool(c[2]), "pk": c[3]} for c in cols]
             info["primary_key"] = [c[0] for c in sorted((c for c in cols if c[3]), key=lambda c: c[3])]
-            types: dict[str, Any] = {}
-            for c in cols:
-                col = c[0]
-                types[col] = attempt(lambda col=col: dict(sel(
-                    f"SELECT typeof({_q(col)}), COUNT(*) FROM {_q(name)} GROUP BY 1")[1]))
-                if (c[1] or "").upper() == "TEXT":
-                    nul = attempt(lambda col=col: sel(
-                        f"SELECT COUNT(*) FROM {_q(name)} WHERE typeof({_q(col)})='text' AND instr({_q(col)}, char(0)) > 0")[1][0][0])
-                    if nul:
-                        info.setdefault("nul_characters", {})[col] = nul
-            info["value_types"] = types
         else:
             info["columns"] = cols
+        rng = attempt(lambda: list(sel(f"SELECT MIN(rowid), MAX(rowid) FROM {_q(name)}")[1][0]))
+        info["rowid_range"] = rng
+        if isinstance(rng, list) and rng[1] is not None:
+            info["row_count_upper_bound"] = int(rng[1]) - int(rng[0]) + 1
+            upper_bound_rows += info["row_count_upper_bound"]
         info["foreign_keys"] = attempt(lambda: [
             {"column": r[0], "references": f"{r[1]}({r[2]})"}
             for r in sel(f"SELECT \"from\", \"table\", \"to\" FROM pragma_foreign_key_list('{name}')")[1]])
         info["indexes"] = attempt(lambda: [r[0] for r in sel(f"SELECT name FROM pragma_index_list('{name}')")[1]])
-        if isinstance(cols, list) and any(c[0] == "id" for c in cols):
-            info["id_range"] = attempt(lambda: list(sel(f"SELECT MIN(id), MAX(id) FROM {_q(name)}")[1][0]))
+        if not quick and isinstance(cols, list):
+            # One scan: exact count + per-column type distribution + NUL checks.
+            parts = ["COUNT(*)"]
+            keys: list[tuple[str, str]] = []
+            for c in cols:
+                col = _q(c[0])
+                for typ in ("integer", "real", "text", "blob", "null"):
+                    parts.append(f"SUM(typeof({col}) = '{typ}')")
+                    keys.append((c[0], typ))
+                if (c[1] or "").upper() == "TEXT":
+                    parts.append(f"SUM(typeof({col}) = 'text' AND instr({col}, char(0)) > 0)")
+                    keys.append((c[0], "nul"))
+            row = attempt(lambda: sel(f"SELECT {', '.join(parts)} FROM {_q(name)}")[1][0])
+            if isinstance(row, dict):
+                info["row_count"] = row
+            else:
+                info["row_count"] = row[0]
+                types: dict[str, dict[str, int]] = {}
+                for (col, typ), n in zip(keys, row[1:]):
+                    n = int(n or 0)
+                    if typ == "nul":
+                        if n:
+                            info.setdefault("nul_characters", {})[col] = n
+                    elif n:
+                        types.setdefault(col, {})[typ] = n
+                info["value_types"] = types
         out["tables"][name] = info
+    out["row_count_upper_bound_total"] = upper_bound_rows
     out["sqlite_sequence"] = attempt(lambda: dict(sel("SELECT name, seq FROM sqlite_sequence")[1]))
+    names = {t["name"] for t in tables}
+    if quick:
+        out["estimated_rows_read_full_inventory_plus_export"] = 2 * upper_bound_rows
+        return out
+    out["row_count_total"] = sum(v["row_count"] for v in out["tables"].values() if isinstance(v.get("row_count"), int))
+    out["estimated_rows_read_export"] = out["row_count_total"]
     out["foreign_key_orphans"] = attempt(lambda: [
         {"table": r[0], "rowid": r[1], "parent": r[2]} for r in sel("SELECT * FROM pragma_foreign_key_check")[1]][:500])
-    names = {t["name"] for t in tables}
     if "documents" in names:
         out["documents"] = {
-            "count": attempt(lambda: sel("SELECT COUNT(*) FROM documents")[1][0][0]),
-            "declared_bytes": attempt(lambda: sel("SELECT COALESCE(SUM(byte_size), 0) FROM documents")[1][0][0]),
+            "count_and_declared_bytes": attempt(lambda: list(sel(
+                "SELECT COUNT(*), COALESCE(SUM(byte_size), 0) FROM documents")[1][0])),
         }
         if "document_blobs" in names:
-            out["documents"]["blobs"] = attempt(lambda: dict(zip(("count", "bytes"), sel(
-                "SELECT COUNT(*), COALESCE(SUM(length(data)), 0) FROM document_blobs")[1][0])))
+            out["documents"]["blobs"] = attempt(lambda: dict(zip(("count", "bytes", "largest"), sel(
+                "SELECT COUNT(*), COALESCE(SUM(length(data)), 0), COALESCE(MAX(length(data)), 0) FROM document_blobs")[1][0])))
             out["documents"]["without_blob"] = attempt(lambda: sel(
                 "SELECT COUNT(*) FROM documents d WHERE NOT EXISTS "
                 "(SELECT 1 FROM document_blobs b WHERE b.document_id = d.id)")[1][0][0])
@@ -486,6 +667,7 @@ def inventory(source) -> dict:
             out["documents"]["blob_size_mismatch"] = attempt(lambda: sel(
                 "SELECT COUNT(*) FROM documents d JOIN document_blobs b ON b.document_id = d.id "
                 "WHERE length(b.data) != d.byte_size OR b.byte_size != d.byte_size")[1][0][0])
+            out["documents"]["sha256_sample"] = attempt(lambda: _hash_sample(sel, hash_sample))
     for key, sql in (("go_records", "SELECT COUNT(*) FROM go_records"),
                      ("audit_log_last_at", "SELECT MAX(ts) FROM audit_log"),
                      ("users", "SELECT COUNT(*) FROM users")):
@@ -494,12 +676,57 @@ def inventory(source) -> dict:
     return out
 
 
+def _hash_sample(sel, n: int) -> dict:
+    """SAMPLE ONLY: SHA-256 of up to n blobs spread evenly over the id range,
+    compared with documents.sha256. Each probe reads one row by key, so the
+    cost is n rows and n blobs. Every blob is verified during the export."""
+    _, rows = sel("SELECT MIN(document_id), MAX(document_id) FROM document_blobs")
+    lo, hi = rows[0]
+    if lo is None or n <= 0:
+        return {"label": "sample", "checked": 0, "matched": 0, "mismatched_document_ids": []}
+    step = max((hi - lo) // max(n - 1, 1), 1)
+    seen, matched, bad = set(), 0, []
+    for k in range(n):
+        target = lo + k * step
+        _, r = sel("SELECT b.document_id, b.data, d.sha256 FROM document_blobs b JOIN documents d ON d.id = b.document_id "
+                   f"WHERE b.document_id >= {int(target)} ORDER BY b.document_id LIMIT 1")
+        if not r or r[0][0] in seen:
+            continue
+        doc_id, data, sha = r[0]
+        seen.add(doc_id)
+        if hashlib.sha256(bytes(data)).hexdigest() == (sha or "").lower():
+            matched += 1
+        else:
+            bad.append(doc_id)
+    return {"label": "sample (not a full verification)", "checked": len(seen), "matched": matched,
+            "mismatched_document_ids": bad}
+
+
+def check_token() -> dict:
+    """Decode the read-only token's claims locally; never prints the token."""
+    token = os.environ.get("TURSO_RO_AUTH_TOKEN") or ""
+    url = os.environ.get("TURSO_RO_DATABASE_URL") or ""
+    claims = _jwt_claims(token)
+    exp = claims.get("exp")
+    return {
+        "url_host": urlparse(url.replace("libsql://", "https://", 1)).hostname,
+        "access_claim": claims.get("a"),
+        "read_only": claims.get("a") == "ro",
+        "expires_utc": dt.datetime.fromtimestamp(exp, dt.timezone.utc).isoformat() if exp else None,
+        "token_length": len(token),
+    }
+
+
 def inventory_markdown(inv: dict) -> str:
     lines = ["# Third Eye -- read-only Turso source inventory", "",
              f"- Source: {inv['source']}", f"- Generated: {inv['generated_at']}",
              f"- Schema fingerprint (SHA-256 of sqlite_master): `{inv['schema_fingerprint_sha256']}`",
+             f"- Mode: {inv.get('mode')}",
+             f"- Database size: {inv.get('database_size')}",
+             f"- Row count upper bound (from rowid ranges): {inv.get('row_count_upper_bound_total')}",
+             f"- Exact rows (full mode): {inv.get('row_count_total', 'not counted in quick mode')}",
              f"- Objects: {', '.join(f'{k}={len(v)}' for k, v in inv['objects'].items())}", "",
-             "| Table | Rows | Id range | Primary key | FKs | Type mismatches / NUL |", "|---|---|---|---|---|---|"]
+             "| Table | Rows | Rowid range | Primary key | FKs | Type mismatches / NUL |", "|---|---|---|---|---|---|"]
     for t, info in inv["tables"].items():
         mism = []
         for col, dist in (info.get("value_types") or {}).items():
@@ -508,7 +735,7 @@ def inventory_markdown(inv: dict) -> str:
         for col, n in (info.get("nul_characters") or {}).items():
             mism.append(f"{col}: {n} NUL")
         fks = info.get("foreign_keys")
-        lines.append(f"| {t} | {info.get('row_count')} | {info.get('id_range', '')} | "
+        lines.append(f"| {t} | {info.get('row_count', '-')} | {info.get('rowid_range', '')} | "
                      f"{', '.join(info.get('primary_key', []))} | {len(fks) if isinstance(fks, list) else fks} | "
                      f"{'; '.join(mism) or '-'} |")
     lines += ["", "## Documents and PDF blobs", "", f"```\n{json.dumps(inv.get('documents'), indent=2)}\n```",
@@ -565,6 +792,9 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--out", required=True, type=Path)
     e.add_argument("--manifest", required=True, type=Path)
     e.add_argument("--source-sqlite", help="read a local SQLite file instead of Turso (rehearsal/tests)")
+    e.add_argument("--resume", action="store_true", help="continue an interrupted export from its checkpoint")
+    e.add_argument("--min-free-gb", type=float, default=DEFAULT_MIN_FREE_GB,
+                   help=f"refuse to start with less free space at the staging folder (default {DEFAULT_MIN_FREE_GB})")
 
     v = sub.add_parser("verify")
     v.add_argument("--db", required=True, type=Path)
@@ -575,6 +805,11 @@ def main(argv: list[str] | None = None) -> int:
     n = sub.add_parser("inventory", help="read-only source inventory (no export)")
     n.add_argument("--out-dir", required=True, type=Path)
     n.add_argument("--source-sqlite", help="inventory a local SQLite file instead of Turso")
+    n.add_argument("--quick", action="store_true",
+                   help="cheap pass only (schema, rowid ranges, page count): a few rows read per table, "
+                        "to check the Turso rows-read quota before the full inventory and export")
+
+    k = sub.add_parser("check", help="verify the read-only token (claims decoded locally) and connectivity (SELECT 1)")
 
     i = sub.add_parser("install")
     i.add_argument("--from", dest="src", required=True, type=Path)
@@ -588,7 +823,7 @@ def main(argv: list[str] | None = None) -> int:
             source = _source_from_args(args)
             try:
                 print(f"Exporting from {source.label} (read-only) ...", flush=True)
-                m = export(source, args.out, args.manifest)
+                m = export(source, args.out, args.manifest, resume=args.resume, min_free_gb=args.min_free_gb)
             finally:
                 source.close()
             r = m["verification_of_export_file"]
@@ -596,17 +831,30 @@ def main(argv: list[str] | None = None) -> int:
                   f"verified={r['documents']['ok']}  failures={len(r['documents']['failures'])}  "
                   f"source_changed={bool(m['source_changed_during_export'])}")
             return 0 if m["status"] == "PASS" else 2
+        if args.cmd == "check":
+            info = check_token()
+            print(json.dumps(info))
+            if not info["read_only"]:
+                raise MigrationError("token is not read-only")
+            source = _source_from_args(argparse.Namespace(source_sqlite=None))
+            try:
+                _, rows = source.select("SELECT 1")
+                print(json.dumps({"connectivity": "ok" if rows and rows[0][0] == 1 else "unexpected"}))
+            finally:
+                source.close()
+            return 0
         if args.cmd == "inventory":
             source = _source_from_args(args)
             try:
                 print(f"Inventory of {source.label} (read-only) ...", flush=True)
-                inv = inventory(source)
+                inv = inventory(source, quick=args.quick)
             finally:
                 source.close()
             stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
             args.out_dir.mkdir(parents=True, exist_ok=True)
-            jp = args.out_dir / f"turso_source_inventory_{stamp}.json"
-            mp = args.out_dir / f"turso_source_inventory_{stamp}.md"
+            kind = "quick" if args.quick else "full"
+            jp = args.out_dir / f"turso_source_inventory_{kind}_{stamp}.json"
+            mp = args.out_dir / f"turso_source_inventory_{kind}_{stamp}.md"
             if jp.exists() or mp.exists():
                 raise MigrationError("inventory file exists; refusing to overwrite")
             jp.write_text(json.dumps(inv, indent=2, ensure_ascii=False), encoding="utf-8")

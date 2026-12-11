@@ -129,3 +129,52 @@ def test_turso_token_must_be_read_only():
             te.TursoSource("libsql://example.turso.io", _jwt(claims))
     with pytest.raises(te.MigrationError):
         te.TursoSource("libsql://example.turso.io", "not-a-jwt")
+
+
+class _Flaky:
+    """Wraps a source and fails permanently after `fail_after` blob-table
+    reads -- simulates a connection that drops mid-export."""
+
+    def __init__(self, inner, fail_after: int) -> None:
+        self.inner, self.left, self.label = inner, fail_after, inner.label
+
+    def select(self, sql, params=()):
+        if "document_blobs" in sql and "rowid AS" in sql:
+            if self.left == 0:
+                raise RuntimeError("connection dropped")
+            self.left -= 1
+        return self.inner.select(sql, params)
+
+    def close(self):
+        self.inner.close()
+
+
+def test_interrupted_export_resumes_to_the_identical_manifest(source_db, tmp_path, monkeypatch):
+    monkeypatch.setattr(te, "BLOB_PAGE", 1)  # one blob per request, so there is a "middle" to fail in
+    _, _, whole = _export(source_db, tmp_path / "whole")
+    out, man = tmp_path / "part" / "export.db", tmp_path / "part" / "m.json"
+    with pytest.raises(RuntimeError):
+        te.export(_Flaky(te.SqliteSource(source_db), fail_after=1), out, man)
+    assert out.exists() and not man.exists()
+    with pytest.raises(te.MigrationError):  # no silent restart over a partial file
+        te.export(te.SqliteSource(source_db), out, man)
+    resumed = te.export(te.SqliteSource(source_db), out, man, resume=True)
+    assert resumed["status"] == "PASS" and resumed["resumes"] == 1
+    assert resumed["tables"] == whole["tables"]
+
+
+def test_blob_batches_are_bounded_by_bytes(source_db, tmp_path, monkeypatch):
+    monkeypatch.setattr(te, "BLOB_BATCH_BYTES", 1)  # forces one blob per request
+    calls = []
+    src = te.SqliteSource(source_db)
+    orig = src.select
+    src.select = lambda sql, params=(): (calls.append(sql), orig(sql, params))[1]
+    m = te.export(src, tmp_path / "export.db", tmp_path / "m.json")
+    assert m["status"] == "PASS"
+    blob_reads = [c for c in calls if "document_blobs" in c and "rowid AS" in c]
+    assert len(blob_reads) == m["tables"]["document_blobs"]["row_count"]
+
+
+def test_refuses_to_start_without_enough_free_disk(source_db, tmp_path):
+    with pytest.raises(te.MigrationError, match="free"):
+        te.export(te.SqliteSource(source_db), tmp_path / "e.db", tmp_path / "m.json", min_free_gb=10 ** 9)
