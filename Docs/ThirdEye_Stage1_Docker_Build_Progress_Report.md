@@ -1,3 +1,5 @@
+> Superseded on 11 Dec 2026 by ThirdEye_Stage1_PostgreSQL_Architecture_and_Migration_Plan_rev4.md: the SQLite target is replaced by PostgreSQL. Kept for history.
+
 # Third Eye Stage 1 — Docker build progress report
 
 _11 December 2026 · built on Sitha's laptop in `D:\Projects\Thirdeye`, local branch `stage1-docker` (not pushed) · authoritative plan: `ThirdEye_Stage1_Migration_Plan_rev3.md` (rev 3.1)_

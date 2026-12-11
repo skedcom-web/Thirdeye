@@ -1,3 +1,5 @@
+> Superseded on 11 Dec 2026 by ThirdEye_Stage1_PostgreSQL_Architecture_and_Migration_Plan_rev4.md: the SQLite target is replaced by PostgreSQL. Kept for history.
+
 # Third Eye Stage 1: migration plan, revision 3.1
 
 _11 December 2026. Supersedes the data and migration sections of revision 2 (`ThirdEye_Stage1_Discovery_and_Docker_Plan_rev2.md`) and of the preparation report (`ThirdEye_Stage1_Discovery_and_Turso_Migration_Preparation_Report.md`). The cleanup inventory and Docker design in revision 2 still apply except where this document changes them. Status: database target decided (section 0). Nothing has been deleted, pushed or deployed, and nothing has connected to Turso._
