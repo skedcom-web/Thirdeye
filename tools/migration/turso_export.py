@@ -103,13 +103,20 @@ def _jwt_claims(token: str) -> dict:
 class TursoSource:
     """Production Turso, over HTTPS, with a token whose claim is read-only."""
 
-    def __init__(self, url: str, token: str) -> None:
+    def __init__(self, url: str, token: str, *, allow_read_write: bool = False) -> None:
         claims = _jwt_claims(token)
         if claims.get("a") != "ro":
-            raise MigrationError(
-                "refusing to run: the Turso token is not marked read-only "
-                f"(claim a={claims.get('a')!r}). Create a Read-Only token."
-            )
+            if not allow_read_write:
+                raise MigrationError(
+                    "refusing to run: the Turso token is not marked read-only "
+                    f"(claim a={claims.get('a')!r}). Create a Read-Only token."
+                )
+            # Explicit owner decision (Sitha, 11 Dec 2026 18:07 IST): use the
+            # read-write token. Every statement still passes _assert_select,
+            # so this tool cannot write whatever the token allows.
+            print(f"WARNING: token claim a={claims.get('a')!r} (not read-only); proceeding because "
+                  "--allow-read-write-token was given. All statements remain SELECT-only by code guard.",
+                  flush=True)
         import libsql_client  # only present in the migrator image
 
         http_url = url.replace("libsql://", "https://", 1) if url.startswith("libsql://") else url
@@ -775,13 +782,13 @@ def install(export_db: Path, manifest: dict, target_dir: Path, *, clear_sessions
 # CLI
 # ---------------------------------------------------------------------------
 def _source_from_args(args) -> Any:
-    if args.source_sqlite:
+    if getattr(args, "source_sqlite", None):
         return SqliteSource(Path(args.source_sqlite))
     url = os.environ.get("TURSO_RO_DATABASE_URL")
     token = os.environ.get("TURSO_RO_AUTH_TOKEN")
     if not url or not token:
         raise MigrationError("set TURSO_RO_DATABASE_URL and TURSO_RO_AUTH_TOKEN (read-only), or pass --source-sqlite")
-    return TursoSource(url, token)
+    return TursoSource(url, token, allow_read_write=bool(getattr(args, "allow_read_write_token", False)))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -793,6 +800,8 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--manifest", required=True, type=Path)
     e.add_argument("--source-sqlite", help="read a local SQLite file instead of Turso (rehearsal/tests)")
     e.add_argument("--resume", action="store_true", help="continue an interrupted export from its checkpoint")
+    e.add_argument("--allow-read-write-token", action="store_true",
+                   help="owner-approved: accept a token not marked read-only (statements stay SELECT-only)")
     e.add_argument("--min-free-gb", type=float, default=DEFAULT_MIN_FREE_GB,
                    help=f"refuse to start with less free space at the staging folder (default {DEFAULT_MIN_FREE_GB})")
 
@@ -805,11 +814,15 @@ def main(argv: list[str] | None = None) -> int:
     n = sub.add_parser("inventory", help="read-only source inventory (no export)")
     n.add_argument("--out-dir", required=True, type=Path)
     n.add_argument("--source-sqlite", help="inventory a local SQLite file instead of Turso")
+    n.add_argument("--allow-read-write-token", action="store_true",
+                   help="owner-approved: accept a token not marked read-only (statements stay SELECT-only)")
     n.add_argument("--quick", action="store_true",
                    help="cheap pass only (schema, rowid ranges, page count): a few rows read per table, "
                         "to check the Turso rows-read quota before the full inventory and export")
 
     k = sub.add_parser("check", help="verify the read-only token (claims decoded locally) and connectivity (SELECT 1)")
+    k.add_argument("--allow-read-write-token", action="store_true",
+                   help="owner-approved: accept a token not marked read-only (statements stay SELECT-only)")
 
     i = sub.add_parser("install")
     i.add_argument("--from", dest="src", required=True, type=Path)
@@ -834,12 +847,17 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "check":
             info = check_token()
             print(json.dumps(info))
-            if not info["read_only"]:
+            if not info["read_only"] and not args.allow_read_write_token:
                 raise MigrationError("token is not read-only")
-            source = _source_from_args(argparse.Namespace(source_sqlite=None))
+            source = _source_from_args(args)
             try:
+                t0 = time.time()
                 _, rows = source.select("SELECT 1")
-                print(json.dumps({"connectivity": "ok" if rows and rows[0][0] == 1 else "unexpected"}))
+                ms = (time.time() - t0) * 1000
+                _, nt = source.select("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'")
+                print(json.dumps({"connectivity": "ok" if rows and rows[0][0] == 1 else "unexpected",
+                                  "first_request_ms": round(ms), "host": source.host,
+                                  "tables_in_sqlite_master": nt[0][0]}))
             finally:
                 source.close()
             return 0
