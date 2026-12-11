@@ -143,7 +143,7 @@ def _filters(
         year_match = _YEAR_QUERY_RE.match(q_stripped)
 
         if dept_code_match:
-            where.append("r.go_number_numeric = ? AND r.canonical_go_id LIKE ?")
+            where.append("r.go_number_numeric = ? AND r.canonical_go_id ILIKE ?")
             params.append(int(dept_code_match.group("number")))
             params.append(f"{dept_code_match.group('code').upper()}-%")
             if dept_code_match.group("year"):
@@ -166,7 +166,7 @@ def _filters(
             where.append(
                 "(EXISTS (SELECT 1 FROM go_fields f WHERE f.record_id = r.id "
                 "AND f.field_name IN ('go_number', 'subject') AND f.superseded_by IS NULL "
-                "AND f.normalized_value LIKE ?) "
+                "AND f.normalized_value ILIKE ?) "
                 "OR EXISTS (SELECT 1 FROM sources src WHERE src.id = r.source_id AND LOWER(src.department) = LOWER(?)))"
             )
             params.append(f"%{q_stripped}%")

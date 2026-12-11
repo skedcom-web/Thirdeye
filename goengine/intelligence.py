@@ -98,7 +98,7 @@ def _parse_amount(value: str | None) -> float | None:
     reviewer can freely overwrite any field via Correct with arbitrary text
     -- a real production record has "NA" here, meaning "not applicable,"
     which a bare float() crashed on (confirmed via the actual traceback).
-    The SQL-side aggregates elsewhere in this module use CAST(... AS REAL),
+    The SQL-side aggregates elsewhere in this module use safe_real(...) (SQLite's CAST(... AS REAL) semantics),
     which SQLite/Turso already silently resolves to 0 for non-numeric text
     -- this is the one place doing the conversion in Python instead, so it
     needs its own guard."""
@@ -135,7 +135,7 @@ def area_summary(conn: sqlite3.Connection, district: str | None = None) -> dict 
 
     total_funds = conn.execute(
         f"""
-        SELECT COALESCE(SUM(CAST(f.normalized_value AS REAL)), 0) AS total
+        SELECT COALESCE(SUM(safe_real(f.normalized_value)), 0) AS total
           FROM go_records r
           JOIN go_fields f ON f.record_id = r.id AND f.field_name = 'budget' AND f.superseded_by IS NULL
          WHERE {where}
@@ -168,7 +168,7 @@ def area_summary(conn: sqlite3.Connection, district: str | None = None) -> dict 
         f"""
         SELECT COUNT(*) AS n
           FROM go_records r
-         WHERE {where} AND strftime('%Y-%m', r.reviewed_at) = strftime('%Y-%m', 'now')
+         WHERE {where} AND substr(r.reviewed_at, 1, 7) = to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM')
         """,
         params,
     ).fetchone()["n"]
@@ -203,7 +203,7 @@ def citizen_category_counts(conn: sqlite3.Connection, district: str | None = Non
     where, params = _approved_where(district)
     results = []
     for key, keywords in SUBJECT_KEYWORDS.items():
-        like_clauses = " OR ".join("f.normalized_value LIKE ?" for _ in keywords)
+        like_clauses = " OR ".join("f.normalized_value ILIKE ?" for _ in keywords)
         like_params = [f"%{kw}%" for kw in keywords]
         count = conn.execute(
             f"""
@@ -241,7 +241,7 @@ def financial_breakdown(conn: sqlite3.Connection, district: str | None = None) -
     by_department_rows = conn.execute(
         f"""
         SELECT dc.department_bucket AS bucket,
-               COALESCE(SUM(CAST(f.normalized_value AS REAL)), 0) AS total,
+               COALESCE(SUM(safe_real(f.normalized_value)), 0) AS total,
                COUNT(*) AS n
           FROM go_records r
           JOIN documents d ON d.id = r.document_id
@@ -266,8 +266,8 @@ def financial_breakdown(conn: sqlite3.Connection, district: str | None = None) -
 
     trend_rows = conn.execute(
         f"""
-        SELECT strftime('%Y-%m', godate.normalized_value) AS month,
-               COALESCE(SUM(CAST(budget.normalized_value AS REAL)), 0) AS total
+        SELECT substr(godate.normalized_value, 1, 7) AS month,
+               COALESCE(SUM(safe_real(budget.normalized_value)), 0) AS total
           FROM go_records r
           JOIN go_fields godate ON godate.record_id = r.id AND godate.field_name = 'go_date' AND godate.superseded_by IS NULL
           JOIN go_fields budget ON budget.record_id = r.id AND budget.field_name = 'budget' AND budget.superseded_by IS NULL
@@ -344,7 +344,7 @@ def district_ranking(conn: sqlite3.Connection, *, sort: str = "funds") -> list[d
         f"""
         SELECT f.normalized_value AS district,
                COUNT(*) AS project_count,
-               COALESCE(SUM(CAST(budget.normalized_value AS REAL)), 0) AS total_funds
+               COALESCE(SUM(safe_real(budget.normalized_value)), 0) AS total_funds
           FROM go_records r
           JOIN go_fields f ON f.record_id = r.id AND f.field_name = 'district' AND f.superseded_by IS NULL
           LEFT JOIN go_fields budget ON budget.record_id = r.id AND budget.field_name = 'budget' AND budget.superseded_by IS NULL

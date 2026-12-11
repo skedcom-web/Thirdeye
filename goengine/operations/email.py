@@ -48,7 +48,7 @@ def save_config(
         "emailjs_private_key": private_key.strip(),
     }
     for key, value in values.items():
-        conn.execute("INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)", (key, value))
+        conn.execute("INSERT INTO system_settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", (key, value))
 
 
 def send_email(conn: sqlite3.Connection, *, to_email: str, template_params: dict) -> tuple[bool, str]:

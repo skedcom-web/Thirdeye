@@ -1193,7 +1193,8 @@ def _register_diagnostics(app: FastAPI) -> None:
         if not current_user.has_permission("manage_sources"):
             raise HTTPException(status_code=403, detail="Not authorized")
         conn.execute(
-            "INSERT OR REPLACE INTO system_settings (key, value) VALUES ('diagnostics_retention_days', ?)",
+            "INSERT INTO system_settings (key, value) VALUES ('diagnostics_retention_days', ?) "
+            "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
             (str(retention_days),)
         )
         return RedirectResponse("/ops/diagnostics", status_code=303)
