@@ -1,19 +1,22 @@
-# Throwaway migrator image: read-only Turso export + verification.
-# Not part of the application image. Build and run from the repo root:
-#   docker build -t thirdeye-migrator:local -f tools/migration/Dockerfile tools/migration
-#   (see Docs/ThirdEye_Stage1_Migration_Plan_rev3.md, section 4, for the run command)
+# Throwaway Turso -> PostgreSQL migrator image (thirdeye-turso-migrator).
+# Not part of the application image. Build from the REPOSITORY ROOT:
+#   docker compose -p thirdeye -f compose.yaml -f compose.local.yaml --profile turso-migration build turso-migrator
+# It contains: the read-only Turso exporter/inventory (libsql-client), the
+# PostgreSQL loader/reconciler (psycopg), and goengine (only to check the
+# destination schema version). It runs only after Sitha approves the exact command.
 ARG PYTHON_IMAGE=python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 FROM ${PYTHON_IMAGE}
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
-# Versions pinned to the same resolution as the app's requirements.lock.
-RUN pip install \
-      libsql-client==0.3.1 aiohttp==3.14.5 aiohappyeyeballs==2.7.1 aiosignal==1.4.0 \
-      attrs==26.1.0 frozenlist==1.8.0 multidict==7.2.1 propcache==0.5.4 yarl==1.25.1 idna==3.22 \
-      typing_extensions==4.16.0
+COPY tools/migration/requirements.migrator.lock /tmp/req.lock
+RUN pip install -r /tmp/req.lock && rm /tmp/req.lock
 RUN groupadd --system --gid 10001 migrator \
  && useradd --system --uid 10001 --gid migrator --create-home migrator \
  && mkdir -p /staging && chown migrator:migrator /staging
 WORKDIR /tool
-COPY turso_export.py ./
+COPY goengine/__init__.py /tool/goengine/__init__.py
+COPY goengine/migrations /tool/goengine/migrations
+COPY tools/migration/turso_export.py tools/migration/pg_load.py /tool/
+ENV PYTHONPATH=/tool
 USER migrator
-ENTRYPOINT ["python", "/tool/turso_export.py"]
+ENTRYPOINT ["python"]
+CMD ["/tool/turso_export.py", "--help"]

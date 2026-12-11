@@ -409,7 +409,117 @@ def verify(db_path: Path, manifest: dict, *, expect_cleared: Sequence[str] = ())
 
 
 # ---------------------------------------------------------------------------
-# Install a verified export as the app's working database
+# Read-only source inventory (run against Turso before any migration)
+# ---------------------------------------------------------------------------
+def inventory(source) -> dict:
+    """Everything Sitha needs to see before approving a migration, read with
+    SELECT statements only: tables, row counts, keys, indexes, triggers, BLOB
+    storage, SQLite type-affinity mismatches, NUL characters, FK orphans,
+    documents without blobs, and a schema fingerprint. A check the source
+    refuses is reported as "not determinable", never guessed."""
+    sel = source.select
+
+    def attempt(fn):
+        try:
+            return fn()
+        except Exception as exc:  # noqa: BLE001
+            return {"not_determinable": f"{type(exc).__name__}: {str(exc)[:200]}"}
+
+    schema = _schema(sel)
+    tables = _user_tables(schema)
+    out: dict[str, Any] = {
+        "tool": "thirdeye-turso-inventory", "tool_version": TOOL_VERSION, "source": source.label,
+        "generated_at": _now(),
+        "schema_fingerprint_sha256": hashlib.sha256(
+            json.dumps([[o["type"], o["name"], o["sql"]] for o in schema], ensure_ascii=False).encode()
+        ).hexdigest(),
+        "schema_version_note": "the SQLite/Turso-era schema has no migration-version table; the fingerprint identifies it",
+        "objects": {k: sorted(o["name"] for o in schema if o["type"] == k) for k in ("table", "index", "trigger", "view")},
+        "tables": {},
+    }
+    for t in tables:
+        name = t["name"]
+        info: dict[str, Any] = {}
+        info["row_count"] = attempt(lambda: sel(f"SELECT COUNT(*) FROM {_q(name)}")[1][0][0])
+        cols = attempt(lambda: sel(f"SELECT name, type, \"notnull\", pk FROM pragma_table_info('{name}')")[1])
+        if isinstance(cols, list):
+            info["columns"] = [{"name": c[0], "declared_type": c[1], "not_null": bool(c[2]), "pk": c[3]} for c in cols]
+            info["primary_key"] = [c[0] for c in sorted((c for c in cols if c[3]), key=lambda c: c[3])]
+            types: dict[str, Any] = {}
+            for c in cols:
+                col = c[0]
+                types[col] = attempt(lambda col=col: dict(sel(
+                    f"SELECT typeof({_q(col)}), COUNT(*) FROM {_q(name)} GROUP BY 1")[1]))
+                if (c[1] or "").upper() == "TEXT":
+                    nul = attempt(lambda col=col: sel(
+                        f"SELECT COUNT(*) FROM {_q(name)} WHERE typeof({_q(col)})='text' AND instr({_q(col)}, char(0)) > 0")[1][0][0])
+                    if nul:
+                        info.setdefault("nul_characters", {})[col] = nul
+            info["value_types"] = types
+        else:
+            info["columns"] = cols
+        info["foreign_keys"] = attempt(lambda: [
+            {"column": r[0], "references": f"{r[1]}({r[2]})"}
+            for r in sel(f"SELECT \"from\", \"table\", \"to\" FROM pragma_foreign_key_list('{name}')")[1]])
+        info["indexes"] = attempt(lambda: [r[0] for r in sel(f"SELECT name FROM pragma_index_list('{name}')")[1]])
+        if isinstance(cols, list) and any(c[0] == "id" for c in cols):
+            info["id_range"] = attempt(lambda: list(sel(f"SELECT MIN(id), MAX(id) FROM {_q(name)}")[1][0]))
+        out["tables"][name] = info
+    out["sqlite_sequence"] = attempt(lambda: dict(sel("SELECT name, seq FROM sqlite_sequence")[1]))
+    out["foreign_key_orphans"] = attempt(lambda: [
+        {"table": r[0], "rowid": r[1], "parent": r[2]} for r in sel("SELECT * FROM pragma_foreign_key_check")[1]][:500])
+    names = {t["name"] for t in tables}
+    if "documents" in names:
+        out["documents"] = {
+            "count": attempt(lambda: sel("SELECT COUNT(*) FROM documents")[1][0][0]),
+            "declared_bytes": attempt(lambda: sel("SELECT COALESCE(SUM(byte_size), 0) FROM documents")[1][0][0]),
+        }
+        if "document_blobs" in names:
+            out["documents"]["blobs"] = attempt(lambda: dict(zip(("count", "bytes"), sel(
+                "SELECT COUNT(*), COALESCE(SUM(length(data)), 0) FROM document_blobs")[1][0])))
+            out["documents"]["without_blob"] = attempt(lambda: sel(
+                "SELECT COUNT(*) FROM documents d WHERE NOT EXISTS "
+                "(SELECT 1 FROM document_blobs b WHERE b.document_id = d.id)")[1][0][0])
+            out["documents"]["blob_without_document"] = attempt(lambda: sel(
+                "SELECT COUNT(*) FROM document_blobs b WHERE NOT EXISTS "
+                "(SELECT 1 FROM documents d WHERE d.id = b.document_id)")[1][0][0])
+            out["documents"]["blob_size_mismatch"] = attempt(lambda: sel(
+                "SELECT COUNT(*) FROM documents d JOIN document_blobs b ON b.document_id = d.id "
+                "WHERE length(b.data) != d.byte_size OR b.byte_size != d.byte_size")[1][0][0])
+    for key, sql in (("go_records", "SELECT COUNT(*) FROM go_records"),
+                     ("audit_log_last_at", "SELECT MAX(ts) FROM audit_log"),
+                     ("users", "SELECT COUNT(*) FROM users")):
+        if key.split("_last")[0] in names or key in names:
+            out.setdefault("key_facts", {})[key] = attempt(lambda sql=sql: sel(sql)[1][0][0])
+    return out
+
+
+def inventory_markdown(inv: dict) -> str:
+    lines = ["# Third Eye -- read-only Turso source inventory", "",
+             f"- Source: {inv['source']}", f"- Generated: {inv['generated_at']}",
+             f"- Schema fingerprint (SHA-256 of sqlite_master): `{inv['schema_fingerprint_sha256']}`",
+             f"- Objects: {', '.join(f'{k}={len(v)}' for k, v in inv['objects'].items())}", "",
+             "| Table | Rows | Id range | Primary key | FKs | Type mismatches / NUL |", "|---|---|---|---|---|---|"]
+    for t, info in inv["tables"].items():
+        mism = []
+        for col, dist in (info.get("value_types") or {}).items():
+            if isinstance(dist, dict) and len([k for k in dist if k != "null"]) > 1:
+                mism.append(f"{col}:{dist}")
+        for col, n in (info.get("nul_characters") or {}).items():
+            mism.append(f"{col}: {n} NUL")
+        fks = info.get("foreign_keys")
+        lines.append(f"| {t} | {info.get('row_count')} | {info.get('id_range', '')} | "
+                     f"{', '.join(info.get('primary_key', []))} | {len(fks) if isinstance(fks, list) else fks} | "
+                     f"{'; '.join(mism) or '-'} |")
+    lines += ["", "## Documents and PDF blobs", "", f"```\n{json.dumps(inv.get('documents'), indent=2)}\n```",
+              "", "## Foreign-key orphans", "", f"```\n{json.dumps(inv.get('foreign_key_orphans'), indent=2)[:4000]}\n```",
+              "", "## Key facts", "", f"```\n{json.dumps(inv.get('key_facts'), indent=2)}\n```"]
+    return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# Install a verified export as the app's working database (SQLite era; kept
+# for the record -- the PostgreSQL target uses pg_load.py instead)
 # ---------------------------------------------------------------------------
 def install(export_db: Path, manifest: dict, target_dir: Path, *, clear_sessions: bool) -> dict:
     if manifest.get("status") != "PASS":
@@ -462,6 +572,10 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--report", type=Path, help="write the JSON report here (refuses to overwrite)")
     v.add_argument("--expect-cleared", default="", help="comma-separated tables allowed to be empty, e.g. sessions,citizen_sessions")
 
+    n = sub.add_parser("inventory", help="read-only source inventory (no export)")
+    n.add_argument("--out-dir", required=True, type=Path)
+    n.add_argument("--source-sqlite", help="inventory a local SQLite file instead of Turso")
+
     i = sub.add_parser("install")
     i.add_argument("--from", dest="src", required=True, type=Path)
     i.add_argument("--manifest", required=True, type=Path)
@@ -482,6 +596,23 @@ def main(argv: list[str] | None = None) -> int:
                   f"verified={r['documents']['ok']}  failures={len(r['documents']['failures'])}  "
                   f"source_changed={bool(m['source_changed_during_export'])}")
             return 0 if m["status"] == "PASS" else 2
+        if args.cmd == "inventory":
+            source = _source_from_args(args)
+            try:
+                print(f"Inventory of {source.label} (read-only) ...", flush=True)
+                inv = inventory(source)
+            finally:
+                source.close()
+            stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            args.out_dir.mkdir(parents=True, exist_ok=True)
+            jp = args.out_dir / f"turso_source_inventory_{stamp}.json"
+            mp = args.out_dir / f"turso_source_inventory_{stamp}.md"
+            if jp.exists() or mp.exists():
+                raise MigrationError("inventory file exists; refusing to overwrite")
+            jp.write_text(json.dumps(inv, indent=2, ensure_ascii=False), encoding="utf-8")
+            mp.write_text(inventory_markdown(inv), encoding="utf-8")
+            print(f"tables={len(inv['tables'])}  documents={inv.get('documents')}  reports: {jp.name}, {mp.name}")
+            return 0
         if args.cmd == "verify":
             manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
             cleared = [t for t in args.expect_cleared.split(",") if t]
