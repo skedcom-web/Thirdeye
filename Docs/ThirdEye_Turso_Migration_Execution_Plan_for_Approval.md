@@ -1,3 +1,5 @@
+> Not executed — superseded 11 Dec 18:25 IST (fresh acquisition direction).
+
 # Third Eye — Turso → PostgreSQL migration: execution plan for approval
 
 _11 December 2026 · prepared after the read-only inventory (`ThirdEye_Turso_ReadOnly_Inventory_Report.md`) · **NOT EXECUTED. Waiting for Sitha's explicit approval.**_
