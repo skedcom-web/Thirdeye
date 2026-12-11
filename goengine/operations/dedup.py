@@ -37,7 +37,8 @@ def find_duplicate_pending_records(conn: sqlite3.Connection) -> list[DuplicateGr
     them."""
     rows = conn.execute(
         """
-        SELECT r.document_id, d.file_name, s.name AS source_name, dc.department_bucket,
+        SELECT r.document_id, MIN(d.file_name) AS file_name, MIN(s.name) AS source_name,
+               MIN(dc.department_bucket) AS department_bucket,
                string_agg(r.id::text, ',') AS record_ids
           FROM go_records r
           JOIN documents d ON d.id = r.document_id

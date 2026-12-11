@@ -122,7 +122,7 @@ def test_reset_moves_downloaded_documents_stubs_correctly(conn, parsed_documents
     conn.execute(
         """
         INSERT INTO discovered_documents (source_id, url, discovered_at, last_seen_at, status)
-        SELECT source_id, 'https://cms.tn.gov.in/never-downloaded.pdf', datetime('now'), datetime('now'), 'new'
+        SELECT source_id, 'https://cms.tn.gov.in/never-downloaded.pdf', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'), to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'), 'new'
           FROM documents LIMIT 1
         """
     )

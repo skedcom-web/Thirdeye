@@ -674,7 +674,7 @@ def department_certification(conn: sqlite3.Connection, settings: Settings) -> li
 
     source_rows = {
         r["department"]: r
-        for r in conn.execute("SELECT department, url, adapter FROM sources GROUP BY department").fetchall()
+        for r in conn.execute("SELECT DISTINCT ON (department) department, url, adapter FROM sources ORDER BY department, id").fetchall()
     }
     documents_found_by_department = {
         r["department"]: int(r["n"]) for r in conn.execute(

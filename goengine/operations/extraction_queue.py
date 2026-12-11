@@ -119,7 +119,7 @@ def enqueue_ocr_recovery_request(
         """
         SELECT id FROM extraction_requests
          WHERE kind = ? AND status IN (?, ?, ?)
-           AND department_filter IS ?
+           AND department_filter IS NOT DISTINCT FROM ?
          ORDER BY id DESC LIMIT 1
         """,
         (KIND_OCR_RECOVERY, STATUS_QUEUED, STATUS_CLAIMED, STATUS_RUNNING, filter_json),

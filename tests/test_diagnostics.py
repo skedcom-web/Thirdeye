@@ -120,7 +120,8 @@ def test_diagnostics_retention_policy(conn):
     )
 
     # Set retention period to 10 days
-    conn.execute("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('diagnostics_retention_days', '10')")
+    conn.execute("INSERT INTO system_settings (key, value) VALUES ('diagnostics_retention_days', '10') "
+                 "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value")
 
     # Run cleanup
     deleted = ops_jobs.cleanup_expired_evidence(conn)

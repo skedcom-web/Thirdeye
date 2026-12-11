@@ -149,6 +149,7 @@ def queue(
     need a human are the ones a reviewer should see first."""
     return conn.execute(
         """
+        SELECT * FROM (
         SELECT r.id, r.status, r.created_at, d.file_name, s.name AS source_name,
                e.confidence AS extraction_confidence, e.needs_ocr,
                (SELECT MIN(confidence) FROM go_fields f
@@ -160,7 +161,8 @@ def queue(
           JOIN sources     s ON s.id = r.source_id
           JOIN extractions e ON e.id = r.extraction_id
          WHERE r.status = ?
-         ORDER BY COALESCE(min_field_confidence, 0) ASC, r.id ASC
+        ) q
+         ORDER BY COALESCE(q.min_field_confidence, 0) ASC, q.id ASC
          LIMIT ?
         """,
         (status, limit),

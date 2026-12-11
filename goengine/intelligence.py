@@ -249,7 +249,7 @@ def financial_breakdown(conn: sqlite3.Connection, district: str | None = None) -
           JOIN go_fields f ON f.record_id = r.id AND f.field_name = 'budget' AND f.superseded_by IS NULL
          WHERE {where} AND dc.department_bucket IS NOT NULL
          GROUP BY dc.department_bucket
-        HAVING total > 0
+        HAVING COALESCE(SUM(safe_real(f.normalized_value)), 0) > 0
          ORDER BY total DESC
         """,
         params,
@@ -273,7 +273,7 @@ def financial_breakdown(conn: sqlite3.Connection, district: str | None = None) -
           JOIN go_fields budget ON budget.record_id = r.id AND budget.field_name = 'budget' AND budget.superseded_by IS NULL
          WHERE {where}
          GROUP BY month
-        HAVING month IS NOT NULL
+        HAVING substr(godate.normalized_value, 1, 7) IS NOT NULL
          ORDER BY month DESC
          LIMIT 6
         """,

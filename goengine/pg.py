@@ -226,6 +226,12 @@ class PgConnection:
         self._pool = pool
         self._id_tables = id_tables
         self._closed = False
+        self._trace = None
+
+    def set_trace_callback(self, callback) -> None:
+        """sqlite3-compatible: called with each statement the application
+        executes (not the adapter's internal SAVEPOINT bookkeeping)."""
+        self._trace = callback
 
     # -- execution ----------------------------------------------------------
     def _in_txn(self) -> bool:
@@ -241,6 +247,8 @@ class PgConnection:
         if has_params:
             text = translate_placeholders(text)
         use_savepoint = self._in_txn() and not _TXN_CONTROL_RE.match(sql)
+        if self._trace is not None:
+            self._trace(sql)
         cur = self.raw.cursor()
         try:
             if use_savepoint:
