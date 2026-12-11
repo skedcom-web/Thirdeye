@@ -1,0 +1,12 @@
+# Local development / manual testing overlay.
+# Published on 127.0.0.1 only, so the app is not reachable from the LAN.
+services:
+  thirdeye:
+    environment:
+      THIRDEYE_ENV: development
+    ports:
+      - "127.0.0.1:${THIRDEYE_PORT:-8000}:8000"
+
+  agent:
+    environment:
+      THIRDEYE_ENV: development

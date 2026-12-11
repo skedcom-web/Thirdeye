@@ -1,0 +1,73 @@
+# Third Eye -- shared Compose base. Use with an environment overlay:
+#   local:  docker compose -f compose.yaml -f compose.local.yaml up -d
+#   prod:   docker compose -f compose.yaml -f compose.prod.yaml up -d   (later, MilesWeb)
+#
+# Data lives in host folders under THIRDEYE_DATA_ROOT (default ./data, which
+# git ignores). `docker compose down` never removes it; never use `down -v`
+# as a routine command.
+name: thirdeye
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  thirdeye:
+    image: thirdeye:${THIRDEYE_IMAGE_TAG:-local}
+    build:
+      context: .
+      target: runtime
+    environment:
+      THIRDEYE_DATA_DIR: /data
+      # Same value as the agent's THIRDEYE_AGENT_KEY: on startup the web app
+      # guarantees this key is a valid agent key (see app._bootstrap_agent_key_from_env).
+      THIRDEYE_BOOTSTRAP_AGENT_KEY: ${THIRDEYE_AGENT_KEY:?set THIRDEYE_AGENT_KEY in .env}
+      THIRDEYE_PROXY: ${THIRDEYE_PROXY:-}
+      # Optional first-run admin bootstrap (no-op once any user exists).
+      THIRDEYE_ADMIN_USERNAME: ${THIRDEYE_ADMIN_USERNAME:-}
+      THIRDEYE_ADMIN_PASSWORD: ${THIRDEYE_ADMIN_PASSWORD:-}
+    volumes:
+      - ${THIRDEYE_DATA_ROOT:-./data}/server:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging: *default-logging
+
+  # Local Extraction Agent (crawl, download, OCR), same image. Not started by
+  # a plain `up`: it is operated on demand with
+  #   docker compose -f compose.yaml -f compose.local.yaml --profile agent up -d agent
+  agent:
+    image: thirdeye:${THIRDEYE_IMAGE_TAG:-local}
+    profiles: ["agent"]
+    command:
+      - python
+      - -m
+      - goengine.cli
+      - agent-daemon
+      - --daemon
+      - --idle-exit-after
+      - "0"
+      - --server-url
+      - http://thirdeye:8000
+    environment:
+      THIRDEYE_DATA_DIR: /data
+      THIRDEYE_AGENT_KEY: ${THIRDEYE_AGENT_KEY:?set THIRDEYE_AGENT_KEY in .env}
+      THIRDEYE_PROXY: ${THIRDEYE_PROXY:-}
+    volumes:
+      - ${THIRDEYE_DATA_ROOT:-./data}/agent:/data
+    depends_on:
+      thirdeye:
+        condition: service_healthy
+    # The image HEALTHCHECK probes the web port; the agent serves none.
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging: *default-logging

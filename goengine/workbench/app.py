@@ -158,6 +158,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(VisitorCookieMiddleware)
 
     # -----------------------------------------------------------------------
+    # Container readiness probe (Docker HEALTHCHECK / compose healthcheck).
+    # Unauthenticated on purpose, so it reveals nothing beyond ok/error: the
+    # detailed, login-only view stays at /api/health.
+    # -----------------------------------------------------------------------
+    @app.get("/healthz")
+    def healthz():
+        import tempfile
+
+        try:
+            # Opened read-only and directly, not via db.connect(): that helper
+            # creates a missing data dir and database, which would let a
+            # detached or empty volume report healthy.
+            probe = sqlite3.connect(f"{resolved.db_path.as_uri()}?mode=ro", uri=True)
+            try:
+                if probe.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'documents'"
+                ).fetchone() is None:
+                    raise RuntimeError("schema not initialised")
+            finally:
+                probe.close()
+            with tempfile.NamedTemporaryFile(dir=resolved.data_dir, prefix=".healthz-"):
+                pass
+        except Exception:
+            return JSONResponse({"status": "error"}, status_code=503)
+        return JSONResponse({"status": "ok"})
+
+    # -----------------------------------------------------------------------
     # Module 11 -- Auth: first-run setup, login, logout
     # -----------------------------------------------------------------------
     @app.get("/setup", response_class=HTMLResponse)

@@ -1,0 +1,33 @@
+# Build context allow-list style: keep data, secrets, VCS and docs out of images.
+.git
+.gitignore
+.gitattributes
+.claude
+.venv
+venv
+**/__pycache__
+**/*.py[cod]
+*.egg-info
+.pytest_cache
+.netlify
+
+# Runtime data and secrets: never baked into an image.
+data
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+vendor
+
+# Not needed in the image.
+Docs
+tools
+render.yaml
+Procfile
+main.py
+compose*.yaml
+docker-compose*.yml
+Dockerfile
+.dockerignore

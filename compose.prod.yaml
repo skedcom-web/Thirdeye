@@ -1,0 +1,18 @@
+# Production overlay -- SKELETON, NOT USED IN STAGE 1.
+# Intended for the MilesWeb VPS stage; TLS and the reverse proxy are decided
+# then. Kept here so the local and production setups share one base file.
+services:
+  thirdeye:
+    # Run a released, pre-built image by tag instead of building on the server.
+    image: thirdeye:${THIRDEYE_IMAGE_TAG:?set THIRDEYE_IMAGE_TAG to a released version}
+    build: !reset null
+    environment:
+      THIRDEYE_ENV: production   # Secure session cookies; requires HTTPS in front
+    ports:
+      # Only the reverse proxy on the same host should reach the app.
+      - "127.0.0.1:${THIRDEYE_PORT:-8000}:8000"
+
+  agent:
+    image: thirdeye:${THIRDEYE_IMAGE_TAG:?set THIRDEYE_IMAGE_TAG to a released version}
+    environment:
+      THIRDEYE_ENV: production

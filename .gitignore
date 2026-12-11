@@ -16,3 +16,6 @@ data/
 # OCR language data (Module 4): binary trained-data files, not source. Fetch
 # them per the README rather than committing ~7MB of binary blobs to git.
 vendor/tessdata/
+
+# Docker Compose local settings (holds the agent key). Never commit.
+.env
