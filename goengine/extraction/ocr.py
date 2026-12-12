@@ -14,6 +14,7 @@ and re-OCRing pages that already extracted cleanly would only add noise.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -170,6 +171,43 @@ def ocr_page(image_bytes: bytes, *, languages: str = OCR_LANGUAGES) -> tuple[str
     return normalize_text(text), round(mean_confidence, 4)
 
 
+_HEADING_LINE = re.compile(r"^[^\n]*\bDEPARTMENT[ \t]*$", re.MULTILINE)
+_TAMIL_CHAR = re.compile(r"[\u0B80-\u0BFF]")
+_LATIN_CAPS = re.compile(r"[A-Z]{4,}")
+
+
+def _mangled_heading_lines(text: str) -> list[str]:
+    """English department headings in which the bilingual model read the Latin
+    section code (e.g. "(EAP.II/1)") as Tamil glyphs."""
+    return [m.group(0) for m in _HEADING_LINE.finditer(text)
+            if _TAMIL_CHAR.search(m.group(0)) and _LATIN_CAPS.search(m.group(0))]
+
+
+def repair_heading_lines(text: str, latin_text: str) -> tuple[str, int]:
+    """Replaces only a mangled heading line with the English-only reading of
+    the same line (matched on its leading words). Everything else, including
+    Tamil passages, is left exactly as read."""
+    replaced = 0
+    candidates = [m.group(0) for m in _HEADING_LINE.finditer(latin_text) if not _TAMIL_CHAR.search(m.group(0))]
+    for bad in _mangled_heading_lines(text):
+        lead = re.sub(r"[^A-Z]", "", bad.split("(")[0])[:20]
+        good = next((c for c in candidates if lead and re.sub(r"[^A-Z]", "", c).startswith(lead)), None)
+        if good:
+            text = text.replace(bad, good, 1)
+            replaced += 1
+    return text, replaced
+
+
+def _text_layer_unusable(text: str) -> bool:
+    """A long text layer that is mostly replacement, private-use or control
+    characters (broken font encodings) must still be OCR'd."""
+    stripped = re.sub(r"\s", "", text or "")
+    if len(stripped) < MIN_CHARS_PER_PAGE_FOR_TEXT:
+        return False
+    bad = sum(1 for c in stripped if c == "\ufffd" or "\ue000" <= c <= "\uf8ff" or ord(c) < 32)
+    return bad / len(stripped) > 0.2
+
+
 def ocr_pdf(
     path: Path,
     page_numbers: list[int],
@@ -195,6 +233,14 @@ def ocr_pdf(
             output.log.append(f"page {page_number}: OCR failed ({type(exc).__name__}: {exc})")
             output.pages.append(OcrPageResult(page_number, "", 0.0))
             continue
+        if languages != "eng" and _mangled_heading_lines(text):
+            try:
+                latin, _ = ocr_page(image_bytes, languages="eng")
+                text, replaced = repair_heading_lines(text, latin)
+                if replaced:
+                    output.log.append(f"page {page_number}: {replaced} heading line(s) re-read with eng (Latin section code)")
+            except Exception as exc:
+                output.log.append(f"page {page_number}: heading re-read failed ({type(exc).__name__})")
         output.log.append(
             f"page {page_number}: {len(text)} chars, confidence {confidence:.2f}"
         )
@@ -259,10 +305,12 @@ def apply_precomputed_ocr(
 
 def _weak_pages(conn: sqlite3.Connection, extraction_id: int) -> list[int]:
     pages = conn.execute(
-        "SELECT page_number, char_count FROM extraction_pages WHERE extraction_id = ?",
+        "SELECT page_number, char_count, text, source FROM extraction_pages WHERE extraction_id = ?",
         (extraction_id,),
     ).fetchall()
-    return [int(r["page_number"]) for r in pages if int(r["char_count"]) < MIN_CHARS_PER_PAGE_FOR_TEXT]
+    return [int(r["page_number"]) for r in pages
+            if int(r["char_count"]) < MIN_CHARS_PER_PAGE_FOR_TEXT
+            or (r["source"] == "digital" and _text_layer_unusable(r["text"]))]
 
 
 def _merge_ocr_output(
@@ -315,7 +363,8 @@ def _merge_ocr_output(
         existing = existing_by_page.get(page_result.page_number)
         if existing is None:
             continue
-        if page_result.char_count > int(existing["char_count"]) and page_result.mean_confidence >= min_confidence:
+        unusable = _text_layer_unusable(existing["text"])
+        if (page_result.char_count > int(existing["char_count"]) or unusable) and page_result.mean_confidence >= min_confidence:
             conn.execute(
                 """
                 UPDATE extraction_pages

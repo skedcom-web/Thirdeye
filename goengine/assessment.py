@@ -21,7 +21,7 @@ from typing import Any
 from . import audit
 from .db import utcnow
 
-ASSESSOR_VERSION = "assess-1.0-bp02"
+ASSESSOR_VERSION = "assess-1.1-bp03"
 
 READY = "READY_FOR_REVIEW"
 REVIEW_REQUIRED = "REVIEW_REQUIRED"
@@ -44,6 +44,27 @@ _FILE_NUMBER = re.compile(r"GO[-_ ]?(\d{1,5})", re.IGNORECASE)
 def _reason(code: str, severity: str, message: str, *, field: str | None = None,
             page: int | None = None, snippet: str | None = None) -> dict[str, Any]:
     return {"code": code, "severity": severity, "field": field, "page": page, "snippet": snippet, "message": message}
+
+
+ROUTING = ("READY_FOR_APPROVAL", "NEEDS_REVIEW", "QUARANTINED", "NOT_A_GO")
+
+
+def routing_outcome(recommendation: str) -> str:
+    """BP03 routing. A recommendation only: nothing is approved or published."""
+    if recommendation == READY:
+        return "READY_FOR_APPROVAL"
+    if recommendation == BLOCKED_NON_GO:
+        return "NOT_A_GO"
+    if recommendation in (EXTRACTION_FAILED, BLOCKED_CONTRADICTION):
+        return "QUARANTINED"
+    return "NEEDS_REVIEW"
+
+
+def _supported(value: str, page_text: str) -> bool:
+    """Does the cited page actually contain the value's own words or digits?"""
+    norm = lambda t: re.sub(r"[^0-9a-z\u0B80-\u0BFF]", "", (t or "").lower())
+    v = norm(value)[:40]
+    return bool(v) and v in norm(page_text)
 
 
 def _current_fields(conn, record_id: int) -> dict[str, Any]:
@@ -220,6 +241,30 @@ def assess_record(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
         if doc_type == "AMENDMENT" and not any(r["relation_type"] == "amends" for r in refs):
             reasons.append(_reason("AMENDMENT_WITHOUT_PARENT", "warn", "Amendment with no identified parent GO.", field="reference_gos"))
 
+    # --- BP03: semantic completeness and evidence support ---------------------------------
+    conditions = json.loads(jur["conditions"]) if jur is not None and jur["conditions"] else []
+    if conditions:
+        reasons.append(_reason(
+            "CONDITIONAL_JURISDICTION", "warn",
+            "The order attaches a condition to the inclusion of a district; a district list alone is incomplete.",
+            field="district", page=conditions[0]["page"], snippet=conditions[0]["condition_text"]))
+    if dist is not None and dist["origin"] == "extracted" and len(jdistricts) > 1:
+        reasons.append(_reason(
+            "DISTRICT_FIELD_INCOMPLETE", "block",
+            f"The single district field shows '{dist['normalized_value']}' but the order names {len(jdistricts)} districts.",
+            field="district", page=int(dist["source_page"]), snippet=dist["source_text"]))
+    page_text = {p["page_number"]: p["text"] for p in pages}
+    supported = {}
+    for name, f in fields.items():
+        if f["origin"] != "extracted" or name in ("budget", "district"):
+            continue
+        ok = _supported(f["value"], page_text.get(f["source_page"], ""))
+        supported[name] = ok
+        if not ok:
+            reasons.append(_reason("EVIDENCE_NOT_SUPPORTING", "warn",
+                                   f"Page {f['source_page']} does not contain the extracted {name} as written.",
+                                   field=name, page=int(f["source_page"]), snippet=f["source_text"]))
+
     # --- duplicates --------------------------------------------------------------------
     canon = rec["canonical_go_id"]
     if canon and re.search(r"-R\d+$", canon):
@@ -246,7 +291,15 @@ def assess_record(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
         recommendation = READY
 
     covered = sum(1 for n in CORE_FIELDS if n in fields and (fields[n]["source_text"] or "").strip())
+    core_present = sum(1 for n in CORE_FIELDS if n in fields)
     signals = {
+        "routing_outcome": routing_outcome(recommendation),
+        "evidence_supported_fields": f"{sum(supported.values())}/{len(supported)}",
+        "structural_location": {n: (f["method"].split("@")[-1] if "@" in f["method"] else f["method"]) for n, f in fields.items()},
+        "contradictions": [r["code"] for r in reasons if r["severity"] == "block"],
+        "ambiguities": [r["code"] for r in reasons if r["severity"] == "warn"],
+        "record_completeness": f"{core_present}/{len(CORE_FIELDS)}",
+        "jurisdiction_conditions": len(conditions),
         "document_type_confidence": doc_conf,
         "ocr_mean_word_confidence": None if ocr_conf is None else round(ocr_conf, 3),
         "core_field_evidence_coverage": f"{covered}/{len(CORE_FIELDS)}",
@@ -258,7 +311,8 @@ def assess_record(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
         "note": "Separate signals for reviewer context; not a probability of correctness and not an approval decision.",
     }
     return {"record_id": record_id, "document_type": doc_type, "document_type_confidence": doc_conf,
-            "recommendation": recommendation, "reasons": reasons, "signals": signals}
+            "recommendation": recommendation, "routing_outcome": routing_outcome(recommendation),
+            "reasons": reasons, "signals": signals}
 
 
 def assess_and_store(conn: sqlite3.Connection, record_id: int, *, actor: str = audit.SYSTEM_ACTOR) -> dict[str, Any]:
@@ -267,12 +321,12 @@ def assess_and_store(conn: sqlite3.Connection, record_id: int, *, actor: str = a
         """
         INSERT INTO record_assessments
             (record_id, assessed_at, assessor_version, document_type, document_type_confidence,
-             recommendation, reasons, signals)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             recommendation, reasons, signals, routing_outcome)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (record_id, utcnow(), ASSESSOR_VERSION, result["document_type"], result["document_type_confidence"],
          result["recommendation"], json.dumps(result["reasons"], ensure_ascii=False),
-         json.dumps(result["signals"], ensure_ascii=False)),
+         json.dumps(result["signals"], ensure_ascii=False), result["routing_outcome"]),
     )
     audit.record(conn, action="record.assessed", entity_type="go_record", entity_id=record_id, actor=actor,
                  detail={"recommendation": result["recommendation"], "document_type": result["document_type"],

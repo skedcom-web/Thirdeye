@@ -56,6 +56,11 @@ from .deps import (
 )
 
 
+def _jurisdiction_conditions(conn: sqlite3.Connection, record_id: int) -> list:
+    row = conn.execute("SELECT conditions FROM go_jurisdiction WHERE record_id = ?", (record_id,)).fetchone()
+    return json.loads(row["conditions"]) if row is not None and row["conditions"] else []
+
+
 def _record_error_redirect(record_id: int, message: str) -> RedirectResponse:
     """A rejected decision (missing core field, empty reason, etc.) is an
     expected, correctable outcome -- not a server error -- so it belongs
@@ -853,6 +858,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # BP02
                 "assessment": assessment.current(conn, record_id),
                 "jurisdiction": conn.execute("SELECT * FROM go_jurisdiction WHERE record_id = ?", (record_id,)).fetchone(),
+                "jurisdiction_conditions": _jurisdiction_conditions(conn, record_id),
                 "jurisdiction_districts": conn.execute(
                     "SELECT jd.* FROM go_jurisdiction_districts jd JOIN go_jurisdiction j ON j.id = jd.jurisdiction_id "
                     "WHERE j.record_id = ? ORDER BY jd.district", (record_id,)).fetchall(),

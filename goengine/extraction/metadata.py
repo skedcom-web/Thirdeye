@@ -9,6 +9,7 @@ missing rather than guessing.
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from dataclasses import dataclass, field
@@ -18,6 +19,7 @@ from typing import Callable, Iterable
 from .. import audit
 from ..db import utcnow
 from . import patterns as P
+from . import schemes as SCHEMES
 from . import semantics as SEM
 from . import structure as STRUCT
 from .text import PageText, load_pages
@@ -27,10 +29,10 @@ from .text import PageText, load_pages
 # into a second record; re-extraction must be an explicit, audited action.
 EXTRACTOR_VERSION = "rules-1.0"
 # Revision of the rules themselves, recorded in assessments and audit detail.
-EXTRACTOR_REVISION = "rules-1.1-bp02"
+EXTRACTOR_REVISION = "rules-1.2-bp03"
 
 CORE_FIELDS = ("go_number", "go_date", "department", "subject")
-OPTIONAL_FIELDS = ("budget", "district", "scheme_name")
+OPTIONAL_FIELDS = ("budget", "district", "scheme_name", "programme_name")
 ALL_FIELDS = CORE_FIELDS + OPTIONAL_FIELDS
 
 # Characters of context kept around a match as displayable evidence.
@@ -430,7 +432,7 @@ def extract_budget(pages: Iterable[PageText]) -> list[FieldCandidate]:
     pages = list(pages)
     found: list[FieldCandidate] = []
     for e in SEM.extract_financials(pages, STRUCT.build(pages)):
-        if e.role not in ("sanctioned", "total", "state_share", "proposed", "revised", "other") or e.amount_rupees is None:
+        if e.role_type not in SEM.OPERATIVE_ROLES or e.amount_rupees is None:
             continue
         found.append(
             FieldCandidate(
@@ -442,7 +444,7 @@ def extract_budget(pages: Iterable[PageText]) -> list[FieldCandidate]:
                 char_start=0,
                 char_end=0,
                 confidence=0.95 if e.is_operative else 0.40,
-                method=f"MONEY_{e.role.upper()}@{_LEGACY_REGION.get(e.region, e.region)}" + ("+operative" if e.is_operative else ""),
+                method=f"MONEY_{e.role_type}@{_LEGACY_REGION.get(e.region, e.region)}" + ("+operative" if e.is_operative else ""),
             )
         )
     return found
@@ -473,12 +475,38 @@ _GENERIC_SCHEME_NAMES = {
 }
 
 
+def _abstract_reading(pages):
+    subjects = [c for c in extract_subject(pages) if c.method == "ABSTRACT_BLOCK"]
+    if not subjects:
+        return None, None
+    s = subjects[0]
+    return s, SCHEMES.read_abstract(s.value)
+
+
+def _from_abstract(field_name, value, subject, method, confidence):
+    return FieldCandidate(field_name=field_name, value=value, normalized_value=value, source_page=subject.source_page,
+                          source_text=subject.source_text if value in subject.source_text else subject.value[:400],
+                          char_start=subject.char_start, char_end=subject.char_end, confidence=confidence, method=method)
+
+
+def extract_programme_name(pages: Iterable[PageText]) -> list[FieldCandidate]:
+    """BP03: the specific activity named in the abstract (distinct from the
+    broader scheme or mission)."""
+    subject, reading = _abstract_reading(list(pages))
+    if reading is None or not reading.programme:
+        return []
+    return [_from_abstract("programme_name", reading.programme, subject, "ABSTRACT_SEGMENT", 0.8)]
+
+
 def extract_scheme_name(pages: Iterable[PageText]) -> list[FieldCandidate]:
     """BP02: scheme/programme from the abstract (strongest) or operative text.
     Letter-writer projects in the Read block, addressee organisations,
     committee tables, address blocks and generic words ("Project") are not
     schemes."""
     pages = list(pages)
+    subject, reading = _abstract_reading(pages)
+    if reading is not None and reading.parent_scheme:
+        return [_from_abstract("scheme_name", reading.parent_scheme, subject, "ABSTRACT_SCHEME", 0.9)]
     structure = STRUCT.build(pages)
     found: list[FieldCandidate] = []
     for page in pages:
@@ -521,6 +549,7 @@ EXTRACTORS: dict[str, Callable[[Iterable[PageText]], list[FieldCandidate]]] = {
     "budget": extract_budget,
     "district": extract_district,
     "scheme_name": extract_scheme_name,
+    "programme_name": extract_programme_name,
 }
 
 
@@ -771,11 +800,11 @@ def persist_structured(conn: sqlite3.Connection, record_id: int, metadata: Extra
                 """
                 INSERT INTO go_jurisdiction
                     (record_id, jurisdiction_type, evidence_page, evidence_text, evidence_region,
-                     confidence, method, origin, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'extracted', ?)
+                     confidence, method, origin, created_at, conditions)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'extracted', ?, ?)
                 """,
                 (record_id, j.jurisdiction_type, j.evidence_page, j.evidence_text, j.evidence_region,
-                 j.confidence, j.method, now),
+                 j.confidence, j.method, now, json.dumps(j.conditions, ensure_ascii=False)),
             )
             jid = int(cur.lastrowid)
             for d in j.districts:
@@ -789,22 +818,22 @@ def persist_structured(conn: sqlite3.Connection, record_id: int, metadata: Extra
             """
             INSERT INTO go_financial_entries
                 (record_id, amount_text, amount_rupees, currency, role, purpose, period, status,
-                 is_operative, source_page, source_text, region, created_at)
-            VALUES (?, ?, ?, 'INR', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 is_operative, source_page, source_text, region, created_at, role_type, funding_source)
+            VALUES (?, ?, ?, 'INR', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (record_id, e.amount_text, e.amount_rupees, e.role, e.purpose, e.period, e.status,
-             bool(e.is_operative), e.page, e.text, e.region, now),
+             bool(e.is_operative), e.page, e.text, e.region, now, e.role_type, e.funding_source),
         )
     for r in metadata.references:
         conn.execute(
             """
             INSERT INTO go_references
                 (record_id, ref_number, ref_series, ref_department, ref_date, relation_type,
-                 source_page, source_text, region, confidence, method, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 source_page, source_text, region, confidence, method, created_at, relationship_type)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (record_id, r.ref_number, r.ref_series, r.ref_department, r.ref_date, r.relation_type,
-             r.page, r.text, r.region, r.confidence, r.method, now),
+             r.page, r.text, r.region, r.confidence, r.method, now, r.relationship_type),
         )
 
 

@@ -48,6 +48,7 @@ class Jurisdiction:
     confidence: float = 0.0
     method: str = ""
     suppressed: list[DistrictMention] = field(default_factory=list)  # address/institution mentions, kept for review
+    conditions: list[dict] = field(default_factory=list)  # BP03: conditional inclusion / exclusion / phasing
 
 
 _NAMES = sorted(list(P.TN_DISTRICTS) + [a.title() for a in P.DISTRICT_ALIASES], key=len, reverse=True)
@@ -62,6 +63,43 @@ _DISTRICTS_THEN_LIST = re.compile(
     re.IGNORECASE,
 )
 _NAME_RE = re.compile(_NAME, re.IGNORECASE)
+# Tesseract often leaves a zero-width (non-)joiner after a Tamil word.
+_ZW = "[\u200c\u200d]?"
+_TA_NAME = "(?:" + "|".join(sorted(map(re.escape, P.TAMIL_DISTRICTS), key=len, reverse=True)) + ")" + _ZW
+# "X, Y மற்றும் Z ஆகிய ..." / "X மற்றும் Y மாவட்டங்களில்" (namely X, Y and Z / in X and Y districts)
+_TA_LIST = re.compile(r"(?P<list>" + _TA_NAME + r"(?:\s*(?:,|மற்றும்" + _ZW + r")\s*" + _TA_NAME + r")*)\s+(?:ஆகிய|மாவட்ட)")
+_TA_STATEWIDE = re.compile(r"தமிழ்நாடு\s+முழுவதும்|அனைத்து\s+மாவட்ட|தமிழ்நாட்டில்\s+உள்ள")
+_IMPLEMENT_ACROSS = re.compile(r"\b(?:implement\w*|extend\w*|cover\w*)\b[^.]{0,120}?\b(?:across|throughout)\s+(?:the\s+)?(?:State|Tamil\s+Nadu)\b", re.IGNORECASE)
+_CONDITION = re.compile(r"subject\s+to|without\s+additional|no\s+additional|ratification|condition\s+that|excluding|except|in\s+(?:the\s+)?(?:first|second)\s+phase|phased\s+manner", re.IGNORECASE)
+
+
+def _conditions(pages, structure, districts) -> list[dict]:
+    """Sentences in the order's own content that qualify the inclusion of a
+    named district (or of the named set)."""
+    names = {d.district for d in districts}
+    out, seen = [], set()
+    for page in pages:
+        flat = re.sub(r"\s+", " ", page.text)
+        offset = 0
+        for sentence in re.split(r"(?<=[a-z\)])\.\s+(?=[A-Z0-9])", flat):
+            start = flat.find(sentence, offset)
+            offset = start + len(sentence)
+            cues = [c for c in _CONDITION.finditer(sentence)
+                    # boilerplate of delegated financial powers is not a jurisdiction condition
+                    if not re.search(r"sanction\s+up\s?to|delegated", sentence[max(0, c.start() - 200): c.start()], re.I)]
+            if not cues:
+                continue
+            # the district must be named close to the qualifying words
+            near = " ".join(sentence[max(0, c.start() - 260): c.end() + 260] for c in cues)
+            mentioned = sorted({P.normalize_district(m.group(0)) for m in _NAME_RE.finditer(near)} - {None})
+            if not (set(mentioned) & names):
+                continue
+            key = re.sub(r"\W", "", sentence.lower())[:80]
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({"districts": [m for m in mentioned if m in names], "condition_text": sentence.strip()[:600], "page": page.page_number})
+    return out
 _STATEWIDE_CUE = re.compile(
     r"\b(?:all|every)\s+(?:the\s+)?(?:\d+\s+)?districts?\b|\bstate-?\s?wide\b", re.IGNORECASE,
 )
@@ -96,6 +134,15 @@ def extract_jurisdiction(pages, structure: S.DocumentStructure) -> Jurisdiction:
                         found.setdefault(canonical, mention)
                     else:
                         suppressed.append(mention)
+        for m in _TA_LIST.finditer(text):
+            region = structure.region(page.page_number, m.start())
+            for nm in re.finditer(_TA_NAME, m.group("list")):
+                canonical = P.TAMIL_DISTRICTS[nm.group(0).rstrip("\u200c\u200d")]
+                mention = DistrictMention(canonical, page.page_number, _snip(text, m.start(), m.end()), region)
+                if region in S.CONTENT_REGIONS:
+                    found.setdefault(canonical, mention)
+                else:
+                    suppressed.append(mention)
         # Bare mentions (addresses, institution names, tables) never decide
         # jurisdiction; they are retained only as suppressed evidence.
         for m in _NAME_RE.finditer(text):
@@ -110,15 +157,17 @@ def extract_jurisdiction(pages, structure: S.DocumentStructure) -> Jurisdiction:
     if len(found) >= 2:
         first = next(iter(found.values()))
         return Jurisdiction(MULTI, list(found.values()), first.page, first.text, first.region, 0.9,
-                            "DISTRICT_LIST_PHRASE", suppressed)
+                            "DISTRICT_LIST_PHRASE", suppressed, _conditions(pages, structure, list(found.values())))
     if len(found) == 1:
         d = next(iter(found.values()))
-        return Jurisdiction(SINGLE, [d], d.page, d.text, d.region, 0.85, "EXPLICIT_DISTRICT_PHRASE", suppressed)
+        return Jurisdiction(SINGLE, [d], d.page, d.text, d.region, 0.85, "EXPLICIT_DISTRICT_PHRASE", suppressed,
+                            _conditions(pages, structure, [d]))
     for page in pages:
-        for pat, method in ((_STATEWIDE_CUE, "STATEWIDE_CUE"), (_STATEWIDE_ABSTRACT_CUE, "STATEWIDE_CUE_ABSTRACT")):
+        for pat, method in ((_STATEWIDE_CUE, "STATEWIDE_CUE"), (_STATEWIDE_ABSTRACT_CUE, "STATEWIDE_CUE_ABSTRACT"),
+                            (_IMPLEMENT_ACROSS, "STATEWIDE_CUE_IMPLEMENTATION"), (_TA_STATEWIDE, "STATEWIDE_CUE_TAMIL")):
             for m in pat.finditer(page.text):
                 region = structure.region(page.page_number, m.start())
-                if region in S.CONTENT_REGIONS and (method == "STATEWIDE_CUE" or region == S.ABSTRACT):
+                if region in S.CONTENT_REGIONS and (method != "STATEWIDE_CUE_ABSTRACT" or region == S.ABSTRACT):
                     return Jurisdiction(STATEWIDE, [], page.page_number, _snip(page.text, m.start(), m.end()),
                                         region, 0.6, method, suppressed)
     # Nothing in the content regions establishes applicability. Never guess.
@@ -126,8 +175,31 @@ def extract_jurisdiction(pages, structure: S.DocumentStructure) -> Jurisdiction:
 
 
 # ---------------------------------------------------------------------------
-# Finance
+# Finance (BP03: semantic role types)
 # ---------------------------------------------------------------------------
+APPROVED = "APPROVED_ALLOCATION"
+ESTIMATED = "ESTIMATED_EXPENDITURE"
+PROPOSED = "PROPOSED_AMOUNT"
+RELEASED = "RELEASED_AMOUNT"
+SANCTIONED = "SANCTIONED_AMOUNT"
+REVISED = "REVISED_ALLOCATION"
+UNIT = "UNIT_RATE"
+PER_BENEFICIARY = "PER_BENEFICIARY_COST"
+SALARY = "SALARY_OR_REMUNERATION"
+DELEGATED = "DELEGATED_FINANCIAL_POWER"
+REFERENCE = "REFERENCE_AMOUNT"
+OTHER = "OTHER"
+UNKNOWN_ROLE = "UNKNOWN"
+# Roles that can ever be this order's operative allocation.
+OPERATIVE_ROLES = (SANCTIONED, APPROVED, PROPOSED)
+# Kept for schema compatibility: the BP02 `role` column.
+LEGACY_ROLE = {APPROVED: "proposed", ESTIMATED: "proposed", PROPOSED: "proposed", RELEASED: "released",
+               SANCTIONED: "sanctioned", REVISED: "revised", UNIT: "unit_rate", PER_BENEFICIARY: "unit_rate",
+               SALARY: "salary", DELEGATED: "reference", REFERENCE: "reference", OTHER: "component", UNKNOWN_ROLE: "other"}
+_STATUS = {APPROVED: "approved", ESTIMATED: "estimated", PROPOSED: "proposed", RELEASED: "released",
+           SANCTIONED: "sanctioned", REVISED: "revised"}
+
+
 @dataclass
 class FinancialEntry:
     amount_text: str
@@ -141,68 +213,97 @@ class FinancialEntry:
     text: str
     region: str
     tier: int = 9  # lower = stronger operative claim
+    role_type: str = UNKNOWN_ROLE
+    funding_source: str | None = None
+    partial_period: bool = False
 
 
 _REF_BEFORE = re.compile(
     r"(?:first|second|third|fourth|fifth)\s+read\s+above|Government\s+Order\s+first|G\.?\s*[O0]\.?\s*\(?(?:Ms|D)\b|"
     r"\bvide\b|read\s+above", re.IGNORECASE)
-_SALARY = re.compile(r"per\s+month|monthly|remuneration|salary|stipend|honorarium|pay\s+of", re.IGNORECASE)
-_PREMIUM = re.compile(r"premium", re.IGNORECASE)
-_UNIT = re.compile(r"per\s+(?:unit|test|pack|family|head|person|institution|structure|block|bed|patient)|@\s*Rs|per\s+\w+\s+basis", re.IGNORECASE)
-_FEE = re.compile(r"\bfees?\b|registration charges|insurance charges", re.IGNORECASE)
-_LIMIT = re.compile(r"sanction\s+upto|powers|delegated|upto\s+Rs", re.IGNORECASE)
+_DECIDES = re.compile(r"decided|have\s+accorded|permitted|permission|hereby", re.IGNORECASE)
+_DELEG = re.compile(r"sanction\s+up\s?to|delegated|financial\s+powers?|up\s?to\s*$", re.IGNORECASE)
+_SAL = re.compile(r"per\s+month|monthly|remuneration|salary|stipend|honorarium|pay\s+of", re.IGNORECASE)
+_PERSON = re.compile(r"per\s+(?:patient|beneficiary|child|student|person|family|head)|each\s+(?:nurse|beneficiary|student|patient)|தலா", re.IGNORECASE)
+_PERUNIT = re.compile(r"per\s+(?:unit|test|pack|institution|structure|block|bed|centre|center|annum\s+per)|premium|unit\s+cost|@\s*$|\(\s*[0-9]+\s*\w*\s*@", re.IGNORECASE)
+# Table rows listing posts with a per-person rate are remuneration.
+_POSTS = re.compile(r"\b(?:nurses?|operators?|workers?|guards?|counsellors?|doctors?|assistants?|attendants?|pharmacists?|technicians?|cook)\b", re.IGNORECASE)
+# Costs quoted while a department's proposal is being narrated are estimates.
+_PROPOSAL_TALK = re.compile(r"recommend\w*|has\s+(?:also\s+)?stated|requested|proposal\s+(?:for|to)|works\s+out", re.IGNORECASE)
+_WILL_SANCTION = re.compile(r"^[^.]{0,60}?\bshall\s+be\s+sanctioned", re.IGNORECASE)
+_CENTRAL_GRANT = re.compile(r"grants?\s*-?\s*in\s*-?\s*aid", re.IGNORECASE)
+_SPENT = re.compile(r"utili[sz]ed|spent|expenditure\s+incurred", re.IGNORECASE)
+_ESTIMATE = re.compile(r"estimat\w+|works?\s+out\s+to|total\s+financial\s+requirement", re.IGNORECASE)
+_TA_ESTIMATE = re.compile(r"^\W{0,6}(?:\S+\s+){0,2}மதிப்பீட்டில்")
+_APPROVE = re.compile(r"approved\s+(?:a\s+sum|an\s+amount|the\s+\w+\s+cost)|has\s+approved|have\s+approved|approved\s+in\s+(?:the\s+)?(?:NHM\s+)?RoP", re.IGNORECASE)
+_PROPOSE = re.compile(r"propos\w+|allocation|budget\s+provision|நிதி", re.IGNORECASE)
+_REVISE = re.compile(r"revis\w+|additional\s+funds|RE\s*/\s*FMA", re.IGNORECASE)
+_REL = re.compile(r"\breleased\b|central\s+share|grants?-?\s?in-?\s?aid", re.IGNORECASE)
 _STATE_SHARE = re.compile(r"state\s+share", re.IGNORECASE)
-_CENTRAL = re.compile(r"central\s+share|grants?-?\s?in-?\s?aid|Government\s+of\s+India", re.IGNORECASE)
-_RELEASED = re.compile(r"\breleased\b", re.IGNORECASE)
-_SANCTION = re.compile(r"sanction(?:ed|\s+and\s+release)?|accord(?:ed)?\s+(?:administrative\s+)?sanction", re.IGNORECASE)
-_OUTLAY = re.compile(r"outlay|grand\s+total|overall\s+cost|total\s+cost|total\s+of|total\s+amount|at\s+a\s+cost\s+of", re.IGNORECASE)
-_PROPOSED = re.compile(r"propos\w+|estimat\w+|approved\s+(?:a\s+sum|by\s+the\s+Government\s+of\s+India)", re.IGNORECASE)
-_REVISED = re.compile(r"revis\w+", re.IGNORECASE)
-_PERIOD = re.compile(r"(?:20\d{2}\s*[-–]\s*(?:20)?\d{2})|(?:for\s+(?:three|3|six|6|twelve|12)\s+months)", re.IGNORECASE)
+_SANC = re.compile(r"sanction\w*|accord\w*", re.IGNORECASE)
+_OUTLAY = re.compile(r"outlay|grand\s+total|overall\s+cost", re.IGNORECASE)
+_ATCOST = re.compile(r"total\s+cost|at\s+a\s+cost|cost\s+of|total\s+of|total\s+amount|for\s+a\s+sum|sum\s+of", re.IGNORECASE)
+_PERIOD = re.compile(r"(?:20\d{2}\s*[-–]\s*(?:20)?\d{2})|(?:for\s+(?:three|3|four|4|six|6|nine|9|twelve|12)\s+months)", re.IGNORECASE)
+_SOURCE = re.compile(r"National\s+Health\s+Mission|NHM\b|Government\s+of\s+India|National\s+AYUSH\s+Mission|State\s+Government|World\s+Bank", re.IGNORECASE)
+_SENTENCE = re.compile(r"(?<=[a-z\)\-])[.;]\s+(?=[A-Z0-9\[\(])|[.;]\s+(?=(?:The|In|Further|Government|He|Out)\b)")
 
 
-def _role(region: str, before: str, after: str, line: str) -> tuple[str, int, str | None]:
-    """(role, tier, status). tier < 9 marks a candidate for the operative amount."""
-    ctx = (before + " " + after)
-    # Keywords only count inside the same sentence/clause as the amount.
-    before = before_full = before
-    clause_b = re.split(r"[.;]\s+(?=[A-Z])", before)[-1]
-    clause_a = re.split(r"[.;]\s+(?=[A-Z])", after)[0]
-    if region == S.REFERENCES or (region in S.SUPPRESSED_REGIONS):
-        return "reference", 9, None
-    if _REF_BEFORE.search(clause_b[-110:]) and not re.search(r"decided|have\s+accorded|permitted|permission", clause_b[-110:], re.I):
-        return "reference", 9, "referenced"
-    if _SALARY.search(clause_a[:60]) or _SALARY.search(clause_b[-40:]):
-        return "salary", 9, None
-    if _PREMIUM.search(clause_b[-40:]) or _PREMIUM.search(clause_a[:40]):
-        return "premium", 9, None
-    if _UNIT.search(clause_b[-30:]) or _UNIT.search(clause_a[:40]):
-        return "unit_rate", 9, None
-    if _FEE.search(clause_b[-40:]) or _FEE.search(clause_a[:40]):
-        return "fee", 9, None
-    if _LIMIT.search(clause_b[-60:]):
-        return "reference", 9, "delegated limit"
-    if re.search(r"\|", line) or re.match(r"\s*Sub-?\s?Total", line, re.I):
-        return "component", 9, None
-    if _STATE_SHARE.search(clause_b[-80:] + " " + clause_a[:170]) and _SANCTION.search(clause_b[-160:]):
-        return "state_share", 3, "sanctioned"
-    if re.search(r"central\s+share|grants?-?\s?in-?\s?aid", clause_b[-70:], re.I):
-        return "central_share", 9, "released"
-    if _CENTRAL.search(clause_b[-100:]) and _RELEASED.search(clause_b[-120:] + clause_a[:60]):
-        return "central_share", 9, "released"
-    if region == S.ABSTRACT and (_OUTLAY.search(clause_b[-60:]) or _SANCTION.search(clause_b[-80:])):
-        return "sanctioned", 1, "sanctioned"
-    if re.search(r"outlay|grand\s+total", clause_b[-50:], re.I):
-        return "total", 2, "sanctioned"
-    if _SANCTION.search(clause_b[-80:]) and region == S.OPERATIVE:
-        return "sanctioned", 3, "sanctioned"
-    if _OUTLAY.search(clause_b[-90:]):
-        return "total", 4, None
-    if _REVISED.search(ctx[-120:]):
-        return "revised", 9, "revised"
-    if _PROPOSED.search(clause_b[-100:]):
-        return "proposed", 9, "proposed"
-    return "other", 9, None
+def _role(region: str, before: str, after: str, line: str) -> tuple[str, int]:
+    """(role_type, tier). Keywords only count inside the amount's own sentence.
+    tier < 9 marks a candidate for the operative amount."""
+    b = _SENTENCE.split(before)[-1]
+    a = _SENTENCE.split(after)[0]
+    if region in S.SUPPRESSED_REGIONS:
+        return REFERENCE, 9
+    if _DELEG.search(b[-70:]):
+        return DELEGATED, 9
+    if _WILL_SANCTION.search(a):
+        return SANCTIONED, 3
+    if _REF_BEFORE.search(b[-110:]) and not _DECIDES.search(b[-110:]):
+        return REFERENCE, 9
+    if _SAL.search(a[:45]) or _SAL.search(b[-45:]):
+        return SALARY, 9
+    if re.search(r"persons?\s+per|posts?\b|@\s*[0-9]", b[-80:], re.I) and _POSTS.search(before[-160:]):
+        return SALARY, 9
+    if re.search(r"works?\s+out\s+to\s*$", b, re.I):
+        return ESTIMATED, 9  # a computed total, even when the unit rate precedes it
+    if _PERSON.search(b[-45:]) or _PERSON.search(a[:35]):
+        return PER_BENEFICIARY, 9
+    if re.search(r"\bfees?\b|registration charges|insurance charges", b[-40:] + " | " + a[:40], re.I):
+        return OTHER, 9
+    if _PERUNIT.search(b[-35:]) or _PERUNIT.search(a[:30]):
+        return UNIT, 9
+    if "|" in line or re.match(r"\s*Sub-?\s?Total", line, re.I):
+        return OTHER, 9
+    if _TA_ESTIMATE.search(a):
+        return ESTIMATED, 9
+    if _STATE_SHARE.search(b[-80:] + " " + a[:170]) and _SANC.search(b[-170:]):
+        return SANCTIONED, 3
+    if _OUTLAY.search(b[-60:]):
+        return SANCTIONED, 2
+    if region == S.ABSTRACT and (_ATCOST.search(b[-60:]) or _SANC.search(b[-90:])):
+        return SANCTIONED, 1
+    if _REVISE.search(b[-90:]):
+        return REVISED, 9
+    if _SPENT.search(b[-60:] + " " + a[:40]):
+        return OTHER, 9
+    if _ESTIMATE.search(b[-90:]):
+        return ESTIMATED, 9
+    if _CENTRAL_GRANT.search(b[-90:] + " " + a[:80]) and not _SANC.search(b[-60:]):
+        return RELEASED, 9
+    if _APPROVE.search(b[-90:]) or _APPROVE.search(a[:60]):
+        return APPROVED, 5
+    if _REL.search(b[-110:]):
+        return RELEASED, 9
+    if _SANC.search(b[-90:]) and region == S.OPERATIVE:
+        return SANCTIONED, 3
+    if _ATCOST.search(b[-70:]) and (_ESTIMATE.search(b[-160:]) or (region == S.OPERATIVE and _PROPOSAL_TALK.search(before[-260:]) and not _DECIDES.search(b[-160:]))):
+        return ESTIMATED, 9
+    if re.search(r"total\s+cost|at\s+a\s+(?:total\s+)?cost", b[-90:], re.I):
+        return SANCTIONED, 4
+    if _PROPOSE.search(b[-90:]) or _PROPOSE.search(a[:40]):
+        return PROPOSED, 7
+    return UNKNOWN_ROLE, 9
 
 
 def extract_financials(pages, structure: S.DocumentStructure) -> list[FinancialEntry]:
@@ -210,50 +311,70 @@ def extract_financials(pages, structure: S.DocumentStructure) -> list[FinancialE
     for page in pages:
         text = page.text
         for m in P.MONEY_NUMERIC.finditer(text):
-            raw = m.group("amount").replace(",", "")
             try:
-                amount = float(raw)
+                amount = P.parse_amount(m.group("amount"))
             except ValueError:
                 continue
             if amount <= 0:
                 continue
             unit = (m.group("unit") or "").lower()
-            rupees = amount * P.UNIT_MULTIPLIERS.get(unit, 1)
+            rupees = round(amount * P.UNIT_MULTIPLIERS.get(unit, 1), 2)
             region = structure.region(page.page_number, m.start())
             line_start = text.rfind("\n", 0, m.start()) + 1
             line_end = text.find("\n", m.end())
             line = text[line_start: line_end if line_end != -1 else len(text)]
-            before = re.sub(r"\s+", " ", text[max(0, m.start() - 220): m.start()])
-            after = re.sub(r"\s+", " ", text[m.end(): m.end() + 120])
-            role, tier, status = _role(region, before, after, line)
+            before = re.sub(r"\s+", " ", text[max(0, m.start() - 260): m.start()])
+            after = re.sub(r"\s+", " ", text[m.end(): m.end() + 170])
+            role_type, tier = _role(region, before, after, line)
+            own_b, own_a = _SENTENCE.split(before)[-1], _SENTENCE.split(after)[0]
+            legacy = LEGACY_ROLE[role_type]
+            # keep the finer BP02 labels beside the BP03 role type
+            if role_type in (UNIT, PER_BENEFICIARY) and re.search(r"premium", own_b[-40:] + " " + own_a[:40], re.I):
+                legacy = "premium"
+            elif role_type == RELEASED and re.search(r"central\s+share|grants?\s*-?\s*in\s*-?\s*aid", own_b[-90:] + " " + own_a[:80], re.I):
+                legacy = "central_share"
+            elif role_type == OTHER and re.search(r"\bfees?\b|registration charges|insurance charges", own_b[-40:] + " | " + own_a[:40], re.I):
+                legacy = "fee"
+            elif role_type == SANCTIONED and _STATE_SHARE.search(own_b[-80:] + " " + own_a[:170]):
+                legacy = "state_share"
             period = None
-            pm = _PERIOD.search(before[-120:] + " " + after[:80])
+            sentence = _SENTENCE.split(before)[-1] + " " + m.group(0) + " " + _SENTENCE.split(after)[0]
+            pm = _PERIOD.search(sentence)
             if pm:
                 period = pm.group(0)
+            source = _SOURCE.search(sentence)
             entries.append(FinancialEntry(
-                amount_text=m.group(0).strip(), amount_rupees=rupees, role=role, purpose=None, period=period,
-                status=status, is_operative=False, page=page.page_number, text=_snip(text, m.start(), m.end()),
-                region=region, tier=tier))
-    # Operative amount, only when the evidence supports exactly one reading:
-    # the strongest labelled tier must hold one distinct amount; below the
-    # abstract tier, a larger competing non-reference amount (a possible total)
-    # makes it ambiguous. No selection by magnitude or repetition.
-    pool = [e for e in entries if e.role in ("sanctioned", "total", "state_share", "proposed", "revised", "other")]
-    tiers = sorted({e.tier for e in entries if e.tier < 9})
-    for tier in tiers:
-        winners = {round(e.amount_rupees or 0, 2) for e in entries if e.tier == tier}
-        larger = [e for e in pool if round(e.amount_rupees or 0, 2) > max(winners)]
-        if len(winners) == 1 and (tier == 1 or not larger):
-            for e in entries:
-                if e.tier == tier:
-                    e.is_operative = True
-        break
-    if not any(e.is_operative for e in entries):
-        distinct = {round(e.amount_rupees or 0, 2) for e in pool}
-        if len(distinct) == 1 and pool:
-            for e in pool:
-                e.is_operative = True  # the only non-reference, non-incidental amount in the order
+                amount_text=m.group(0).strip(), amount_rupees=rupees, role=legacy, purpose=None,
+                period=period, status=_STATUS.get(role_type), is_operative=False, page=page.page_number,
+                text=_snip(text, m.start(), m.end()), region=region, tier=tier, role_type=role_type,
+                funding_source=source.group(0) if source else None,
+                partial_period=bool(re.search(r"for\s+(?:three|3|four|4|six|6|nine|9)\s+months", sentence, re.I))))
+    _choose_operative(entries)
     return entries
+
+
+def _choose_operative(entries: list[FinancialEntry]) -> None:
+    """Operative amount only when the evidence supports exactly one reading:
+    the strongest labelled tier holds one distinct value; below the abstract
+    tier no larger sanctioned/approved amount competes with it; and a
+    part-period figure does not stand for an order that also states a larger
+    estimate. No selection by magnitude or repetition."""
+    tiers = sorted({e.tier for e in entries if e.tier < 9})
+    if not tiers:
+        return
+    tier = tiers[0]
+    chosen = [e for e in entries if e.tier == tier]
+    values = {e.amount_rupees for e in chosen}
+    if len(values) != 1:
+        return
+    value = next(iter(values))
+    if tier > 1 and any(e.role_type in (SANCTIONED, APPROVED) and e.amount_rupees > value + 1 for e in entries):
+        return
+    if any(e.partial_period for e in chosen) and any(e.role_type == ESTIMATED and e.amount_rupees > value for e in entries):
+        return
+    for e in entries:
+        if e.amount_rupees == value and e.role_type in OPERATIVE_ROLES:
+            e.is_operative = True
 
 
 def financial_outcome(entries: list[FinancialEntry]) -> str:
@@ -262,7 +383,7 @@ def financial_outcome(entries: list[FinancialEntry]) -> str:
         return "NOT_STATED"
     if any(e.is_operative for e in entries):
         return "OPERATIVE"
-    candidates = [e for e in entries if e.role in ("sanctioned", "total", "state_share", "proposed", "revised", "other")]
+    candidates = [e for e in entries if e.role_type in (SANCTIONED, APPROVED, PROPOSED, ESTIMATED, REVISED, UNKNOWN_ROLE)]
     return "AMBIGUOUS_REQUIRES_REVIEW" if candidates else "NOT_STATED"
 
 
@@ -281,6 +402,19 @@ class GoReference:
     region: str
     confidence: float
     method: str
+    relationship_type: str = "REFERS_TO"  # BP03 vocabulary; relation_type keeps the BP02 one
+
+
+# Relationship verbs, most specific first. A bare citation stays REFERS_TO.
+_RELATIONS = (
+    ("CORRIGENDUM_TO", re.compile(r"corrigendum|erratum", re.I)),
+    ("SUPERSEDES", re.compile(r"supersed\w+|in\s+supersession", re.I)),
+    ("REPLACES", re.compile(r"\bin\s+place\s+of\b|\breplaces?d?\b", re.I)),
+    ("EXTENDS", re.compile(r"extension\s+of\s+the\s+(?:order|government)|extends?\s+the\s+(?:order|validity)", re.I)),
+    ("IMPLEMENTS", re.compile(r"in\s+implementation\s+of|to\s+implement\s+the\s+(?:orders?|government\s+order)", re.I)),
+)
+# Tamil citation form: "அரசாணை (நிலை) எண். 123"
+_TA_REF = re.compile(r"அரசாணை\s*(?:\((?P<series>[^)]{1,8})\))?\s*(?:எண்)\s*[.:]?\s*(?P<number>[0-9]{1,5})")
 
 
 _REF_GO = re.compile(P.GO_NUMBER_FULL.pattern.replace("(?<![A-Za-z0-9])G", "(?<![A-Za-z0-9])[G6]", 1), P.GO_NUMBER_FULL.flags)
@@ -337,9 +471,19 @@ def extract_references(pages, structure: S.DocumentStructure, *, own_number: str
             elif re.search(r"as\s+per|in\s+accordance|delegated|powers", ctx, re.I):
                 relation = "refers_to"
             conf = 0.85 if region == S.REFERENCES else 0.6
+            relationship = {"amends": "AMENDS", "corrects": "CORRIGENDUM_TO", "supersedes": "SUPERSEDES"}.get(relation, "REFERS_TO")
+            if relationship == "REFERS_TO":
+                relationship = next((name for name, pat in _RELATIONS if pat.search(ctx)), "REFERS_TO")
             refs.append(GoReference(number, series, dept, date, relation, page.page_number,
                                     _snip(page.text, m.start(), m.end()), region, conf,
-                                    f"GO_NUMBER_FULL@{region}"))
+                                    f"GO_NUMBER_FULL@{region}", relationship))
             if region == S.REFERENCES:
                 first_in_read = False
+        for m in _TA_REF.finditer(norm):
+            region = structure.region(page.page_number, m.start())
+            number = m.group("number")
+            if region in (S.HEADER, S.ABSTRACT) or number == own_number or any(r.ref_number == number for r in refs):
+                continue
+            refs.append(GoReference(number, None, None, None, "refers_to", page.page_number,
+                                    _snip(page.text, m.start(), m.end()), region, 0.5, f"TAMIL_GO_CITATION@{region}"))
     return refs

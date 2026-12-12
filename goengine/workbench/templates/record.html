@@ -132,6 +132,10 @@
     {% if jurisdiction_districts %}<p>Districts: <strong>{% for d in jurisdiction_districts %}{{ d.district }}{{ ', ' if not loop.last }}{% endfor %}</strong></p>{% endif %}
     {% if jurisdiction.evidence_text %}<p class="mono muted" style="font-size:11px;">p{{ jurisdiction.evidence_page }} · {{ jurisdiction.evidence_region }}: “{{ jurisdiction.evidence_text[:220] }}”</p>{% endif %}
     {% else %}<p class="muted">Not assessed (record predates BP02; run the backfill).</p>{% endif %}
+    {% if jurisdiction_conditions %}
+    <p style="margin-bottom:4px;"><span class="pill warn">conditions attached</span></p>
+    <ul>{% for c in jurisdiction_conditions %}<li>{{ c.districts|join(', ') }} (page {{ c.page }}): <span class="muted" style="font-size:12px;">“{{ c.condition_text[:320] }}”</span></li>{% endfor %}</ul>
+    {% endif %}
     <p class="muted" style="font-size:12px;">Addresses, institution names, tables and annexures are never used as jurisdiction.</p>
   </div>
   <div class="panel" id="references-panel">
@@ -139,7 +143,7 @@
     {% if go_references %}
     <table><thead><tr><th>GO</th><th>Relation</th><th>Date</th><th>Page</th></tr></thead><tbody>
     {% for r in go_references %}<tr><td>{{ r.ref_series or '' }} No.{{ r.ref_number }}{% if r.ref_department %}<div class="muted" style="font-size:11px;">{{ r.ref_department }}</div>{% endif %}</td>
-      <td><span class="pill {{ 'ok' if r.relation_type in ('amends','corrects','supersedes') else 'warn' }}">{{ r.relation_type }}</span></td><td>{{ r.ref_date or '—' }}</td><td>{{ r.source_page }}</td></tr>{% endfor %}
+      <td><span class="pill {{ 'ok' if r.relation_type in ('amends','corrects','supersedes') else 'warn' }}">{{ (r.relationship_type or r.relation_type).replace('_',' ')|lower }}</span></td><td>{{ r.ref_date or '—' }}</td><td>{{ r.source_page }}</td></tr>{% endfor %}
     </tbody></table>
     {% else %}<p class="muted">No cited GOs found.</p>{% endif %}
   </div>
@@ -150,7 +154,7 @@
   {% if financial_entries %}
   <table><thead><tr><th>Amount</th><th>Role</th><th>Operative?</th><th>Status</th><th>Page · region</th><th>Evidence</th></tr></thead><tbody>
   {% for e in financial_entries %}
-  <tr><td class="mono">{{ e.amount_text }}</td><td>{{ e.role.replace('_',' ') }}</td>
+  <tr><td class="mono">{{ e.amount_text }}</td><td>{{ (e.role_type or e.role).replace('_',' ')|lower }}</td>
       <td>{% if e.is_operative %}<span class="pill ok">operative</span>{% else %}—{% endif %}</td><td>{{ e.status or '—' }}</td>
       <td>{{ e.source_page }} · {{ e.region }}</td><td class="muted" style="font-size:11px;">{{ e.source_text[:160] }}</td></tr>
   {% endfor %}</tbody></table>
