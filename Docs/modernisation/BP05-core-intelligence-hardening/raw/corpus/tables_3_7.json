@@ -1,0 +1,2607 @@
+{
+ "3": [
+  {
+   "page": 1,
+   "index": 0,
+   "detector": "ruled-grid-1.1",
+   "deskew_degrees": -0.2,
+   "bbox": [
+    88.8,
+    710.4,
+    505.2,
+    787.7
+   ],
+   "page_height": 842.2,
+   "column_positions": [
+    88.8,
+    133.9,
+    383.5,
+    505.2
+   ],
+   "n_rows": 3,
+   "n_cols": 3,
+   "cells": [
+    {
+     "row": 0,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      88.8,
+      710.4,
+      133.9,
+      730.8
+     ],
+     "text": "1.",
+     "confidence": 0.93,
+     "uncertain": false,
+     "agreement": "2/3",
+     "alternative": "11:"
+    },
+    {
+     "row": 0,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      133.9,
+      710.4,
+      383.5,
+      730.8
+     ],
+     "text": "Chief Secretary to Government",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 0,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      383.5,
+      710.4,
+      505.2,
+      730.8
+     ],
+     "text": "Chairperson",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 1,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      88.8,
+      730.8,
+      133.9,
+      758.9
+     ],
+     "text": "2.",
+     "confidence": 0.95,
+     "uncertain": false,
+     "agreement": "2/2"
+    },
+    {
+     "row": 1,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      133.9,
+      730.8,
+      383.5,
+      758.9
+     ],
+     "text": "Secretary to Government,\nHealth and Family Welfare Department",
+     "confidence": 0.954,
+     "uncertain": false
+    },
+    {
+     "row": 1,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      383.5,
+      730.8,
+      505.2,
+      758.9
+     ],
+     "text": "Member",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 2,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      88.8,
+      758.9,
+      133.9,
+      787.7
+     ],
+     "text": "3.",
+     "confidence": 0.96,
+     "uncertain": false,
+     "agreement": "2/2"
+    },
+    {
+     "row": 2,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      133.9,
+      758.9,
+      383.5,
+      787.7
+     ],
+     "text": "Additional Chief Secretary to Government,\nFinance Department",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 2,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      383.5,
+      758.9,
+      505.2,
+      787.7
+     ],
+     "text": "Member",
+     "confidence": 0.96,
+     "uncertain": false
+    }
+   ],
+   "continues_page": null
+  },
+  {
+   "page": 2,
+   "index": 0,
+   "detector": "ruled-grid-1.1",
+   "deskew_degrees": 0.0,
+   "bbox": [
+    86.9,
+    49.2,
+    502.3,
+    361.2
+   ],
+   "page_height": 842.2,
+   "column_positions": [
+    86.9,
+    131.8,
+    380.9,
+    502.3
+   ],
+   "n_rows": 10,
+   "n_cols": 3,
+   "cells": [
+    {
+     "row": 0,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      86.9,
+      49.2,
+      131.8,
+      91.0
+     ],
+     "text": "4.",
+     "confidence": 0.95,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 0,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      131.8,
+      49.2,
+      380.9,
+      91.0
+     ],
+     "text": "Additional Chief Secretary to Government,\nMunicipal Administration and Water Supply\nDepartment",
+     "confidence": 0.959,
+     "uncertain": false
+    },
+    {
+     "row": 0,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      380.9,
+      49.2,
+      502.3,
+      91.0
+     ],
+     "text": "Member",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 1,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      86.9,
+      91.0,
+      131.8,
+      133.7
+     ],
+     "text": "5.",
+     "confidence": 0.89,
+     "uncertain": false,
+     "agreement": "2/4",
+     "alternative": "9."
+    },
+    {
+     "row": 1,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      131.8,
+      91.0,
+      380.9,
+      133.7
+     ],
+     "text": "Secretary to Government,\nLabour Welfare and Skill Development\nDepartment",
+     "confidence": 0.891,
+     "uncertain": false
+    },
+    {
+     "row": 1,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      380.9,
+      91.0,
+      502.3,
+      133.7
+     ],
+     "text": "Member",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 2,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      86.9,
+      133.7,
+      131.8,
+      175.7
+     ],
+     "text": "6.",
+     "confidence": 0.96,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 2,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      131.8,
+      133.7,
+      380.9,
+      175.7
+     ],
+     "text": "Secretary to Government,\nRevenue Administration Disaster\nManagement and Mitigation",
+     "confidence": 0.959,
+     "uncertain": false
+    },
+    {
+     "row": 2,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      380.9,
+      133.7,
+      502.3,
+      175.7
+     ],
+     "text": "Member",
+     "confidence": 0.95,
+     "uncertain": false
+    },
+    {
+     "row": 3,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      86.9,
+      175.7,
+      131.8,
+      204.5
+     ],
+     "text": "7.",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 3,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      131.8,
+      175.7,
+      380.9,
+      204.5
+     ],
+     "text": "Mission Director,\nNational Health Mission-Tamil Nadu",
+     "confidence": 0.945,
+     "uncertain": false
+    },
+    {
+     "row": 3,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      380.9,
+      175.7,
+      502.3,
+      204.5
+     ],
+     "text": "Member",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 4,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      86.9,
+      204.5,
+      131.8,
+      246.5
+     ],
+     "text": "8.",
+     "confidence": 0.95,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 4,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      131.8,
+      204.5,
+      380.9,
+      246.5
+     ],
+     "text": "Managing Director,\nTamil Nadu Medical Services Corporation\nLimited",
+     "confidence": 0.959,
+     "uncertain": false
+    },
+    {
+     "row": 4,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      380.9,
+      204.5,
+      502.3,
+      246.5
+     ],
+     "text": "Member",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 5,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      86.9,
+      246.5,
+      131.8,
+      275.3
+     ],
+     "text": "9.",
+     "confidence": 0.79,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 5,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      131.8,
+      246.5,
+      380.9,
+      275.3
+     ],
+     "text": "Project Director,\nTamil Nadu Health Systems Project",
+     "confidence": 0.957,
+     "uncertain": false
+    },
+    {
+     "row": 5,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      380.9,
+      246.5,
+      502.3,
+      275.3
+     ],
+     "text": "Member convener",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 6,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      86.9,
+      275.3,
+      131.8,
+      289.4
+     ],
+     "text": "10.",
+     "confidence": 0.96,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 6,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      131.8,
+      275.3,
+      380.9,
+      289.4
+     ],
+     "text": "Director of Municipal Administration",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 6,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      380.9,
+      275.3,
+      502.3,
+      289.4
+     ],
+     "text": "Member",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 7,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      86.9,
+      289.4,
+      131.8,
+      304.3
+     ],
+     "text": "11.",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "3/3"
+    },
+    {
+     "row": 7,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      131.8,
+      289.4,
+      380.9,
+      304.3
+     ],
+     "text": "Director of Medical Education and Research",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 7,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      380.9,
+      289.4,
+      502.3,
+      304.3
+     ],
+     "text": "Member",
+     "confidence": 0.95,
+     "uncertain": false
+    },
+    {
+     "row": 8,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      86.9,
+      304.3,
+      131.8,
+      332.6
+     ],
+     "text": "12.",
+     "confidence": 0.96,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 8,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      131.8,
+      304.3,
+      380.9,
+      332.6
+     ],
+     "text": "Director of Medical and Rural Health\nServices",
+     "confidence": 0.923,
+     "uncertain": false
+    },
+    {
+     "row": 8,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      380.9,
+      304.3,
+      502.3,
+      332.6
+     ],
+     "text": "Member",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 9,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      86.9,
+      332.6,
+      131.8,
+      361.2
+     ],
+     "text": "13.",
+     "confidence": 0.96,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 9,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      131.8,
+      332.6,
+      380.9,
+      361.2
+     ],
+     "text": "Director of Public Health and Preventive\nMedicine",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 9,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      380.9,
+      332.6,
+      502.3,
+      361.2
+     ],
+     "text": "Member",
+     "confidence": 0.96,
+     "uncertain": false
+    }
+   ],
+   "continues_page": 1
+  }
+ ],
+ "7": [
+  {
+   "page": 2,
+   "index": 0,
+   "detector": "ruled-grid-1.1",
+   "deskew_degrees": -0.6,
+   "bbox": [
+    69.8,
+    159.8,
+    522.5,
+    593.5
+   ],
+   "page_height": 842.2,
+   "column_positions": [
+    69.8,
+    98.2,
+    220.1,
+    327.1,
+    441.6,
+    522.5
+   ],
+   "n_rows": 19,
+   "n_cols": 5,
+   "cells": [
+    {
+     "row": 0,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      69.8,
+      159.8,
+      98.2,
+      199.0
+     ],
+     "text": "SL.\nNo.",
+     "confidence": 0.7,
+     "uncertain": false
+    },
+    {
+     "row": 0,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      98.2,
+      159.8,
+      220.1,
+      199.0
+     ],
+     "text": "Components",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 0,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      220.1,
+      159.8,
+      327.1,
+      199.0
+     ],
+     "text": "Budget Head",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 0,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      159.8,
+      441.6,
+      199.0
+     ],
+     "text": "Grants-in-Aid released\nby Government of India\n(Rs.)",
+     "confidence": 0.956,
+     "uncertain": false
+    },
+    {
+     "row": 0,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      159.8,
+      522.5,
+      199.0
+     ],
+     "text": "Proportionate\nState Share\n(Rs.)",
+     "confidence": 0.94,
+     "uncertain": false
+    },
+    {
+     "row": 1,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      69.8,
+      199.0,
+      98.2,
+      238.3
+     ],
+     "text": "4",
+     "confidence": 0.64,
+     "uncertain": false,
+     "agreement": "2/3",
+     "alternative": "1"
+    },
+    {
+     "row": 1,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      98.2,
+      199.0,
+      220.1,
+      238.3
+     ],
+     "text": "Maintenance of State /\nDistrict Family Welfare\nBureaux",
+     "confidence": 0.936,
+     "uncertain": false
+    },
+    {
+     "row": 1,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      220.1,
+      199.0,
+      327.1,
+      238.3
+     ],
+     "text": "3601-06-101-17-01-31",
+     "confidence": 0.9,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 1,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      199.0,
+      441.6,
+      238.3
+     ],
+     "text": "29,24,18,000/-",
+     "confidence": 0.89,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 1,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      199.0,
+      522.5,
+      238.3
+     ],
+     "text": "19,49,45,333/-",
+     "confidence": 0.87,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 2,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      69.8,
+      238.3,
+      98.2,
+      251.0
+     ],
+     "text": "2",
+     "confidence": 0.96,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 2,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      98.2,
+      238.3,
+      220.1,
+      251.0
+     ],
+     "text": "Sub-Centre",
+     "confidence": 0.91,
+     "uncertain": false
+    },
+    {
+     "row": 2,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      220.1,
+      238.3,
+      327.1,
+      251.0
+     ],
+     "text": "3601-06-101-17-02-31",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 2,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      238.3,
+      441.6,
+      251.0
+     ],
+     "text": "150,28,48,000/-",
+     "confidence": 0.91,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 2,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      238.3,
+      522.5,
+      251.0
+     ],
+     "text": "100,18,98,667/-",
+     "confidence": 0.52,
+     "uncertain": true,
+     "agreement": "4/4",
+     "doubt": "low OCR confidence (0.52)"
+    },
+    {
+     "row": 3,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      69.8,
+      251.0,
+      98.2,
+      277.9
+     ],
+     "text": "3.",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 3,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      98.2,
+      251.0,
+      220.1,
+      277.9
+     ],
+     "text": "Urban Family Welfare\nCentre",
+     "confidence": 0.86,
+     "uncertain": false
+    },
+    {
+     "row": 3,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      220.1,
+      251.0,
+      327.1,
+      277.9
+     ],
+     "text": "3601-06-101-17-03-31",
+     "confidence": 0.87,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 3,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      251.0,
+      441.6,
+      277.9
+     ],
+     "text": "2,73,42,000/-",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 3,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      251.0,
+      522.5,
+      277.9
+     ],
+     "text": "1,82,28,000/-",
+     "confidence": 0.91,
+     "uncertain": false,
+     "agreement": "2/2"
+    },
+    {
+     "row": 4,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      69.8,
+      277.9,
+      98.2,
+      290.9
+     ],
+     "text": "4,",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 4,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      98.2,
+      277.9,
+      220.1,
+      290.9
+     ],
+     "text": "Training of ANM / LHVs",
+     "confidence": 0.902,
+     "uncertain": false
+    },
+    {
+     "row": 4,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      220.1,
+      277.9,
+      327.1,
+      290.9
+     ],
+     "text": "3601-06-101-17-04-31",
+     "confidence": 0.84,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 4,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      277.9,
+      441.6,
+      290.9
+     ],
+     "text": "1,90,48,000/-",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 4,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      277.9,
+      522.5,
+      290.9
+     ],
+     "text": "1,26,98,667/-",
+     "confidence": 0.82,
+     "uncertain": false,
+     "agreement": "3/3"
+    },
+    {
+     "row": 5,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      69.8,
+      290.9,
+      98.2,
+      317.0
+     ],
+     "text": "5.",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 5,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      98.2,
+      290.9,
+      220.1,
+      317.0
+     ],
+     "text": "Health Family Welfare\nTraining Centre (HWFTC)",
+     "confidence": 0.928,
+     "uncertain": false
+    },
+    {
+     "row": 5,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      220.1,
+      290.9,
+      327.1,
+      317.0
+     ],
+     "text": "3601-06-101-17-05-31",
+     "confidence": 0.91,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 5,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      290.9,
+      441.6,
+      317.0
+     ],
+     "text": "1,06,97,000/-",
+     "confidence": 0.91,
+     "uncertain": false,
+     "agreement": "2/2"
+    },
+    {
+     "row": 5,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      290.9,
+      522.5,
+      317.0
+     ],
+     "text": "71,31,333/-",
+     "confidence": 0.9,
+     "uncertain": false,
+     "agreement": "2/2"
+    },
+    {
+     "row": 6,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      69.8,
+      317.0,
+      98.2,
+      343.7
+     ],
+     "text": "6.",
+     "confidence": 0.95,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 6,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      98.2,
+      317.0,
+      220.1,
+      343.7
+     ],
+     "text": "Revamping of Urban FW\nCentres",
+     "confidence": 0.954,
+     "uncertain": false
+    },
+    {
+     "row": 6,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      220.1,
+      317.0,
+      327.1,
+      343.7
+     ],
+     "text": "3601-06-101-17-07-31",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 6,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      317.0,
+      441.6,
+      343.7
+     ],
+     "text": "11,11,46,000/-",
+     "confidence": 0.91,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 6,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      317.0,
+      522.5,
+      343.7
+     ],
+     "text": "7,40,97,333/-",
+     "confidence": 0.89,
+     "uncertain": false,
+     "agreement": "3/3"
+    },
+    {
+     "row": 7,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 3,
+     "bbox": [
+      69.8,
+      343.7,
+      327.1,
+      356.4
+     ],
+     "text": "Total (General)",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 7,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      343.7,
+      441.6,
+      356.4
+     ],
+     "text": "196,34,99,000/-",
+     "confidence": 0.91,
+     "uncertain": false,
+     "agreement": "2/2"
+    },
+    {
+     "row": 7,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      343.7,
+      522.5,
+      356.4
+     ],
+     "text": "130,89,99,333/-",
+     "confidence": 0.86,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 8,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      69.8,
+      356.4,
+      98.2,
+      396.5
+     ],
+     "text": "7",
+     "confidence": 0.96,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 8,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      98.2,
+      356.4,
+      220.1,
+      396.5
+     ],
+     "text": "Maintenance of State /\nDistrict Family Welfare\nBureaux",
+     "confidence": 0.927,
+     "uncertain": false
+    },
+    {
+     "row": 8,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      220.1,
+      356.4,
+      327.1,
+      396.5
+     ],
+     "text": "3601-06-789-05-01-31",
+     "confidence": 0.86,
+     "uncertain": false
+    },
+    {
+     "row": 8,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      356.4,
+      441.6,
+      396.5
+     ],
+     "text": "9,14,84,000/-",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 8,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      356.4,
+      522.5,
+      396.5
+     ],
+     "text": "6,09,89,333/-",
+     "confidence": 0.63,
+     "uncertain": false,
+     "agreement": "2/2"
+    },
+    {
+     "row": 9,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      69.8,
+      396.5,
+      98.2,
+      407.8
+     ],
+     "text": "8.",
+     "confidence": 0.95,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 9,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      98.2,
+      396.5,
+      220.1,
+      407.8
+     ],
+     "text": "Sub-Centres",
+     "confidence": 0.92,
+     "uncertain": false
+    },
+    {
+     "row": 9,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      220.1,
+      396.5,
+      327.1,
+      407.8
+     ],
+     "text": "3601-06-789-05-02-31",
+     "confidence": 0.91,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 9,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      396.5,
+      441.6,
+      407.8
+     ],
+     "text": "53,02,51,000/-",
+     "confidence": 0.85,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 9,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      396.5,
+      522.5,
+      407.8
+     ],
+     "text": "35,35,00,667/-",
+     "confidence": 0.37,
+     "uncertain": true,
+     "agreement": "2/3",
+     "alternative": "35.35.00.687/-",
+     "doubt": "low OCR confidence (0.37)"
+    },
+    {
+     "row": 10,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      69.8,
+      407.8,
+      98.2,
+      435.4
+     ],
+     "text": "9.",
+     "confidence": 0.86,
+     "uncertain": false,
+     "agreement": "3/3"
+    },
+    {
+     "row": 10,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      98.2,
+      407.8,
+      220.1,
+      435.4
+     ],
+     "text": "Urban Family Welfare\nCentre",
+     "confidence": 0.82,
+     "uncertain": false
+    },
+    {
+     "row": 10,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      220.1,
+      407.8,
+      327.1,
+      435.4
+     ],
+     "text": "3601-06-789-05-03-31",
+     "confidence": 0.89,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 10,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      407.8,
+      441.6,
+      435.4
+     ],
+     "text": "68,83,000/-",
+     "confidence": 0.91,
+     "uncertain": false,
+     "agreement": "3/3"
+    },
+    {
+     "row": 10,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      407.8,
+      522.5,
+      435.4
+     ],
+     "text": "45,88,667/-",
+     "confidence": 0.79,
+     "uncertain": true,
+     "agreement": "1/1",
+     "doubt": "only one preparation of the image gave this number"
+    },
+    {
+     "row": 11,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      69.8,
+      435.4,
+      98.2,
+      461.5
+     ],
+     "text": "10.",
+     "confidence": 0.96,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 11,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      98.2,
+      435.4,
+      220.1,
+      461.5
+     ],
+     "text": "Revamping of Urban FW\nCentres",
+     "confidence": 0.956,
+     "uncertain": false
+    },
+    {
+     "row": 11,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      220.1,
+      435.4,
+      327.1,
+      461.5
+     ],
+     "text": "3601-06-789-05-07-31",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 11,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      435.4,
+      441.6,
+      461.5
+     ],
+     "text": "2,72,79,000/-",
+     "confidence": 0.91,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 11,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      435.4,
+      522.5,
+      461.5
+     ],
+     "text": "1,81,86,000/-",
+     "confidence": 0.9,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 12,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 3,
+     "bbox": [
+      69.8,
+      461.5,
+      327.1,
+      474.5
+     ],
+     "text": ": Total (SCSP)",
+     "confidence": 0.74,
+     "uncertain": false
+    },
+    {
+     "row": 12,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      461.5,
+      441.6,
+      474.5
+     ],
+     "text": "65,58,97,000/-",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 12,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      461.5,
+      522.5,
+      474.5
+     ],
+     "text": "43,72,64,667/-",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 13,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      69.8,
+      474.5,
+      98.2,
+      513.8
+     ],
+     "text": "11.",
+     "confidence": 0.84,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 13,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      98.2,
+      474.5,
+      220.1,
+      513.8
+     ],
+     "text": "Maintenance of State /\nDistrict Family Welfare\nBureaux",
+     "confidence": 0.935,
+     "uncertain": false
+    },
+    {
+     "row": 13,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      220.1,
+      474.5,
+      327.1,
+      513.8
+     ],
+     "text": "3601-06-796-05-01-31",
+     "confidence": 0.85,
+     "uncertain": false,
+     "agreement": "3/4",
+     "alternative": "3601-06-796-05-01-34"
+    },
+    {
+     "row": 13,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      474.5,
+      441.6,
+      513.8
+     ],
+     "text": "42,40,000/-",
+     "confidence": 0.89,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 13,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      474.5,
+      522.5,
+      513.8
+     ],
+     "text": "28,26,667/-",
+     "confidence": 0.77,
+     "uncertain": false,
+     "agreement": "3/4",
+     "alternative": "7 28,26,667/-"
+    },
+    {
+     "row": 14,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      69.8,
+      513.8,
+      98.2,
+      527.8
+     ],
+     "text": "12.",
+     "confidence": 0.86,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 14,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      98.2,
+      513.8,
+      220.1,
+      527.8
+     ],
+     "text": "Sub-Centres",
+     "confidence": 0.92,
+     "uncertain": false
+    },
+    {
+     "row": 14,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      220.1,
+      513.8,
+      327.1,
+      527.8
+     ],
+     "text": "3601-06-796-05-02-31",
+     "confidence": 0.85,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 14,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      513.8,
+      441.6,
+      527.8
+     ],
+     "text": "2,43,87,000/-",
+     "confidence": 0.89,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 14,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      513.8,
+      522.5,
+      527.8
+     ],
+     "text": "1,62,58,000/-",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 15,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      69.8,
+      527.8,
+      98.2,
+      540.5
+     ],
+     "text": "13.",
+     "confidence": 0.96,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 15,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      98.2,
+      527.8,
+      220.1,
+      540.5
+     ],
+     "text": "Urban FW-Centre",
+     "confidence": 0.925,
+     "uncertain": false
+    },
+    {
+     "row": 15,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      220.1,
+      527.8,
+      327.1,
+      540.5
+     ],
+     "text": "3601-06-796-05-03-31",
+     "confidence": 0.91,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 15,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      527.8,
+      441.6,
+      540.5
+     ],
+     "text": "3,65,000/-",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 15,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      527.8,
+      522.5,
+      540.5
+     ],
+     "text": "2,43,333/-",
+     "confidence": 0.87,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 16,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      69.8,
+      540.5,
+      98.2,
+      566.4
+     ],
+     "text": "14.",
+     "confidence": 0.88,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 16,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      98.2,
+      540.5,
+      220.1,
+      566.4
+     ],
+     "text": "Revamping of Urban FW\nCentres",
+     "confidence": 0.958,
+     "uncertain": false
+    },
+    {
+     "row": 16,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      220.1,
+      540.5,
+      327.1,
+      566.4
+     ],
+     "text": "3601-06-796-05-07-31",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 16,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      540.5,
+      441.6,
+      566.4
+     ],
+     "text": "16,12,000/-",
+     "confidence": 0.9,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 16,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      540.5,
+      522.5,
+      566.4
+     ],
+     "text": "10,74,667/-",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 17,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 3,
+     "bbox": [
+      69.8,
+      566.4,
+      327.1,
+      579.8
+     ],
+     "text": "Total (STSP)",
+     "confidence": 0.925,
+     "uncertain": false
+    },
+    {
+     "row": 17,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      566.4,
+      441.6,
+      579.8
+     ],
+     "text": "3,06,04,000/-",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 17,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      566.4,
+      522.5,
+      579.8
+     ],
+     "text": "2,04,02,667/-",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 18,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 3,
+     "bbox": [
+      69.8,
+      579.8,
+      327.1,
+      593.5
+     ],
+     "text": "| Grand Total",
+     "confidence": 0.903,
+     "uncertain": false
+    },
+    {
+     "row": 18,
+     "col": 3,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      327.1,
+      579.8,
+      441.6,
+      593.5
+     ],
+     "text": "265,00,00,000/-",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 18,
+     "col": 4,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      441.6,
+      579.8,
+      522.5,
+      593.5
+     ],
+     "text": "176,66,66,667/-",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    }
+   ],
+   "continues_page": null
+  },
+  {
+   "page": 3,
+   "index": 0,
+   "detector": "ruled-grid-1.1",
+   "deskew_degrees": 0.8,
+   "bbox": [
+    66.2,
+    326.6,
+    533.0,
+    711.1
+   ],
+   "page_height": 842.2,
+   "column_positions": [
+    66.2,
+    96.7,
+    399.1,
+    533.0
+   ],
+   "n_rows": 5,
+   "n_cols": 3,
+   "cells": [
+    {
+     "row": 0,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      66.2,
+      326.6,
+      96.7,
+      359.5
+     ],
+     "text": "Sl.\nNo.",
+     "confidence": 0.81,
+     "uncertain": false
+    },
+    {
+     "row": 0,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      96.7,
+      326.6,
+      399.1,
+      359.5
+     ],
+     "text": "Head of Account",
+     "confidence": 0.957,
+     "uncertain": false
+    },
+    {
+     "row": 0,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      399.1,
+      326.6,
+      533.0,
+      359.5
+     ],
+     "text": "Amount in rupees",
+     "confidence": 0.953,
+     "uncertain": false
+    },
+    {
+     "row": 1,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      66.2,
+      359.5,
+      96.7,
+      454.1
+     ],
+     "text": "1.",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 1,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      96.7,
+      359.5,
+      399.1,
+      454.1
+     ],
+     "text": "2211-00 Family Welfare —- 103 Maternity and Child\nHealth - Schemes Shared between State and Centre —\nUG Commodity grants and Infrastructure Maintenance\ngrants under National Health Mission — State Share —\n309 Grants-in-Aid ~ 03 Grants for Specific Schemes.\n| DPC 2211 00 103 UG 30903]",
+     "confidence": 0.886,
+     "uncertain": false
+    },
+    {
+     "row": 1,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      399.1,
+      359.5,
+      533.0,
+      454.1
+     ],
+     "text": "130,89,99,333/-\n(ASL:130,10,08,599)",
+     "confidence": 0.91,
+     "uncertain": false
+    },
+    {
+     "row": 2,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      66.2,
+      454.1,
+      96.7,
+      575.3
+     ],
+     "text": "2.",
+     "confidence": 0.96,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 2,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      96.7,
+      454.1,
+      399.1,
+      575.3
+     ],
+     "text": "2211-00 Family Welfare — 793 Special Central\nAssistance for Scheduled Caste Component Plan —\nSchemes Shared between State and Centre —- UG\nCommodity grants and Infrastructure Maintenance\ngrants under National Health Mission — State Share —\n309 Grants-in-Aid — 03 Grants for Specific Schemes.\n[DPC 2211 00 793 UG 30903]",
+     "confidence": 0.892,
+     "uncertain": false
+    },
+    {
+     "row": 2,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      399.1,
+      454.1,
+      533.0,
+      575.3
+     ],
+     "text": "43,72,64,667/-",
+     "confidence": 0.92,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 3,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      66.2,
+      575.3,
+      96.7,
+      683.3
+     ],
+     "text": "3.",
+     "confidence": 0.94,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 3,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      96.7,
+      575.3,
+      399.1,
+      683.3
+     ],
+     "text": "2211-00 Family Welfare — 794 Special Central\nAssistance for Tribal Sub-Plan — Schemes Shared\nbetween State and Centre - UG Commodity grants and\nInfrastructure Maintenance grants under National\nHealth Mission —-— State Share —- 309\nGrants-in-Aid — 03 Grants for Specific Schemes.\n[DPC 2211 00 794 UG 30903]",
+     "confidence": 0.905,
+     "uncertain": false
+    },
+    {
+     "row": 3,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      399.1,
+      575.3,
+      533.0,
+      683.3
+     ],
+     "text": "2,04,02,667/-",
+     "confidence": 0.88,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 4,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      66.2,
+      683.3,
+      96.7,
+      711.1
+     ],
+     "text": "",
+     "confidence": 0.0,
+     "uncertain": false
+    },
+    {
+     "row": 4,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      96.7,
+      683.3,
+      399.1,
+      711.1
+     ],
+     "text": ". Total",
+     "confidence": 0.655,
+     "uncertain": false
+    },
+    {
+     "row": 4,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      399.1,
+      683.3,
+      533.0,
+      711.1
+     ],
+     "text": "176,66,66,667/-",
+     "confidence": 0.9,
+     "uncertain": false,
+     "agreement": "4/4"
+    }
+   ],
+   "continues_page": null
+  },
+  {
+   "page": 4,
+   "index": 0,
+   "detector": "ruled-grid-1.1",
+   "deskew_degrees": -0.6,
+   "bbox": [
+    79.4,
+    337.9,
+    513.4,
+    517.7
+   ],
+   "page_height": 842.2,
+   "column_positions": [
+    79.4,
+    265.0,
+    278.6,
+    513.4
+   ],
+   "n_rows": 6,
+   "n_cols": 3,
+   "cells": [
+    {
+     "row": 0,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      79.4,
+      337.9,
+      265.0,
+      359.5
+     ],
+     "text": "CSS code",
+     "confidence": 0.94,
+     "uncertain": false
+    },
+    {
+     "row": 0,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      265.0,
+      337.9,
+      278.6,
+      359.5
+     ],
+     "text": "",
+     "confidence": 0.0,
+     "uncertain": false
+    },
+    {
+     "row": 0,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      278.6,
+      337.9,
+      513.4,
+      359.5
+     ],
+     "text": "4063",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 1,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      79.4,
+      359.5,
+      265.0,
+      400.8
+     ],
+     "text": "CSS Name",
+     "confidence": 0.955,
+     "uncertain": false
+    },
+    {
+     "row": 1,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      265.0,
+      359.5,
+      278.6,
+      400.8
+     ],
+     "text": ".",
+     "confidence": 0.38,
+     "uncertain": true,
+     "doubt": "low OCR confidence (0.38)"
+    },
+    {
+     "row": 1,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      278.6,
+      359.5,
+      513.4,
+      400.8
+     ],
+     "text": "Flexible Pool for RCH & Health System\nStrengthening, National Health Programme\nand National Urban Health Mission",
+     "confidence": 0.949,
+     "uncertain": false
+    },
+    {
+     "row": 2,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      79.4,
+      400.8,
+      265.0,
+      421.7
+     ],
+     "text": "SLS Code",
+     "confidence": 0.94,
+     "uncertain": false
+    },
+    {
+     "row": 2,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      265.0,
+      400.8,
+      278.6,
+      421.7
+     ],
+     "text": ".",
+     "confidence": 0.74,
+     "uncertain": false
+    },
+    {
+     "row": 2,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      278.6,
+      400.8,
+      513.4,
+      421.7
+     ],
+     "text": "TN387 .",
+     "confidence": 0.38,
+     "uncertain": true,
+     "doubt": "low OCR confidence (0.38)"
+    },
+    {
+     "row": 3,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      79.4,
+      421.7,
+      265.0,
+      448.6
+     ],
+     "text": "SLS Name",
+     "confidence": 0.94,
+     "uncertain": false
+    },
+    {
+     "row": 3,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      265.0,
+      421.7,
+      278.6,
+      448.6
+     ],
+     "text": "",
+     "confidence": 0.0,
+     "uncertain": false
+    },
+    {
+     "row": 3,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      278.6,
+      421.7,
+      513.4,
+      448.6
+     ],
+     "text": "State Share of Commodity and\nInfrastructure Maintenance Grants",
+     "confidence": 0.953,
+     "uncertain": false
+    },
+    {
+     "row": 4,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      79.4,
+      448.6,
+      265.0,
+      476.2
+     ],
+     "text": "State Drawing Account No. in\nReserve Bank of India",
+     "confidence": 0.96,
+     "uncertain": false
+    },
+    {
+     "row": 4,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      265.0,
+      448.6,
+      278.6,
+      476.2
+     ],
+     "text": ".",
+     "confidence": 0.62,
+     "uncertain": false
+    },
+    {
+     "row": 4,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      278.6,
+      448.6,
+      513.4,
+      476.2
+     ],
+     "text": "01512701484",
+     "confidence": 0.96,
+     "uncertain": false,
+     "agreement": "4/4"
+    },
+    {
+     "row": 5,
+     "col": 0,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      79.4,
+      476.2,
+      265.0,
+      517.7
+     ],
+     "text": "State Drawing Account Name in\nReserve Bank of India",
+     "confidence": 0.959,
+     "uncertain": false
+    },
+    {
+     "row": 5,
+     "col": 1,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      265.0,
+      476.2,
+      278.6,
+      517.7
+     ],
+     "text": ".",
+     "confidence": 0.63,
+     "uncertain": false
+    },
+    {
+     "row": 5,
+     "col": 2,
+     "rowspan": 1,
+     "colspan": 1,
+     "bbox": [
+      278.6,
+      476.2,
+      513.4,
+      517.7
+     ],
+     "text": "01909TN387STATESHAREINFRA",
+     "confidence": 0.91,
+     "uncertain": false
+    }
+   ],
+   "continues_page": null
+  }
+ ]
+}

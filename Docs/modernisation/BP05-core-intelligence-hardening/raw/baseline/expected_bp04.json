@@ -1,0 +1,706 @@
+{
+ "status": "PROVISIONAL_pending_visual_verification",
+ "documents": {
+  "1": {
+   "document_class": "NON_GO",
+   "go_number": null,
+   "series": null,
+   "go_date": null,
+   "department": null,
+   "parent_scheme": null,
+   "programme": null,
+   "jurisdiction_type": "NOT_APPLICABLE",
+   "districts": [],
+   "jurisdiction_explicit": true,
+   "conditions": [],
+   "money": [],
+   "operative": "not_applicable",
+   "references": [],
+   "subject_start": null
+  },
+  "2": {
+   "document_class": "GO",
+   "go_number": "427",
+   "series": "Ms",
+   "go_date": "2026-11-18",
+   "department": "HEALTH AND FAMILY WELFARE (EAP.II/1) DEPARTMENT",
+   "parent_scheme": "National Health Mission",
+   "programme": "Staff Nurses",
+   "jurisdiction_type": "STATEWIDE",
+   "districts": [],
+   "jurisdiction_explicit": false,
+   "conditions": [],
+   "money": [
+    {
+     "amount": 427200000.0,
+     "role": "ESTIMATED_EXPENDITURE",
+     "page": 1
+    },
+    {
+     "amount": 106785000.0,
+     "role": "APPROVED_ALLOCATION",
+     "page": 2
+    },
+    {
+     "amount": 21000,
+     "role": "SALARY_OR_REMUNERATION",
+     "page": 2
+    }
+   ],
+   "operative": "ambiguous",
+   "references": [],
+   "subject_start": "Announcement"
+  },
+  "3": {
+   "document_class": "AMENDMENT",
+   "go_number": "425",
+   "series": "Ms",
+   "go_date": "2026-11-16",
+   "department": "HEALTH AND FAMILY WELFARE (EAPI/1) DEPARTMENT",
+   "parent_scheme": "Comprehensive Health Insurance Scheme",
+   "programme": null,
+   "jurisdiction_type": "STATEWIDE",
+   "districts": [],
+   "jurisdiction_explicit": false,
+   "conditions": [],
+   "money": [],
+   "operative": "not_stated",
+   "references": [
+    {
+     "number": "255",
+     "relation": "AMENDS"
+    }
+   ],
+   "subject_start": "Chief Minister"
+  },
+  "4": {
+   "document_class": "GO",
+   "go_number": "424",
+   "series": "Ms",
+   "go_date": "2026-11-16",
+   "department": "HEALTH AND FAMILY WELFARE (AD1) DEPARTMENT",
+   "parent_scheme": null,
+   "programme": "Nurses Excellence Award",
+   "jurisdiction_type": "STATEWIDE",
+   "districts": [],
+   "jurisdiction_explicit": true,
+   "conditions": [],
+   "money": [
+    {
+     "amount": 25000,
+     "role": "PER_BENEFICIARY_COST",
+     "page": 2
+    },
+    {
+     "amount": 300000,
+     "role": "PROPOSED_AMOUNT",
+     "page": 2
+    },
+    {
+     "amount": 512000,
+     "role": "SANCTIONED_AMOUNT",
+     "page": 4
+    }
+   ],
+   "operative": 512000,
+   "references": [
+    {
+     "number": "100",
+     "relation": "REFERS_TO"
+    }
+   ],
+   "subject_start": "Announcement"
+  },
+  "5": {
+   "document_class": "GO",
+   "go_number": "423",
+   "series": "Ms",
+   "go_date": "2026-11-16",
+   "department": "HEALTH AND FAMILY WELFARE (EAP.II/1) DEPARTMENT",
+   "parent_scheme": "National Health Mission",
+   "programme": "Nutritional Rehabilitation",
+   "jurisdiction_type": "MULTI_DISTRICT",
+   "districts": [
+    "Salem",
+    "Viluppuram",
+    "Thoothukudi",
+    "Tiruppur",
+    "Tirupathur",
+    "Kancheepuram",
+    "Krishnagiri"
+   ],
+   "jurisdiction_explicit": true,
+   "conditions": [],
+   "money": [
+    {
+     "amount": 9900000,
+     "role": "ESTIMATED_EXPENDITURE",
+     "page": 1
+    },
+    {
+     "amount": 10395000.0,
+     "role": "APPROVED_ALLOCATION",
+     "page": 2
+    },
+    {
+     "amount": 1000000,
+     "role": "UNIT_RATE",
+     "page": 2
+    },
+    {
+     "amount": 200000,
+     "role": "UNIT_RATE",
+     "page": 2
+    },
+    {
+     "amount": 1995000.0,
+     "role": "OTHER",
+     "page": 2
+    },
+    {
+     "amount": 21000,
+     "role": "SALARY_OR_REMUNERATION",
+     "page": 2
+    },
+    {
+     "amount": 11000,
+     "role": "SALARY_OR_REMUNERATION",
+     "page": 2
+    },
+    {
+     "amount": 2000000,
+     "role": "DELEGATED_FINANCIAL_POWER",
+     "page": 3
+    },
+    {
+     "amount": 8400000,
+     "role": "SANCTIONED_AMOUNT",
+     "page": 3
+    }
+   ],
+   "operative": "ambiguous",
+   "references": [
+    {
+     "number": "245",
+     "relation": "REFERS_TO"
+    }
+   ],
+   "subject_start": "Announcement"
+  },
+  "6": {
+   "document_class": "GO",
+   "go_number": "426",
+   "series": "Ms",
+   "go_date": "2026-11-16",
+   "department": "HEALTH AND FAMILY WELFARE (EAPI-1) DEPARTMENT",
+   "parent_scheme": "Elderly Health Insurance Scheme",
+   "programme": null,
+   "jurisdiction_type": "STATEWIDE",
+   "districts": [],
+   "jurisdiction_explicit": true,
+   "conditions": [],
+   "money": [
+    {
+     "amount": 849,
+     "role": "UNIT_RATE",
+     "page": 2
+    }
+   ],
+   "operative": "not_stated",
+   "references": [],
+   "subject_start": "Announcement"
+  },
+  "7": {
+   "document_class": "GO",
+   "go_number": "416",
+   "series": "Ms",
+   "go_date": "2026-11-11",
+   "department": "HEALTH AND FAMILY WELFARE (EAP.II/1) DEPARTMENT",
+   "parent_scheme": "National Health Mission",
+   "programme": "Infrastructure Maintenance",
+   "jurisdiction_type": "STATEWIDE",
+   "districts": [],
+   "jurisdiction_explicit": false,
+   "conditions": [],
+   "money": [
+    {
+     "amount": 2309800000.0,
+     "role": "RELEASED_AMOUNT",
+     "page": 1
+    },
+    {
+     "amount": 1539900000.0,
+     "role": "REFERENCE_AMOUNT",
+     "page": 1
+    },
+    {
+     "amount": 2650000000,
+     "role": "RELEASED_AMOUNT",
+     "page": 1
+    },
+    {
+     "amount": 1766666667,
+     "role": "SANCTIONED_AMOUNT",
+     "page": 2
+    },
+    {
+     "amount": 1758675933,
+     "role": "REVISED_ALLOCATION",
+     "page": 4
+    },
+    {
+     "amount": 1308999333,
+     "role": "OTHER",
+     "page": 3
+    }
+   ],
+   "operative": 1766666667,
+   "references": [
+    {
+     "number": "205",
+     "relation": "REFERS_TO"
+    }
+   ],
+   "subject_start": "National Health Mission"
+  },
+  "8": {
+   "document_class": "GO",
+   "go_number": "1232",
+   "series": "D",
+   "go_date": "2026-11-10",
+   "department": "HEALTH AND FAMILY WELFARE (EAP-I-2) DEPARTMENT",
+   "parent_scheme": "Tamil Nadu Health Systems Project",
+   "programme": "Ambulance",
+   "jurisdiction_type": "STATEWIDE",
+   "districts": [],
+   "jurisdiction_explicit": true,
+   "conditions": [],
+   "money": [
+    {
+     "amount": 248534990,
+     "role": "SANCTIONED_AMOUNT",
+     "page": 1
+    },
+    {
+     "amount": 207100030,
+     "role": "ESTIMATED_EXPENDITURE",
+     "page": 1
+    },
+    {
+     "amount": 1180000,
+     "role": "ESTIMATED_EXPENDITURE",
+     "page": 1
+    },
+    {
+     "amount": 208280030,
+     "role": "ESTIMATED_EXPENDITURE",
+     "page": 1
+    },
+    {
+     "amount": 2071000.0,
+     "role": "UNIT_RATE",
+     "page": 2
+    },
+    {
+     "amount": 38250000,
+     "role": "ESTIMATED_EXPENDITURE",
+     "page": 2
+    },
+    {
+     "amount": 578000000,
+     "role": "APPROVED_ALLOCATION",
+     "page": 3
+    },
+    {
+     "amount": 289000000,
+     "role": "SANCTIONED_AMOUNT",
+     "page": 3
+    }
+   ],
+   "operative": 248534990,
+   "references": [
+    {
+     "number": "137",
+     "relation": "REFERS_TO"
+    }
+   ],
+   "subject_start": "Health and Family Welfare Department"
+  },
+  "9": {
+   "document_class": "GO",
+   "go_number": "339",
+   "series": "Ms",
+   "go_date": "2026-11-05",
+   "department": "HEALTH AND FAMILY WELFARE (EAP.II/1) DEPARTMENT",
+   "parent_scheme": "National Health Mission",
+   "programme": "HPV-DNA Testing",
+   "jurisdiction_type": "MULTI_DISTRICT",
+   "districts": [
+    "Dharmapuri",
+    "Viluppuram",
+    "Tiruvannamalai",
+    "Perambalur",
+    "Ariyalur"
+   ],
+   "jurisdiction_explicit": true,
+   "conditions": [
+    "ratification",
+    "no additional funds"
+   ],
+   "money": [
+    {
+     "amount": 86950000.0,
+     "role": "APPROVED_ALLOCATION",
+     "page": 2
+    },
+    {
+     "amount": 2000000,
+     "role": "DELEGATED_FINANCIAL_POWER",
+     "page": 2
+    },
+    {
+     "amount": 700,
+     "role": "UNIT_RATE",
+     "page": 2
+    },
+    {
+     "amount": 86950500,
+     "role": "ESTIMATED_EXPENDITURE",
+     "page": 2
+    },
+    {
+     "amount": 87000000,
+     "role": "ESTIMATED_EXPENDITURE",
+     "page": 1
+    }
+   ],
+   "operative": 86950000,
+   "references": [
+    {
+     "number": "245",
+     "relation": "REFERS_TO"
+    }
+   ],
+   "subject_start": "Announcement"
+  },
+  "10": {
+   "document_class": "GO",
+   "go_number": "338",
+   "series": "Ms",
+   "go_date": "2026-11-05",
+   "department": "HEALTH AND FAMILY WELFARE (EAP.II/1) DEPARTMENT",
+   "parent_scheme": "National Health Mission",
+   "programme": "Irumbu Kanmani",
+   "jurisdiction_type": "STATEWIDE",
+   "districts": [],
+   "jurisdiction_explicit": false,
+   "conditions": [],
+   "money": [
+    {
+     "amount": 63700000.0,
+     "role": "ESTIMATED_EXPENDITURE",
+     "page": 1
+    },
+    {
+     "amount": 63743000.0,
+     "role": "APPROVED_ALLOCATION",
+     "page": 2
+    },
+    {
+     "amount": 2000000,
+     "role": "DELEGATED_FINANCIAL_POWER",
+     "page": 2
+    }
+   ],
+   "operative": 63743000,
+   "references": [
+    {
+     "number": "245",
+     "relation": "REFERS_TO"
+    }
+   ],
+   "subject_start": "Announcement"
+  },
+  "11": {
+   "document_class": "GO",
+   "go_number": "336",
+   "series": "Ms",
+   "go_date": "2026-11-04",
+   "department": "HEALTH AND FAMILY WELFARE (EAP.II/1) DEPARTMENT",
+   "parent_scheme": "National Health Mission",
+   "programme": "Newborn",
+   "jurisdiction_type": "MULTI_DISTRICT",
+   "districts": [
+    "Kallakurichi",
+    "Namakkal",
+    "Nagapattinam",
+    "Mayiladuthurai",
+    "Tirunelveli",
+    "Tiruvarur",
+    "Tiruvannamalai"
+   ],
+   "jurisdiction_explicit": true,
+   "conditions": [],
+   "money": [
+    {
+     "amount": 29200000.0,
+     "role": "ESTIMATED_EXPENDITURE",
+     "page": 1
+    },
+    {
+     "amount": 2000000,
+     "role": "DELEGATED_FINANCIAL_POWER",
+     "page": 2
+    },
+    {
+     "amount": 32543000.0,
+     "role": "SANCTIONED_AMOUNT",
+     "page": 3
+    },
+    {
+     "amount": 28079000.0,
+     "role": "SANCTIONED_AMOUNT",
+     "page": 3
+    },
+    {
+     "amount": 4464000.0,
+     "role": "SANCTIONED_AMOUNT",
+     "page": 3
+    },
+    {
+     "amount": 21000,
+     "role": "SALARY_OR_REMUNERATION",
+     "page": 3
+    },
+    {
+     "amount": 17500,
+     "role": "SALARY_OR_REMUNERATION",
+     "page": 3
+    },
+    {
+     "amount": 11000,
+     "role": "SALARY_OR_REMUNERATION",
+     "page": 3
+    },
+    {
+     "amount": 4000000,
+     "role": "OTHER",
+     "page": 3
+    },
+    {
+     "amount": 2767000.0,
+     "role": "OTHER",
+     "page": 3
+    },
+    {
+     "amount": 1000000,
+     "role": "UNIT_RATE",
+     "page": 3
+    },
+    {
+     "amount": 21312000.0,
+     "role": "OTHER",
+     "page": 3
+    },
+    {
+     "amount": 2100000,
+     "role": "OTHER",
+     "page": 4
+    },
+    {
+     "amount": 567000.0,
+     "role": "OTHER",
+     "page": 4
+    },
+    {
+     "amount": 700000,
+     "role": "UNIT_RATE",
+     "page": 4
+    },
+    {
+     "amount": 1797000.0,
+     "role": "OTHER",
+     "page": 4
+    }
+   ],
+   "operative": 32543000,
+   "references": [
+    {
+     "number": "245",
+     "relation": "REFERS_TO"
+    }
+   ],
+   "subject_start": "Announcement"
+  },
+  "12": {
+   "document_class": "GO",
+   "go_number": "335",
+   "series": "Ms",
+   "go_date": "2026-11-04",
+   "department": "HEALTH AND FAMILY WELFARE (EAP.II/1) DEPARTMENT",
+   "parent_scheme": "Cancer Care Mission",
+   "programme": "Nutrition Support",
+   "jurisdiction_type": "STATEWIDE",
+   "districts": [],
+   "jurisdiction_explicit": false,
+   "conditions": [],
+   "money": [
+    {
+     "amount": 27720000.0,
+     "role": "APPROVED_ALLOCATION",
+     "page": 2
+    },
+    {
+     "amount": 700,
+     "role": "UNIT_RATE",
+     "page": 3
+    },
+    {
+     "amount": 4200,
+     "role": "PER_BENEFICIARY_COST",
+     "page": 3
+    },
+    {
+     "amount": 27720000,
+     "role": "PROPOSED_AMOUNT",
+     "page": 3
+    },
+    {
+     "amount": 2000000,
+     "role": "DELEGATED_FINANCIAL_POWER",
+     "page": 3
+    },
+    {
+     "amount": 27700000,
+     "role": "PROPOSED_AMOUNT",
+     "page": 1
+    }
+   ],
+   "operative": 27720000,
+   "references": [
+    {
+     "number": "245",
+     "relation": "REFERS_TO"
+    }
+   ],
+   "subject_start": "Announcement"
+  },
+  "13": {
+   "document_class": "GO",
+   "go_number": "331",
+   "series": "Ms",
+   "go_date": "2026-11-03",
+   "department": "HEALTH AND FAMILY WELFARE [IM 2-2] DEPARTMENT",
+   "parent_scheme": "National AYUSH Mission",
+   "programme": "School Health Programme",
+   "jurisdiction_type": "STATEWIDE",
+   "districts": [],
+   "jurisdiction_explicit": false,
+   "conditions": [],
+   "money": [
+    {
+     "amount": 16000000.0,
+     "role": "SANCTIONED_AMOUNT",
+     "page": 1
+    },
+    {
+     "amount": 160000,
+     "role": "UNIT_RATE",
+     "page": 2
+    },
+    {
+     "amount": 40000,
+     "role": "SALARY_OR_REMUNERATION",
+     "page": 2
+    }
+   ],
+   "operative": 16000000,
+   "references": [],
+   "subject_start": "Announcement"
+  },
+  "14": {
+   "document_class": "GO",
+   "go_number": "333",
+   "series": "Ms",
+   "go_date": "2026-11-03",
+   "department": "HEALTH AND FAMILY WELFARE [IM 2/2] DEPARTMENT",
+   "parent_scheme": "National AYUSH Mission",
+   "programme": "School Health Programme",
+   "jurisdiction_type": "MULTI_DISTRICT",
+   "districts": [
+    "Ramanathapuram",
+    "Virudhunagar"
+   ],
+   "jurisdiction_explicit": true,
+   "conditions": [],
+   "money": [
+    {
+     "amount": 5209500,
+     "role": "SANCTIONED_AMOUNT",
+     "page": 1
+    },
+    {
+     "amount": 5600000,
+     "role": "ESTIMATED_EXPENDITURE",
+     "page": 1
+    }
+   ],
+   "operative": 5209500,
+   "references": [],
+   "subject_start": "Announcement"
+  },
+  "15": {
+   "document_class": "GO",
+   "go_number": "332",
+   "series": "Ms",
+   "go_date": "2026-11-03",
+   "department": "HEALTH AND FAMILY WELFARE [IM 2/2] DEPARTMENT",
+   "parent_scheme": "National AYUSH Mission",
+   "programme": "Fertility Care",
+   "jurisdiction_type": "STATEWIDE",
+   "districts": [],
+   "jurisdiction_explicit": true,
+   "conditions": [],
+   "money": [
+    {
+     "amount": 10350000,
+     "role": "SANCTIONED_AMOUNT",
+     "page": 1
+    },
+    {
+     "amount": 10300000.0,
+     "role": "PROPOSED_AMOUNT",
+     "page": 1
+    },
+    {
+     "amount": 7200000,
+     "role": "OTHER",
+     "page": 2
+    },
+    {
+     "amount": 2400000,
+     "role": "OTHER",
+     "page": 2
+    },
+    {
+     "amount": 750000,
+     "role": "OTHER",
+     "page": 2
+    },
+    {
+     "amount": 20000,
+     "role": "SALARY_OR_REMUNERATION",
+     "page": 2
+    },
+    {
+     "amount": 25000,
+     "role": "UNIT_RATE",
+     "page": 2
+    }
+   ],
+   "operative": 10350000,
+   "references": [],
+   "subject_start": "Announcement"
+  }
+ }
+}
