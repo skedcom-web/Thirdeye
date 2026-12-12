@@ -158,7 +158,7 @@
   {% else %}<p class="muted">No financial amount found (not stated).</p>{% endif %}
 </div>
 
-{% if can_review and record.status == 'pending' %}
+{% if can_review and record.status in ('pending', 'approved') and pub_row.publication_status != 'published' %}
 <div class="panel" id="field-actions-panel">
   <h2>Field review actions</h2>
   <p class="muted">Accept confirms the current value with its evidence; the status buttons mark a field not stated / not applicable / ambiguous. The original extraction and candidates are always preserved.</p>

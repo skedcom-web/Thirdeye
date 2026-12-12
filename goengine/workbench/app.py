@@ -1017,6 +1017,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 conn, record_id, field_name, new_value.strip(),
                 reviewer=current_user.username, source_page=source_page, note=note,
             )
+            assessment.assess_and_store(conn, record_id, actor=current_user.username)
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except review.ReviewError as exc:
