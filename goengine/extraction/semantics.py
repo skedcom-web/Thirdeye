@@ -329,7 +329,7 @@ def _full_sentence(text: str, start: int, end: int) -> str:
     bounds = [m.end() for m in _SENTENCE.finditer(text, max(0, start - 700), start)]
     left = bounds[-1] if bounds else max(0, start - 300)
     nxt = _SENTENCE.search(text, end, min(len(text), end + 700))
-    right = nxt.start() + 1 if nxt else min(len(text), end + 250)
+    right = nxt.start() + 1 if nxt else min(len(text), end + 700)
     return re.sub(r"\s+", " ", text[left:right]).strip()
 
 
