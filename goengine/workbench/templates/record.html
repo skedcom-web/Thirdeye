@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Record #{{ record.record_id }} &middot; Thirdeye{% endblock %}
 {% block content %}
+{% macro page_link(n) -%}
+<a href="/documents/{{ record.document_id }}/pdf?at={{ n }}#page={{ n }}" target="pdfframe" onclick="document.getElementById('pdfframe').scrollIntoView({block:'start'})">page {{ n }} &#8599;</a>
+{%- endmacro %}
 
 {% if error %}
 <div class="panel" style="margin-bottom:16px; border-left: 5px solid var(--bad);">
@@ -38,7 +41,7 @@
   <!-- Original document -->
   <div class="panel">
     <h2>Original document</h2>
-    <iframe src="/documents/{{ record.document_id }}/pdf" title="Original PDF"></iframe>
+    <iframe name="pdfframe" id="pdfframe" src="/documents/{{ record.document_id }}/pdf" title="Original PDF"></iframe>
     <p class="muted" style="margin-bottom:0;">
       Served byte-for-byte from the repository.
       <a href="/documents/{{ record.document_id }}/pdf">Open in new tab</a>
@@ -54,7 +57,7 @@
       {% for name in names %}
       {% set f = record.fields.get(name) %}
       <tr>
-        <th style="width:120px;">{{ name }}</th>
+        <th style="width:120px;">{{ name }}{% if name == 'budget' %}<div class="muted" style="font-size:11px; font-weight:400;">{{ finance.budget_label }}</div>{% endif %}</th>
         <td>
           {% if f %}
             <div><strong>{{ f.normalized_value }}</strong>
@@ -62,12 +65,13 @@
             </div>
             <div style="margin-top:3px;">
               <span class="conf {{ 'high' if f.confidence >= 0.9 else ('mid' if f.confidence >= 0.7 else 'low') }}">{{ f.confidence|pct }}</span>
-              <span class="muted">&middot; page {{ f.source_page }} &middot; <span class="mono">{{ f.method }}</span></span>
+              <span class="muted">extraction score, not a probability &middot; {{ page_link(f.source_page) }} &middot; <span class="mono">{{ f.method }}</span></span>
             </div>
             <div class="evidence">&ldquo;{{ f.source_text }}&rdquo;</div>
           {% else %}
-            <span class="pill {{ 'bad' if name in core_fields else 'neutral' }}">not found</span>
-            <div class="muted" style="font-size:12px;">No evidence in the document &mdash; nothing is assumed.</div>
+            {% set empty = finance.empty_status.get(name, ('UNKNOWN', 'No evidence was found; nothing is assumed.')) %}
+            <span class="pill {{ 'bad' if name in core_fields else 'neutral' }}">{{ empty[0].replace('_', ' ') }}</span>
+            <div class="muted" style="font-size:12px;">{{ empty[1] }}</div>
           {% endif %}
 
           {% if candidates.get(name) %}
@@ -100,13 +104,220 @@
   </div>
 </div>
 
+<!-- BP05: what the order does -->
+{% set u = understanding.data %}
+{% if u %}
+<div class="panel" id="action-panel">
+  <h2>What this order does</h2>
+  {% if u.operative_action %}
+  <p style="margin:0 0 4px;"><strong>{{ u.operative_action.text }}</strong></p>
+  <p class="muted" style="font-size:12px; margin:0;">By {{ u.operative_action.authority }} &middot; {{ page_link(u.operative_action.page) }}{% if u.operative_action.financial_year %} &middot; implemented in {{ u.operative_action.financial_year }}{% endif %}{% if u.operative_action.arrears_year %} &middot; arrears of {{ u.operative_action.arrears_year }}{% endif %}</p>
+  <details><summary class="muted" style="font-size:12px;">Source passage</summary><div class="evidence">&ldquo;{{ u.operative_action.evidence }}&rdquo;</div></details>
+  {% else %}<p><span class="pill neutral">UNKNOWN</span> <span class="muted">No deciding sentence was recognised.</span></p>{% endif %}
+
+  {% if u.department and u.department.section_code %}
+  <p style="font-size:13px;">Department: {{ u.department.name }} &middot; section code <span class="mono">{{ u.department.section_code }}</span>
+    <span class="pill {{ 'ok' if u.department.section_code_status == 'as printed' else 'warn' }}">{{ u.department.section_code_status }}</span></p>
+  {% endif %}
+
+  {% if u.amendment %}{% set a = u.amendment %}
+  <h3 style="font-size:13px; margin:12px 0 4px;">Change to an earlier order</h3>
+  <table>
+    <tr><th style="width:150px;">Earlier order</th><td>{% if a.parent %}G.O.({{ a.parent.series or '' }}) No.{{ a.parent.number }}{% if a.parent.date %} dated {{ a.parent.date }}{% endif %} &middot; <strong>{{ a.relation }}</strong>{% else %}<span class="pill warn">NOT IDENTIFIED</span>{% endif %}</td></tr>
+    {% if a.stated_change %}<tr><th>Change made</th><td>{{ a.stated_change.summary }}<div class="muted" style="font-size:12px;">{{ page_link(a.stated_change.page) }}: &ldquo;{{ a.stated_change.text }}&rdquo;</div></td></tr>{% endif %}
+    {% for x in a.actions %}<tr><th>Action</th><td>{{ x.action }}{% if x.target %} &middot; {{ x.target }}{% endif %}<div class="muted" style="font-size:12px;">{{ page_link(x.page) }}: &ldquo;{{ x.text }}&rdquo;</div></td></tr>
+    <tr><th>Previous wording</th><td>{% if x.previous_value %}{{ x.previous_value }}{% else %}<span class="pill neutral">NOT AVAILABLE</span> <span class="muted">{{ x.previous_value_status }}</span>{% endif %}</td></tr>{% endfor %}
+    <tr><th>Effective date</th><td>{% if a.effective_date %}{{ a.effective_date }}{% else %}<span class="pill neutral">NOT STATED</span>{% endif %}</td></tr>
+  </table>
+  {% endif %}
+
+  {% if u.reference_uses %}
+  <h3 style="font-size:13px; margin:12px 0 4px;">How the order uses the orders it cites</h3>
+  <table>{% for r in u.reference_uses %}<tr><td style="width:150px;">G.O. No.{{ r.number }}{% if r.date %}<div class="muted" style="font-size:11px;">{{ r.date }}</div>{% endif %}</td>
+    <td>{{ r.use }}<div class="muted" style="font-size:12px;">{{ page_link(r.page) }}: &ldquo;{{ r.text[:300] }}&rdquo;</div></td></tr>{% endfor %}</table>
+  {% endif %}
+
+  {% if u.entities %}
+  <h3 style="font-size:13px; margin:12px 0 4px;">Schemes, programmes and organisations</h3>
+  <table><thead><tr><th>Name</th><th>Kind</th><th>Page</th></tr></thead><tbody>
+  {% for e in u.entities[:12] %}<tr><td>{{ e.name }}</td><td>{{ e.type }}{% if e.in_abstract %} <span class="muted">(in the abstract)</span>{% endif %}{% if e.role %}<div class="muted" style="font-size:12px;">{{ e.role }}</div>{% endif %}</td><td>{{ page_link(e.page) }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% if u.relationships %}<table style="margin-top:6px;">{% for r in u.relationships[:10] %}<tr><td style="font-size:12px;"><strong>{{ r.subject }}</strong> &mdash; {{ r.predicate }}{% if r.object %} &mdash; <strong>{{ r.object }}</strong>{% endif %}
+    <div class="muted">{{ page_link(r.page) }}: &ldquo;{{ r.text[:240] }}&rdquo;</div></td></tr>{% endfor %}</table>{% endif %}
+  <p class="muted" style="font-size:12px;">Listed only where a sentence of the order states it. The list may be incomplete.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<!-- BP02: automated review assessment -->
+<div class="panel" id="assessment-panel">
+  <h2>Automated review assessment</h2>
+  <p>
+    <span class="pill {{ 'ok' if assessment.recommendation == 'READY_FOR_REVIEW' else ('warn' if assessment.recommendation == 'REVIEW_REQUIRED' else 'bad') }}" id="recommendation-pill">{{ assessment.recommendation }}</span>
+    <span class="muted">Document type: <strong>{{ assessment.document_type }}</strong>. This is a queue recommendation, not an approval decision, and not a probability of correctness.</span>
+  </p>
+  {% if assessment.reasons %}
+  <table>
+    <thead><tr><th>Severity</th><th>Code</th><th>Field</th><th>Page</th><th>Why (evidence)</th></tr></thead>
+    <tbody>
+    {% for r in assessment.reasons %}
+    <tr><td><span class="pill {{ 'warn' if r.severity == 'warn' else ('neutral' if r.severity == 'info' else 'bad') }}">{{ r.severity }}</span></td>
+        <td class="mono">{{ r.code }}</td><td>{{ r.field or '—' }}</td><td>{% if r.page %}{{ page_link(r.page) }}{% else %}—{% endif %}</td>
+        <td>{{ r.message }}
+          {% if r.evidence %}{% for ev in r.evidence %}<div class="muted" style="font-size:12px; margin-top:4px;">{{ page_link(ev.page) }}: “{{ ev.text }}”</div>{% endfor %}
+          {% elif r.snippet %}<div class="mono muted" style="font-size:11px;">“{{ r.snippet }}”</div>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No warnings or contradictions found.</p>{% endif %}
+  <details style="margin-top:8px;"><summary class="muted">Separate quality signals</summary>
+    <pre class="mono" style="white-space:pre-wrap; font-size:11px;">{{ assessment.signals|tojson(indent=1) }}</pre></details>
+</div>
+
+<div class="split">
+  <div class="panel" id="jurisdiction-panel">
+    <h2>Jurisdiction</h2>
+    {% if jurisdiction %}
+    <p><span class="pill {{ 'warn' if jurisdiction.jurisdiction_type == 'UNKNOWN' else 'ok' }}">{{ jurisdiction.jurisdiction_type }}</span>
+       <span class="muted">{{ jurisdiction.method }}</span></p>
+    {% if jurisdiction_districts %}<p>Districts: <strong>{% for d in jurisdiction_districts %}{{ d.district }}{{ ', ' if not loop.last }}{% endfor %}</strong></p>{% endif %}
+    {% if jurisdiction.evidence_text %}<p class="mono muted" style="font-size:11px;">p{{ jurisdiction.evidence_page }} · {{ jurisdiction.evidence_region }}: “{{ jurisdiction.evidence_text[:220] }}”</p>{% endif %}
+    {% else %}<p class="muted">Not assessed (record predates BP02; run the backfill).</p>{% endif %}
+    {% set stages = understanding.data.district_stages if understanding.data and understanding.data.district_stages else [] %}
+    {% if stages %}
+    <h3 style="font-size:13px; margin:10px 0 4px;">Districts by stage</h3>
+    <p style="margin:0 0 6px; font-size:13px;">The Government of India approval reported in this order names <strong>{{ stages|selectattr('in_earlier_approval')|list|length }}</strong> district(s).
+      This order&rsquo;s decision names <strong>{{ stages|length }}</strong>.</p>
+    <table id="district-stages"><thead><tr><th>District</th><th>In the Government of India approval</th><th>Status in this order</th><th>Conditions</th></tr></thead><tbody>
+    {% for d in stages %}
+    <tr{% if d.conditions %} style="background:rgba(220,150,0,.12);"{% endif %}><td><strong>{{ d.district }}</strong></td>
+      <td>{% if d.in_earlier_approval %}<span class="pill ok">named</span>{% else %}<span class="pill warn">not named</span>{% endif %} {{ page_link(d.approval_page) }}</td>
+      <td>{{ d.status }} {{ page_link(d.decision_page) }}</td>
+      <td style="font-size:12px;">{% for c in d.conditions %}<div>{% if c.type == 'funding' %}<strong>No additional funds:</strong>{% else %}<strong>{{ c.dependency or 'Approval' }} required:</strong>{% endif %} &ldquo;{{ c.text }}&rdquo; {{ page_link(c.page) }}</div>{% else %}&mdash;{% endfor %}</td></tr>
+    {% endfor %}</tbody></table>
+    <details><summary class="muted" style="font-size:12px;">The two source passages</summary>
+      <div class="evidence">{{ page_link(stages[0].approval_page) }}: &ldquo;{{ stages[0].approval_text }}&rdquo;</div></details>
+    {% endif %}
+    {% if jurisdiction_conditions %}
+    <h3 style="font-size:13px; margin:10px 0 4px;">Conditions</h3>
+    {% for c in jurisdiction_conditions %}
+    <div style="border-left:3px solid var(--warn); padding:4px 0 4px 10px; margin-bottom:10px;">
+      <div><strong>Applies to:</strong>
+        {% if c.scope_type == 'UNKNOWN' %}<span class="pill warn">UNKNOWN</span>
+        {% elif c.applies_to_names %}{{ c.applies_to_names|join(', ') }}{% if c.scope_type == 'ALL_LISTED_DISTRICTS' %} <span class="muted">(all listed districts)</span>{% endif %}
+        {% else %}{{ c.applies_to_type.replace('_', ' ') if c.applies_to_type else c.scope_type }}{% endif %}</div>
+      <div><strong>{{ (c.condition_type or 'condition').replace('_', ' ')|capitalize }}:</strong> {% if c.condition_type == 'implementation_phase' %}{{ c.effective_phase }}{% else %}{{ c.clause or c.condition_text }}{% endif %}</div>
+      {% if c.dependency %}<div><strong>Depends on:</strong> {{ c.dependency }}</div>{% endif %}
+      <div class="muted" style="font-size:12px;">{{ page_link(c.page) }} · {{ (c.stage or '').replace('_', ' ') }} stage{% if c.effective_phase %} · {{ c.effective_phase }}{% endif %}</div>
+      <div class="muted" style="font-size:12px;">“{{ c.condition_text }}”</div>
+    </div>
+    {% endfor %}
+    {% endif %}
+    <p class="muted" style="font-size:12px;">Addresses, institution names, tables and annexures are never used as jurisdiction.</p>
+  </div>
+  <div class="panel" id="references-panel">
+    <h2>Cited / parent GOs</h2>
+    {% if go_references %}
+    <table><thead><tr><th>GO</th><th>Relation</th><th>Date</th><th>Page</th></tr></thead><tbody>
+    {% for r in go_references %}<tr><td>{{ r.ref_series or '' }} No.{{ r.ref_number }}{% if r.ref_department %}<div class="muted" style="font-size:11px;">{{ r.ref_department }}</div>{% endif %}</td>
+      <td><span class="pill {{ 'ok' if r.relation_type in ('amends','corrects','supersedes') else 'warn' }}">{{ (r.relationship_type or r.relation_type).replace('_',' ')|lower }}</span></td><td>{{ r.ref_date or '—' }}</td><td>{{ r.source_page }}</td></tr>{% endfor %}
+    </tbody></table>
+    {% else %}<p class="muted">No cited GOs found.</p>{% endif %}
+  </div>
+</div>
+
+<div class="panel" id="finance-panel">
+  <h2>Financial entries</h2>
+  {% if finance.facts %}
+  <div style="overflow-x:auto;">
+  <table><thead><tr><th>#</th><th>Amount</th><th>Role</th><th>Operative?</th><th>Share, stage and period</th><th>Basis / scope / purpose</th><th>Related to</th><th>Source sentence</th></tr></thead><tbody>
+  {% for e in finance.facts %}
+  <tr><td class="mono">{{ e.details.fact_id }}</td>
+      <td class="mono">{{ e.amount_text }}<div class="muted" style="font-size:11px;">&#8377;{{ '{:,.0f}'.format(e.amount_rupees or 0) }}</div></td>
+      <td>{{ (e.role_type or e.role).replace('_',' ')|lower }}{% if e.status %}<div class="muted" style="font-size:11px;">status: {{ e.status }}</div>{% endif %}
+          {% if not e.details.get('current_order', True) %}<div class="pill neutral">not this order's money</div>{% endif %}
+          {% if e.details.contextual %}<div class="pill neutral">context only</div>{% endif %}</td>
+      <td>{% if e.is_operative %}<span class="pill ok">operative</span>{% else %}&mdash;{% endif %}</td>
+      <td style="font-size:12px; min-width:170px;">{% set d = e.details %}{% if d.share %}<strong>{{ d.share }} share</strong>{% if d.share_percent %} {{ d.share_percent }}%{% endif %}<br>{% endif %}{% if d.event %}{{ d.event }}<br>{% endif %}{% if d.stage %}<span class="muted">{{ d.stage }}</span><br>{% endif %}{% if d.authority %}by {{ d.authority }}<br>{% endif %}{% if d.tranche %}tranche {{ d.tranche }}<br>{% elif d.tranche_from %}<span class="muted">tranche {{ d.tranche_from.tranche }} per {{ d.tranche_from.fact }}; not stated here</span><br>{% endif %}{% if d.arrears_year %}arrears period {{ d.arrears_year }}<br>{% endif %}{% if d.financial_year %}{{ 'implementation year' if d.arrears_year else 'financial year' }} {{ d.financial_year }}<br>{% endif %}{% if d.cited_instrument %}<span class="muted">source: {{ d.cited_instrument }}{% if d.cited_instrument_text %} &mdash; {{ d.cited_instrument_text }}{% endif %}</span>{% elif d.source_from %}<span class="muted">same release as {{ d.source_from.fact }} ({{ d.source_from.instrument }}); not stated here</span>{% endif %}{% if d.table_cell %}<br><a href="/records/{{ record.record_id }}/tables/{{ d.table_cell.page }}/{{ d.table_cell.table }}/cells/{{ d.table_cell.row }}/{{ d.table_cell.col }}.png" target="_blank">see the table cell</a>{% endif %}{% if not d.stage and not d.event %}<span class="muted">not stated</span>{% endif %}</td>
+      <td style="font-size:12px;">{{ e.details.unit_basis or '' }}{% if e.details.scope %}<br>scope: {{ e.details.scope }}{% endif %}{% if e.details.purpose %}<br>{{ e.details.purpose }}{% endif %}{% if e.funding_source %}<br>source: {{ e.funding_source }}{% endif %}{% if e.period and not e.details.arrears_year and not e.details.financial_year %}<br>period: {{ e.period }}{% endif %}{% if e.details.cited_go %}<br>cited G.O. {{ e.details.cited_go }}{% endif %}</td>
+      <td style="font-size:12px;">{% for r in e.details.relationships or [] %}<div>{{ r.type.replace('_',' ')|lower }}{% if r.other %} {{ r.other }}{% endif %}<div class="muted">{{ r.note }}</div></div>{% endfor %}</td>
+      <td class="muted" style="font-size:11px; min-width:260px;">{{ page_link(e.source_page) }}<br>{{ e.details.sentence or e.source_text }}</td></tr>
+  {% endfor %}</tbody></table>
+  </div>
+  {% set heads = finance.facts|selectattr('details.accounting')|list %}
+  {% if heads %}
+  <h3 style="font-size:13px; margin:12px 0 4px;" id="accounting-heads">Accounting heads of the sanction</h3>
+  <table><thead><tr><th>#</th><th>Head of account</th><th>Amount</th><th>Source cell</th></tr></thead><tbody>
+  {% for e in heads %}<tr><td class="mono">{{ e.details.fact_id }}</td><td style="font-size:12px;">{{ e.details.accounting_head }}</td>
+    <td class="mono">&#8377;{{ '{:,.0f}'.format(e.amount_rupees) }}</td>
+    <td>{{ page_link(e.source_page) }}, row {{ e.details.table_cell.row + 1 }} &middot; <a href="/records/{{ record.record_id }}/tables/{{ e.details.table_cell.page }}/{{ e.details.table_cell.table }}/cells/{{ e.details.table_cell.row }}/{{ e.details.table_cell.col }}.png" target="_blank">see cell</a></td></tr>{% endfor %}
+  <tr><td></td><td><strong>Sum of the {{ heads|length }} heads</strong></td><td class="mono"><strong>&#8377;{{ '{:,.0f}'.format(heads|sum(attribute='amount_rupees')) }}</strong></td>
+    <td>schedule total &#8377;{{ '{:,.0f}'.format(heads[0].details.accounting.schedule_total) }} <span class="pill {{ 'ok' if heads[0].details.accounting.rows_add_up else 'bad' }}">{{ 'agrees' if heads[0].details.accounting.rows_add_up else 'differs' }}</span></td></tr>
+  </tbody></table>
+  {% endif %}
+  <p class="muted" style="font-size:12px;">Each figure keeps its own role. Salaries, unit rates, delegated limits and amounts from older orders are never the budget, and differences between figures are shown, not corrected.</p>
+  {% else %}<p class="muted"><span class="pill neutral">NOT STATED</span> No financial amount in this document.</p>{% endif %}
+</div>
+
+{% if understanding.tables %}
+<div class="panel" id="tables-panel">
+  <h2>Tables read from the page image</h2>
+  <p class="muted" style="font-size:12px;">Each cell is read on its own inside the ruled lines. Shaded cells were read with doubt, with the reason. Click a value to see the piece of the page it was read from. The page text below is unchanged.</p>
+  {% if u and u.committees %}
+  <h3 style="font-size:13px; margin:8px 0 4px;">Committee members, with serial number confidence apart from office and role</h3>
+  <table><thead><tr><th>Serial</th><th>Office</th><th>Role</th><th>Confidence: serial / office / role</th><th>Page</th></tr></thead><tbody>
+  {% for t in u.committees %}{% for m in t.members %}
+  <tr{% if m.added_by_this_order %} style="font-weight:600;"{% endif %}><td>{% if m.serial is not none %}{{ m.serial }}{% else %}<span class="pill warn">UNCERTAIN</span> <span class="muted">read as &ldquo;{{ m.serial_reading }}&rdquo;</span>{% endif %}</td>
+    <td>{{ m.office }}{% if m.added_by_this_order %} <span class="pill ok">added by this order</span>{% endif %}</td><td>{{ m.role }}</td>
+    <td class="mono">{% if m.serial_confidence is not none %}{{ (m.serial_confidence * 100)|round|int }}%{% else %}&mdash;{% endif %} / {{ (m.office_confidence * 100)|round|int }}% / {{ (m.role_confidence * 100)|round|int }}%</td>
+    <td>{{ page_link(m.page) }}</td></tr>
+  {% endfor %}{% endfor %}</tbody></table>
+  {% endif %}
+  {% if u and u.schedules %}
+  {% for s in u.schedules %}
+  <p style="margin:6px 0;"><strong>Arithmetic, {{ page_link(s.page) }}:</strong>
+    {% for c in s.checks %}<span class="pill {{ 'ok' if c.ok else 'bad' }}">{{ c.label }}: {{ '{:,}'.format(c.stated) }}{% if not c.ok %} stated, rows add to {{ '{:,}'.format(c.computed) }}{% endif %}</span> {% endfor %}
+    {% if s.share_checks %}<span class="muted">40:60 share holds in {{ s.share_checks|selectattr('ok')|list|length }} of {{ s.share_checks|length }} rows.</span>{% endif %}
+    {% if s.matches_operative_amount %}<span class="muted">Total equals the operative amount.</span>{% endif %}</p>
+  {% endfor %}
+  {% endif %}
+  {% for t in understanding.tables %}
+  <details {% if loop.index <= 4 and t.n_rows <= 30 %}open{% endif %} style="margin-top:8px;">
+    <summary>Page {{ t.page }} table, {{ t.n_rows }} rows &times; {{ t.n_cols }} columns{% if t.continues_page %}, continued from page {{ t.continues_page }}{% endif %}{% if t.uncertain_cells %}, {{ t.uncertain_cells }} doubtful cell(s){% endif %}</summary>
+    <div>{{ page_link(t.page) }}</div>
+    <div style="overflow-x:auto;"><table class="ocr-table" style="border-collapse:collapse; font-size:12px;">
+      {% for cells in t.rows %}<tr>{% for c in cells %}<td rowspan="{{ c.rowspan }}" colspan="{{ c.colspan }}" title="page {{ t.page }}, row {{ c.row + 1 }}, column {{ c.col + 1 }} &middot; confidence {{ (c.confidence * 100)|round|int }}%{% if c.doubt %} &middot; {{ c.doubt }}{% endif %}" style="border:1px solid var(--line, #ccc); padding:2px 6px; vertical-align:top;{% if c.uncertain %} background:rgba(220,150,0,.18);{% endif %}{% if c.highlight %} outline:2px solid var(--ok, green); font-weight:600;{% endif %}">{% if c.text %}<a href="/records/{{ record.record_id }}/tables/{{ t.page }}/{{ t.index }}/cells/{{ c.row }}/{{ c.col }}.png" target="_blank" style="color:inherit; text-decoration:none;">{{ c.text }}</a>{% endif %}{% if c.uncertain and c.doubt %}<div class="muted">{{ c.doubt }}</div>{% endif %}{% if c.alternative and c.uncertain %}<div class="muted">other reading: {{ c.alternative }}</div>{% endif %}</td>{% endfor %}</tr>{% endfor %}
+    </table></div>
+  </details>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if can_review and record.status in ('pending', 'approved') and pub_row.publication_status != 'published' %}
+<div class="panel" id="field-actions-panel">
+  <h2>Field review actions</h2>
+  <p class="muted">Accept confirms the current value with its evidence; the status buttons mark a field not stated / not applicable / ambiguous. The original extraction and candidates are always preserved.</p>
+  <table><tbody>
+  {% for name in ('district','budget','scheme_name') %}
+  <tr><td>{{ name }}</td><td class="mono">{{ record.fields[name].normalized_value if name in record.fields else '(none)' }}</td>
+    <td style="display:flex; gap:6px;">
+      {% if name in record.fields %}<form method="post" action="/records/{{ record.record_id }}/fields/{{ name }}/accept"><button type="submit" class="ghost">Accept</button></form>{% endif %}
+      {% for st in field_status_values %}
+      <form method="post" action="/records/{{ record.record_id }}/fields/{{ name }}/status"><input type="hidden" name="status" value="{{ st }}"><button type="submit" class="ghost">{{ st.replace('_',' ').title() }}</button></form>
+      {% endfor %}
+    </td></tr>
+  {% endfor %}
+  </tbody></table>
+</div>
+{% endif %}
+
 <!-- Decision -->
 <div class="panel">
   <h2>Decision</h2>
   {% if can_review %}
   <div class="split">
     <form method="post" action="/records/{{ record.record_id }}/approve">
-      <p class="muted">Approving moves this record into the Verified GO Database, as <strong>{{ current_user.username }}</strong>.</p>
+      <p class="muted">Approving records your review decision as <strong>{{ current_user.username }}</strong>. <strong>It does not publish the GO</strong> &mdash; publication is a separate step below.</p>
       <div style="display:flex; gap:8px; align-items:center;">
         <input type="text" name="note" placeholder="note (optional)">
         <button type="submit">Approve</button>
@@ -157,6 +368,36 @@
   </table>
   {% endif %}
 </div>
+
+{% if record.status == 'approved' %}
+<div class="panel" id="publication-panel" style="border-left:5px solid {{ 'var(--ok)' if pub_row.publication_status == 'published' else 'var(--warn)' }};">
+  <h2>Publication</h2>
+  <p><span class="pill ok">APPROVED</span> <span class="muted">by {{ record.reviewed_by }} on {{ record.reviewed_at }}. Approval does not publish.</span></p>
+  {% if pub_row.publication_status == 'published' %}
+  <p><span class="pill ok">PUBLISHED</span> by {{ pub_row.published_by }} on {{ pub_row.published_at }}. Visible to citizens.</p>
+  {% if can_publish %}
+  <form method="post" action="/records/{{ record.record_id }}/withdraw" style="display:flex; gap:8px;">
+    <input type="text" name="reason" placeholder="withdrawal reason (required)" required><button class="danger" type="submit">Withdraw from public</button></form>
+  {% endif %}
+  {% else %}
+  <p><span class="pill warn">{{ 'WITHDRAWN' if pub_row.publication_status == 'withdrawn' else 'APPROVED · NOT PUBLISHED' }}</span>
+     <span class="muted">Not visible to citizens, and its PDF is not served publicly.</span></p>
+  {% if pub_row.publication_status == 'withdrawn' %}<p class="muted">Withdrawn by {{ pub_row.withdrawn_by }} on {{ pub_row.withdrawn_at }}: {{ pub_row.withdrawn_reason }}</p>{% endif %}
+  {% if publication.blockers %}
+  <p><strong>Publication blockers</strong></p>
+  <ul>{% for b in publication.blockers %}<li><span class="pill bad">{{ b.code }}</span> {{ b.message }}</li>{% endfor %}</ul>
+  {% else %}<p><span class="pill ok">eligible for publication</span>{% if publication.warnings %} with {{ publication.warnings|length }} warning(s){% endif %}</p>{% endif %}
+  {% if can_publish %}<a class="btn {{ '' if publication.eligible else 'ghost' }}" href="/records/{{ record.record_id }}/publish">Review &amp; publish…</a>
+  {% else %}<p class="muted">Your role cannot publish records.</p>{% endif %}
+  {% endif %}
+</div>
+{% elif record.status == 'rejected' and can_publish %}
+<div class="panel" id="reopen-panel"><h2>Rejected record</h2>
+  <p class="muted">Rejected by {{ record.reviewed_by }} on {{ record.reviewed_at }}: {{ record.review_note }}</p>
+  <form method="post" action="/records/{{ record.record_id }}/reopen" style="display:flex; gap:8px;">
+    <input type="text" name="reason" placeholder="reason for re-opening (required)" required><button type="submit" class="ghost">Re-open for review</button></form>
+</div>
+{% endif %}
 
 {% if record.status == 'approved' %}
 <!-- Republishing (Phase 3.9 Initiatives 6 & 7) -->

@@ -80,7 +80,7 @@ def daily_activity(conn: sqlite3.Connection, *, days: int = VELOCITY_WINDOW_DAYS
 def average_review_time_hours(conn: sqlite3.Connection) -> float | None:
     row = conn.execute(
         """
-        SELECT AVG((julianday(reviewed_at) - julianday(created_at)) * 24.0) AS avg_hours
+        SELECT AVG(EXTRACT(EPOCH FROM (reviewed_at::timestamptz - created_at::timestamptz)) / 3600.0) AS avg_hours
           FROM go_records
          WHERE reviewed_at IS NOT NULL AND created_at IS NOT NULL
         """

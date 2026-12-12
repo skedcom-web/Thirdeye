@@ -1,0 +1,83 @@
+# Local development / certification overlay (laptop only).
+#   * builds the images from this checkout
+#   * secrets from secrets/dev/*.env (git-ignored; tools/dev/make_dev_secrets.py)
+#   * the app is published on 127.0.0.1 only; PostgreSQL is never published
+#   * test-db: a DISPOSABLE PostgreSQL (tmpfs) for the automated test suite,
+#     published on 127.0.0.1:55432 only while it runs (profile "test")
+services:
+  postgres:
+    env_file: [secrets/dev/postgres.env]
+
+  app:
+    build:
+      context: .
+      target: runtime
+    env_file: [secrets/dev/app.env]
+    environment:
+      THIRDEYE_ENV: development
+    ports:
+      - "127.0.0.1:${THIRDEYE_PORT:-8000}:8000"
+
+  migrate:
+    build:
+      context: .
+      target: migrate
+    env_file: [secrets/dev/migrate.env]
+
+  seed:
+    env_file: [secrets/dev/migrate.env]
+
+  agent:
+    env_file: [secrets/dev/agent.env]
+    environment:
+      THIRDEYE_ENV: development
+
+  agent-migrate:
+    env_file: [secrets/dev/agent-migrate.env]
+
+  turso-migrator:
+    build:
+      context: .
+      dockerfile: tools/migration/Dockerfile
+    env_file:
+      - secrets/dev/migrate.env
+      # Read-only Turso credential, outside the repository (Sitha creates it).
+      - path: ${THIRDEYE_TURSO_RO_ENV_FILE:-../.thirdeye-secrets-missing/turso-readonly.env}
+        required: false
+
+  test-db:
+    image: ${THIRDEYE_POSTGRES_IMAGE:-postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6}
+    profiles: ["test"]
+    env_file: [secrets/dev/test-db.env]
+    environment:
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    command: ["postgres", "-c", "fsync=off", "-c", "full_page_writes=off", "-c", "synchronous_commit=off",
+              "-c", "max_connections=300"]
+    tmpfs: ["/var/lib/postgresql/data"]
+    ports:
+      - "127.0.0.1:55432:5432"
+    networks: [thirdeye-test]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: "no"
+
+  tests:
+    image: thirdeye-app-test:${THIRDEYE_IMAGE_TAG:-local}
+    profiles: ["test"]
+    build:
+      context: .
+      target: test
+    env_file: [secrets/dev/test.env]
+    networks: [thirdeye-test]
+    depends_on:
+      test-db:
+        condition: service_healthy
+    restart: "no"
+
+networks:
+  thirdeye-test:
+    name: thirdeye-test
+    driver: bridge

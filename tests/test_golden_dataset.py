@@ -6,6 +6,7 @@ import sqlite3
 
 import pytest
 
+from goengine import db
 from goengine.certification import golden
 
 
@@ -94,14 +95,14 @@ def test_is_complete_requires_all_seven_scored_fields(conn, settings, parsed_doc
 
 def test_golden_documents_cannot_be_deleted(conn, settings, parsed_documents):
     golden_id = golden.add_to_golden_set(conn, parsed_documents[0], added_by="alex")
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(db.IntegrityError):
         conn.execute("DELETE FROM golden_documents WHERE id = ?", (golden_id,))
 
 
 def test_golden_annotations_cannot_be_deleted(conn, settings, parsed_documents):
     golden_id = golden.add_to_golden_set(conn, parsed_documents[0], added_by="alex")
     field_id = golden.annotate_field(conn, golden_id, "district", "Madurai", annotator="alex")
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(db.IntegrityError):
         conn.execute("DELETE FROM golden_annotations WHERE id = ?", (field_id,))
 
 

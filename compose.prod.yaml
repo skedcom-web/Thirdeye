@@ -1,0 +1,72 @@
+# Production overlay -- SKELETON, NOT USED IN STAGE 1 (MilesWeb stage).
+#   docker compose -p thirdeye -f compose.yaml -f compose.prod.yaml --no-build up -d
+# * immutable images by git-SHA tag, loaded from a verified `docker save`
+#   archive; never built on the VPS (no `build:` anywhere)
+# * secrets in /opt/thirdeye/secrets/*.env (root-owned, mode 600)
+# * ONLY `thirdeye-web` joins the shared `gateway` network; app, postgres,
+#   migrate and agent stay on thirdeye-private (Sitha: "Do not connect Third
+#   Eye's database or backend to the shared MilesWeb gateway network.")
+# * nginx config, TLS and gateway alias are MilesWeb-stage owner decisions.
+services:
+  postgres:
+    image: ${THIRDEYE_POSTGRES_IMAGE:?pin the postgres:16-alpine digest}
+    env_file: [/opt/thirdeye/secrets/postgres.env]
+    deploy:
+      resources:
+        limits: {memory: 1g}
+
+  app:
+    image: thirdeye-app:${THIRDEYE_IMAGE_TAG:?set THIRDEYE_IMAGE_TAG to the release git SHA}
+    env_file: [/opt/thirdeye/secrets/app.env]
+    environment:
+      THIRDEYE_ENV: production
+      THIRDEYE_ADMIN_USERNAME: ""
+      THIRDEYE_ADMIN_PASSWORD: ""
+    deploy:
+      resources:
+        limits: {memory: 1500m}
+
+  thirdeye-web:
+    image: ${THIRDEYE_NGINX_IMAGE:?pin the nginx:1.27-alpine digest}
+    volumes:
+      - /opt/thirdeye/nginx/thirdeye-web.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      thirdeye-private:
+      gateway:
+        aliases: [thirdeye-web]
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
+
+  migrate:
+    image: thirdeye-migrate:${THIRDEYE_IMAGE_TAG:?set THIRDEYE_IMAGE_TAG}
+    env_file: [/opt/thirdeye/secrets/migrate.env]
+
+  seed:
+    image: thirdeye-migrate:${THIRDEYE_IMAGE_TAG:?set THIRDEYE_IMAGE_TAG}
+    env_file: [/opt/thirdeye/secrets/migrate.env]
+
+  agent:
+    image: thirdeye-app:${THIRDEYE_IMAGE_TAG:?set THIRDEYE_IMAGE_TAG}
+    env_file: [/opt/thirdeye/secrets/agent.env]
+    environment:
+      THIRDEYE_ENV: production
+
+  agent-migrate:
+    image: thirdeye-migrate:${THIRDEYE_IMAGE_TAG:?set THIRDEYE_IMAGE_TAG}
+    env_file: [/opt/thirdeye/secrets/agent-migrate.env]
+
+  turso-migrator:
+    image: thirdeye-turso-migrator:${THIRDEYE_IMAGE_TAG:?set THIRDEYE_IMAGE_TAG}
+    env_file:
+      - /opt/thirdeye/secrets/migrate.env
+      - /opt/thirdeye/secrets/turso-readonly.env
+
+networks:
+  gateway:
+    external: true
+    name: gateway

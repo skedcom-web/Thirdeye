@@ -120,7 +120,8 @@ def test_diagnostics_retention_policy(conn):
     )
 
     # Set retention period to 10 days
-    conn.execute("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('diagnostics_retention_days', '10')")
+    conn.execute("INSERT INTO system_settings (key, value) VALUES ('diagnostics_retention_days', '10') "
+                 "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value")
 
     # Run cleanup
     deleted = ops_jobs.cleanup_expired_evidence(conn)
@@ -184,6 +185,11 @@ def test_db_seeding_tamil_nadu(tmp_path):
     
     try:
         db_conn = init_db(settings)
+        # Seeding is an explicit one-off step since the PostgreSQL move
+        # (`thirdeye seed`), no longer a side effect of init_db().
+        from goengine import seed
+
+        seed.seed_all(db_conn)
         # Check that Tamil Nadu state was created
         state = db_conn.execute("SELECT * FROM states WHERE code = 'TN'").fetchone()
         assert state is not None
@@ -202,7 +208,7 @@ def test_db_seeding_tamil_nadu(tmp_path):
             os.environ["PYTEST_CURRENT_TEST"] = old_env
 
 
-def test_source_diagnostic_route(conn):
+def test_source_diagnostic_route(conn, tmp_path):
     # Register an active source
     source_id = ops_sources.create_source(
         conn,
@@ -213,13 +219,13 @@ def test_source_diagnostic_route(conn):
         actor="test-actor",
     )
 
-    # Resolve database file path
-    db_file = conn.execute("PRAGMA database_list").fetchone()["file"]
-    db_path = Path(db_file)
+    # Same database as `conn` (THIRDEYE_DATABASE_URL, set per test by
+    # conftest); was resolved from SQLite's PRAGMA database_list.
+    data_dir = tmp_path / "diag"
     settings = Settings(
-        data_dir=db_path.parent,
-        db_path=db_path,
-        repository_dir=db_path.parent / "repo",
+        data_dir=data_dir,
+        db_path=data_dir / "thirdeye.db",
+        repository_dir=data_dir / "repo",
     )
 
     # Setup test client with standard auth

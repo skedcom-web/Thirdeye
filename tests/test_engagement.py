@@ -8,6 +8,7 @@ tagging, and the /ops/engagement report itself.
 
 from __future__ import annotations
 
+from conftest import approve_and_publish  # noqa: E402
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
@@ -158,7 +159,7 @@ def test_total_downloads_from_download_log(conn, parsed_documents):
     from goengine.operations import auth, citizen as ops_citizen
 
     record_id = int(conn.execute("SELECT MIN(id) AS id FROM go_records").fetchone()["id"])
-    review.approve(conn, record_id, reviewer="tester")
+    approve_and_publish(conn, record_id, reviewer="tester")
     user_id = auth.create_user(conn, username="staffer", password="password12345", role=auth.ROLE_PLATFORM_ADMIN)
 
     ops_citizen.log_download(conn, record_id=record_id, format="pdf", citizen_id=None, staff_user_id=user_id)
@@ -171,7 +172,7 @@ def test_total_downloads_from_download_log(conn, parsed_documents):
 def test_top_viewed_records_ordering_and_real_metadata(conn, parsed_documents):
     ids = [int(r["id"]) for r in conn.execute("SELECT id FROM go_records ORDER BY id").fetchall()]
     for record_id in ids:
-        review.approve(conn, record_id, reviewer="tester")
+        approve_and_publish(conn, record_id, reviewer="tester")
 
     target, other = ids[0], ids[1]
     _insert(conn, visitor_id="v1", event_type="go_detail_view", occurred_at=NOW, record_id=target)
@@ -188,7 +189,7 @@ def test_top_viewed_records_drops_a_since_deleted_record(conn, parsed_documents)
     from goengine.operations.dedup import delete_record_and_its_extraction
 
     ids = [int(r["id"]) for r in conn.execute("SELECT id FROM go_records ORDER BY id").fetchall()]
-    review.approve(conn, ids[0], reviewer="tester")
+    approve_and_publish(conn, ids[0], reviewer="tester")
     _insert(conn, visitor_id="v1", event_type="go_detail_view", occurred_at=NOW, record_id=ids[0])
 
     delete_record_and_its_extraction(conn, ids[0])  # FK-safe cascade, same tool the dedup-cleanup UI uses
@@ -210,7 +211,7 @@ def test_purge_removes_only_rows_past_the_cutoff(conn):
 
 def test_purge_never_touches_other_tables(conn, parsed_documents):
     ids = [int(r["id"]) for r in conn.execute("SELECT id FROM go_records ORDER BY id").fetchall()]
-    review.approve(conn, ids[0], reviewer="tester")
+    approve_and_publish(conn, ids[0], reviewer="tester")
     _insert(conn, visitor_id="old", event_type="my_area_view", occurred_at=NOW - timedelta(days=400))
 
     before = {
@@ -247,7 +248,7 @@ def test_visitor_cookie_set_once_and_reused(client, conn):
 
 def test_staff_traffic_is_excluded_from_engagement_events(client, conn, parsed_documents):
     ids = [int(r["id"]) for r in conn.execute("SELECT id FROM go_records ORDER BY id").fetchall()]
-    review.approve(conn, ids[0], reviewer="tester")
+    approve_and_publish(conn, ids[0], reviewer="tester")
     login_as(client, conn)
 
     client.get("/")
@@ -270,7 +271,7 @@ def test_category_click_logs_extra_event_without_counting_as_search(client, conn
 
 def test_timeline_ref_logs_extra_click_event(client, conn, parsed_documents):
     ids = [int(r["id"]) for r in conn.execute("SELECT id FROM go_records ORDER BY id").fetchall()]
-    review.approve(conn, ids[0], reviewer="tester")
+    approve_and_publish(conn, ids[0], reviewer="tester")
 
     client.get(f"/orders/{ids[0]}?ref=timeline")
     event_types = [r["event_type"] for r in conn.execute("SELECT event_type FROM engagement_events").fetchall()]

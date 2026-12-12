@@ -11,6 +11,7 @@ retrofitting every existing admin route.
 
 from __future__ import annotations
 
+from conftest import approve_and_publish  # noqa: E402
 import sqlite3
 
 import pytest
@@ -147,7 +148,7 @@ def test_staff_session_does_not_satisfy_citizen_routes(client, conn):
 # ---------------------------------------------------------------------------
 def test_anonymous_download_redirects_to_citizen_login(client, conn):
     record_id = _record_ids(conn)[0]
-    review.approve(conn, record_id, reviewer="admin")
+    approve_and_publish(conn, record_id, reviewer="admin")
 
     for fmt in ("pdf", "text", "metadata"):
         response = client.get(f"/orders/{record_id}/download/{fmt}", follow_redirects=False)
@@ -157,7 +158,7 @@ def test_anonymous_download_redirects_to_citizen_login(client, conn):
 
 def test_citizen_can_download_all_three_formats_and_it_is_logged(client, conn):
     record_id = _record_ids(conn)[0]
-    review.approve(conn, record_id, reviewer="admin")
+    approve_and_publish(conn, record_id, reviewer="admin")
     _register(client, email="downloader@example.com")
 
     pdf = client.get(f"/orders/{record_id}/download/pdf")
@@ -187,7 +188,7 @@ def test_staff_can_also_download(client, conn):
     only' -- a logged-in staff member must succeed too, logged under
     staff_user_id rather than citizen_id."""
     record_id = _record_ids(conn)[0]
-    review.approve(conn, record_id, reviewer="admin")
+    approve_and_publish(conn, record_id, reviewer="admin")
     login_as(client, conn)
 
     response = client.get(f"/orders/{record_id}/download/pdf")
@@ -210,7 +211,7 @@ def test_download_404s_for_unapproved_record_even_when_logged_in(client, conn):
 # ---------------------------------------------------------------------------
 def test_bookmark_toggle(client, conn):
     record_id = _record_ids(conn)[0]
-    review.approve(conn, record_id, reviewer="admin")
+    approve_and_publish(conn, record_id, reviewer="admin")
     _register(client, email="bookmarker@example.com")
 
     dash_before = client.get("/dashboard").text
@@ -228,7 +229,7 @@ def test_bookmark_toggle(client, conn):
 
 def test_saved_records_are_scoped_per_citizen(client, conn):
     record_id = _record_ids(conn)[0]
-    review.approve(conn, record_id, reviewer="admin")
+    approve_and_publish(conn, record_id, reviewer="admin")
 
     _register(client, email="alice@example.com")
     client.post(f"/orders/{record_id}/save")

@@ -532,8 +532,11 @@ def test_run_history_row_counts_only_approved_documents_in_window_and_scope(conn
 
     run_all(conn, settings, fetcher, only_due=False)
     record_ids = [int(r["id"]) for r in conn.execute("SELECT id FROM go_records ORDER BY id").fetchall()]
-    review.approve(conn, record_ids[0], reviewer="admin")
-    # record_ids[1] and [2] stay pending -- must not count as "published".
+    from conftest import approve_and_publish
+
+    approve_and_publish(conn, record_ids[0], reviewer="admin")
+    review.approve(conn, record_ids[1], reviewer="admin")  # approved but unpublished: not counted
+    # record_ids[2] stays pending -- must not count as "published".
 
     window = conn.execute("SELECT MIN(downloaded_at) AS start, MAX(downloaded_at) AS end FROM documents").fetchone()
     rid = eq.enqueue_local_request(conn, state_id=None, district_id=None, department_filter=None, created_by="admin")

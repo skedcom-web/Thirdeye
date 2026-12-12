@@ -294,14 +294,14 @@ def _documents_where(
         clauses.append("d.source_id = ?")
         params.append(source_id)
     if search:
-        clauses.append("(d.file_name LIKE ? OR go_number.value LIKE ?)")
+        clauses.append("(d.file_name ILIKE ? OR go_number.value ILIKE ?)")
         needle = f"%{search}%"
         params.extend([needle, needle])
     if department:
         clauses.append("s.department = ?")
         params.append(department)
     if year is not None:
-        clauses.append("CAST(strftime('%Y', d.downloaded_at) AS INTEGER) = ?")
+        clauses.append("CAST(substr(d.downloaded_at, 1, 4) AS INTEGER) = ?")
         params.append(year)
     if language:
         clauses.append("dc.language = ?")
@@ -428,7 +428,7 @@ def list_document_years(conn: sqlite3.Connection) -> list[int]:
     """Distinct years documents were downloaded in, newest first."""
     return [
         int(r["y"]) for r in conn.execute(
-            "SELECT DISTINCT CAST(strftime('%Y', downloaded_at) AS INTEGER) AS y "
+            "SELECT DISTINCT CAST(substr(downloaded_at, 1, 4) AS INTEGER) AS y "
             "FROM documents ORDER BY y DESC"
         ).fetchall()
     ]

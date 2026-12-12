@@ -10,6 +10,7 @@ proves it, rather than leaving the mapping implicit."""
 
 from __future__ import annotations
 
+from conftest import approve_and_publish
 from goengine import review
 from goengine.pipeline import run_all
 from fastapi.testclient import TestClient
@@ -36,7 +37,7 @@ def test_publication_validation_full_walkthrough(conn, settings, fetcher, source
     assert client.get(f"/orders/{record_id}").status_code == 404
 
     # --- Approval Workflow ----------------------------------------------
-    review.approve(conn, record_id, reviewer="phase37-validator")
+    approve_and_publish(conn, record_id, reviewer="phase37-validator")
     approved_summary = review.get_summary(conn, record_id)
     assert approved_summary.status == "approved"
     assert approved_summary.reviewed_by == "phase37-validator"

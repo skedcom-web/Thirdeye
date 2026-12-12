@@ -81,7 +81,7 @@ import re
 #    immediately before "G" are a 19xx/20xx year. 2 header-region matches.
 GO_NUMBER_FULL = re.compile(
     r"""
-    (?:\bG|(?<=(?:19|20)[0-9]{2})G)\s*\.?\s*[O0]\.?\s*,?\s*  # G.O. (or G.0. / G .0. / G.O, -- OCR O/0 confusion, misplaced space,
+    (?:(?<![A-Za-z0-9])G|(?<=(?:19|20)[0-9]{2})G)\s*\.?\s*[O0]\.?\s*,?\s*  # G.O. (or G.0. / G .0. / G.O, -- OCR O/0 confusion, misplaced space,
                                                               # stray comma), plus the boundary carve-out for a date-glued header
     (?:[({]\s*[({]?\s*(?P<series>Ms|MS|Rt|RT|D|P|2D|3D|4D)\s*\.?\s*[)}]|(?P<series2>Ms|MS|Rt|RT|D|P)\s*[.,])?  # (Ms) / {(Ms) / {Ms.) / Ms. / Ms, / (3D) / (4D)
     [\s.,]*(?:No\.?|Number)?[\s:]*
@@ -188,8 +188,12 @@ DATE_TEXTUAL_BARE = re.compile(
 # replacement characters ("(IMi�2)" for what should read "(IM I-2)"),
 # which the tighter class couldn't match at all -- and since the code itself
 # is never captured or used, being permissive here carries no real risk.
+# BP02: the section code may be round "(EAP.II/1)", square "[IM 2-2]" or an
+# OCR-mangled, unbalanced form such as "டதா யா)" (Latin code misread as Tamil
+# glyphs). The code is never used as the department name, only preserved raw.
 DEPARTMENT_HEADING = re.compile(
-    r"^(?P<name>[A-Z][A-Z&.,'()\-/ ]{3,80}?)\s*(?:\([^()\n]{1,20}\)\s*)?DEPARTMENT\s*$",
+    r"^[ \t_|]*(?P<name>[A-Z][A-Z&.,'()\-/ ]{3,80}?)\s*"
+    r"(?P<code>\([^()\n]{1,20}\)|\[[^\[\]\n]{1,20}\]|[^\n()\[\]]{1,20}\))?\s*DEPARTMENT[ \t]*$",
     re.MULTILINE,
 )
 
@@ -256,7 +260,7 @@ KNOWN_DEPARTMENTS: tuple[str, ...] = (
 # Title-Case abstract text like "...Welfare Department - Upgradation...".
 ABSTRACT_BLOCK = re.compile(
     r"^\s*ABSTRACT\s*\n(?P<body>.+?)"
-    r"(?=\n\s*(?:-{4,}|_{4,}|={4,}|(?-i:[A-Z][A-Z0-9&.,'()\-/ ]{3,80}?DEPARTMENT)\s*$|G\.?\s*[O0]\.?[\s.(]|READ\b|Read\b))",
+    r"(?=\n\s*(?:-{4,}|_{4,}|={4,}|(?-i:[A-Z][A-Z0-9&.,'()\[\]\-/ \u0B80-\u0BFF]{3,90}?DEPARTMENT)\s*$|G\.?\s*[O0]\.?[\s.(]|READ\b|Read\b))",
     re.IGNORECASE | re.DOTALL | re.MULTILINE,
 )
 # Fallback: the abstract usually closes with some form of "Orders issued".
@@ -266,16 +270,32 @@ ORDERS_ISSUED_TAIL = re.compile(r"Orders?\s*[-–—]?\s*issued\.?", re.IGNORECA
 # Optional Phase 1 fields
 # ---------------------------------------------------------------------------
 # Rs.12,50,000/- | Rs. 1.25 crore | Rupees Twelve Lakh
+# BP03: the currency marker must not be the tail of a word ("HQRS 4", "OFFICERS 477"
+# and "years 2.5" were read as rupee amounts), Tamil "ரூ." and the Tamil units are
+# recognised, and an OCR-split thousands group ("21 .000") stays one number.
 MONEY_NUMERIC = re.compile(
-    r"(?:Rs\.?|INR|₹|Rupees)\s*(?P<amount>[0-9][0-9,]*(?:\.[0-9]+)?)\s*"
-    r"(?P<unit>crores?|lakhs?|lacs?|thousand)?\s*(?:/-)?",
+    r"(?:(?<![A-Za-z])(?:Rs\.?|INR|Rupees)|(?-i:(?<=[a-z])Rs(?=\.\s?[0-9]))\.|₹|ரூ\s*\.?)\s*"
+    r"(?P<amount>[0-9][0-9,]*(?:\s\.[0-9]{3}(?![0-9])|\.[0-9]+)?)\s*"
+    r"(?:\.\s*(?=lakhs?|crores?))?(?P<unit>crores?|lakhs?|lacs?|thousand|கோடி|இலட்சம்|லட்சம்)?\s*(?:/-)?",
     re.IGNORECASE,
 )
 UNIT_MULTIPLIERS = {
-    "crore": 10_000_000, "crores": 10_000_000,
-    "lakh": 100_000, "lakhs": 100_000, "lac": 100_000, "lacs": 100_000,
+    "crore": 10_000_000, "crores": 10_000_000, "கோடி": 10_000_000,
+    "lakh": 100_000, "lakhs": 100_000, "lac": 100_000, "lacs": 100_000, "இலட்சம்": 100_000, "லட்சம்": 100_000,
     "thousand": 1_000,
 }
+
+
+# Spelled Tamil figures: "8 கோடியே 70 இலட்சம் ரூபாய்".
+TAMIL_AMOUNT = re.compile(
+    r"(?P<a>[0-9]+(?:\.[0-9]+)?)\s*(?P<ua>கோடி|இலட்சம்|லட்சம்)(?:யே)?[\u200c\u200d]?\s*"
+    r"(?:(?P<b>[0-9]+(?:\.[0-9]+)?)\s*(?P<ub>இலட்சம்|லட்சம்)[\u200c\u200d]?\s*)?ரூபாய்")
+
+
+def parse_amount(raw: str) -> float:
+    """Numeric value of a MONEY_NUMERIC amount group."""
+    return float(re.sub(r"\s\.(?=[0-9]{3}$)", "", raw).replace(",", ""))
+
 
 TN_DISTRICTS: tuple[str, ...] = (
     "Ariyalur", "Chengalpattu", "Chennai", "Coimbatore", "Cuddalore", "Dharmapuri",
@@ -298,6 +318,21 @@ DISTRICT_ALIASES: dict[str, str] = {
     "tirupur": "Tiruppur",
     "sivagangai": "Sivaganga",
     "tiruvanamalai": "Tiruvannamalai",
+}
+
+TAMIL_DISTRICTS: dict[str, str] = {
+    "அரியலூர்": "Ariyalur", "செங்கல்பட்டு": "Chengalpattu", "சென்னை": "Chennai", "கோயம்புத்தூர்": "Coimbatore",
+    "கோவை": "Coimbatore", "கடலூர்": "Cuddalore", "தருமபுரி": "Dharmapuri", "தர்மபுரி": "Dharmapuri",
+    "திண்டுக்கல்": "Dindigul", "ஈரோடு": "Erode", "கள்ளக்குறிச்சி": "Kallakurichi", "காஞ்சிபுரம்": "Kancheepuram",
+    "கன்னியாகுமரி": "Kanniyakumari", "கரூர்": "Karur", "கிருஷ்ணகிரி": "Krishnagiri", "மதுரை": "Madurai",
+    "மயிலாடுதுறை": "Mayiladuthurai", "நாகப்பட்டினம்": "Nagapattinam", "நாமக்கல்": "Namakkal", "நீலகிரி": "Nilgiris",
+    "பெரம்பலூர்": "Perambalur", "புதுக்கோட்டை": "Pudukkottai", "இராமநாதபுரம்": "Ramanathapuram",
+    "ராமநாதபுரம்": "Ramanathapuram", "இராணிப்பேட்டை": "Ranipet", "ராணிப்பேட்டை": "Ranipet", "சேலம்": "Salem",
+    "சிவகங்கை": "Sivaganga", "தென்காசி": "Tenkasi", "தஞ்சாவூர்": "Thanjavur", "தேனி": "Theni",
+    "தூத்துக்குடி": "Thoothukudi", "திருச்சிராப்பள்ளி": "Tiruchirappalli", "திருநெல்வேலி": "Tirunelveli",
+    "திருப்பத்தூர்": "Tirupathur", "திருப்பூர்": "Tiruppur", "திருவள்ளூர்": "Tiruvallur",
+    "திருவண்ணாமலை": "Tiruvannamalai", "திருவாரூர்": "Tiruvarur", "வேலூர்": "Vellore", "விழுப்புரம்": "Viluppuram",
+    "விருதுநகர்": "Virudhunagar",
 }
 
 # Either a quoted name, or up to six Title-Case words running into a scheme

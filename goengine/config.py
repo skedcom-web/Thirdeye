@@ -43,6 +43,36 @@ USER_AGENT = (
 ENVIRONMENT = os.environ.get("THIRDEYE_ENV", "development")
 COOKIE_SECURE = ENVIRONMENT == "production"
 
+def approved_host_suffixes() -> tuple[str, ...]:
+    """The allowlist in force for this process. THIRDEYE_ALLOWED_HOST_SUFFIXES
+    (comma-separated) can only NARROW it -- e.g. "tn.gov.in" for the Stage 1
+    Health pilot (Sitha, 11 Dec 2026) -- never widen it: every entry must
+    already sit within APPROVED_HOST_SUFFIXES. Unset = unchanged default."""
+    raw = os.environ.get("THIRDEYE_ALLOWED_HOST_SUFFIXES", "").strip()
+    if not raw:
+        return APPROVED_HOST_SUFFIXES
+    narrowed = tuple(s.strip().lower().lstrip(".") for s in raw.split(",") if s.strip())
+    for s in narrowed:
+        if not any(s == a or s.endswith("." + a) for a in APPROVED_HOST_SUFFIXES):
+            raise ValueError(
+                f"THIRDEYE_ALLOWED_HOST_SUFFIXES may only narrow the allowlist; {s!r} is outside it"
+            )
+    return narrowed
+
+
+def stop_on_policy_violation() -> bool:
+    """THIRDEYE_STOP_ON_POLICY_VIOLATION=1: a robots.txt refusal, an
+    off-allowlist redirect or an off-allowlist document link STOPS the whole
+    run (goengine.fetching.PolicyStop) instead of being recorded and skipped.
+    Used for controlled pilots; unset = existing record-and-continue."""
+    return os.environ.get("THIRDEYE_STOP_ON_POLICY_VIOLATION", "").strip().lower() in ("1", "true", "yes")
+
+
+# robots.txt: the product token matched against User-agent lines; rules for
+# "*" apply when the file does not name it. Robots is always enforced.
+ROBOTS_AGENT_TOKEN = "ThirdEye"
+ROBOTS_MAX_BYTES = 512 * 1024
+
 # Politeness: seconds between requests to the same host.
 CRAWL_DELAY_SECONDS = 1.5
 REQUEST_TIMEOUT_SECONDS = 60.0
@@ -82,6 +112,10 @@ class Settings:
     data_dir: Path
     db_path: Path
     repository_dir: Path
+    # PostgreSQL connection URL for this process (THIRDEYE_DATABASE_URL).
+    # `db_path` is kept only for the legacy SQLite/Turso era and the agent's
+    # former local file; the product database is PostgreSQL.
+    database_url: str | None = None
 
     @classmethod
     def load(cls, data_dir: str | os.PathLike[str] | None = None) -> "Settings":
@@ -91,6 +125,7 @@ class Settings:
             data_dir=root,
             db_path=root / "thirdeye.db",
             repository_dir=root / "documents",
+            database_url=os.environ.get("THIRDEYE_DATABASE_URL") or None,
         )
 
     def ensure_dirs(self) -> None:

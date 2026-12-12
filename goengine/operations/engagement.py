@@ -157,8 +157,8 @@ def top_viewed_records(conn: sqlite3.Connection, days: int = 30, limit: int = 10
     rows = conn.execute(
         """
         SELECT e.record_id AS record_id, COUNT(*) AS views,
-               gn.normalized_value AS go_number, dep.normalized_value AS department,
-               subj.normalized_value AS subject
+               MIN(gn.normalized_value) AS go_number, MIN(dep.normalized_value) AS department,
+               MIN(subj.normalized_value) AS subject
           FROM engagement_events e
           JOIN go_records r ON r.id = e.record_id
           LEFT JOIN go_fields gn ON gn.record_id = r.id AND gn.field_name = 'go_number' AND gn.superseded_by IS NULL

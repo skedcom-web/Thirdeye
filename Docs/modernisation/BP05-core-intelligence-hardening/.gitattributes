@@ -1,0 +1,2 @@
+# Evidence files are hashed in the manifest: keep their bytes exactly.
+* -text

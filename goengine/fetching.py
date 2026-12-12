@@ -12,13 +12,44 @@ from dataclasses import dataclass, field
 from typing import Protocol
 from urllib.parse import urlparse
 
+import hashlib
+import sys
+from urllib import robotparser
+
 from .config import (
     CRAWL_DELAY_SECONDS,
     MAX_DOCUMENT_BYTES,
     REQUEST_TIMEOUT_SECONDS,
+    ROBOTS_AGENT_TOKEN,
+    ROBOTS_MAX_BYTES,
     USER_AGENT,
+    stop_on_policy_violation,
 )
 from .registry import SourceRejected, assert_approved
+
+
+class PolicyStop(BaseException):
+    """Raised only in strict mode (THIRDEYE_STOP_ON_POLICY_VIOLATION=1) to
+    stop the entire run: a robots.txt refusal, an off-allowlist redirect or
+    an off-allowlist document link. Deliberately a BaseException, so the
+    pipeline's per-document `except Exception` handlers cannot swallow it and
+    carry on; the CLI catches it, records it in the audit log and exits
+    non-zero."""
+
+    def __init__(self, reason: str, url: str) -> None:
+        super().__init__(f"{reason}: {url}")
+        self.reason = reason
+        self.url = url
+
+
+@dataclass
+class RobotsDecision:
+    host: str
+    robots_url: str
+    status: int | None          # HTTP status of robots.txt, None if unreachable
+    rule: str                   # "parsed" | "allow-all (404/410)" | "disallow-all (...)"
+    sha256: str | None          # of the robots.txt body, when one was received
+    crawl_delay: float | None
 
 
 class FetchError(RuntimeError):
@@ -86,10 +117,97 @@ class HttpFetcher:
         self._max_bytes = max_bytes
         self._last_request_at: dict[str, float] = {}
         self._last_url_by_host: dict[str, str] = {}
+        self._robots: dict[str, tuple[robotparser.RobotFileParser | None, RobotsDecision]] = {}
+        self._host_delay: dict[str, float] = {}
+        # Every robots.txt decision taken in this run (host, status, rule,
+        # SHA-256, Crawl-delay) -- the CLI records them in the audit log.
+        self.robots_log: list[RobotsDecision] = []
+
+    # -- robots.txt ---------------------------------------------------------
+    def _robots_for(self, url: str, verify: bool) -> tuple[robotparser.RobotFileParser | None, RobotsDecision]:
+        """Fetched once per host per run, through this same client (crawl
+        delay, allowlist and redirect checks all apply). 404/410: allow all.
+        Any other failure (5xx, other 4xx, unreachable, off-allowlist
+        redirect): disallow all -- conservative, never assumed open."""
+        parsed = urlparse(url)
+        host = parsed.hostname or ""
+        if host in self._robots:
+            return self._robots[host]
+        robots_url = f"{parsed.scheme}://{parsed.netloc}/robots.txt"
+        parser: robotparser.RobotFileParser | None
+        try:
+            resp = self._get(robots_url, verify=verify, allow_fallback=False, enforce_policy=True,
+                             max_bytes=ROBOTS_MAX_BYTES)
+            body = resp.content
+            parser = robotparser.RobotFileParser()
+            parser.parse(body.decode("utf-8", "replace").splitlines())
+            delay = parser.crawl_delay(ROBOTS_AGENT_TOKEN)
+            decision = RobotsDecision(host, robots_url, resp.status_code, "parsed",
+                                      hashlib.sha256(body).hexdigest(), float(delay) if delay else None)
+        except FetchError as exc:
+            status = exc.response.status_code if exc.response is not None else None
+            parser = None
+            if status in (404, 410):
+                decision = RobotsDecision(host, robots_url, status, "allow-all (404/410)", None, None)
+            else:
+                why = f"HTTP {status}" if status else (str(exc)[:120] or "unreachable")
+                decision = RobotsDecision(host, robots_url, status, f"disallow-all ({why})", None, None)
+        if decision.crawl_delay and decision.crawl_delay > self._delay:
+            self._host_delay[host] = decision.crawl_delay
+        self._robots[host] = (parser, decision)
+        self.robots_log.append(decision)
+        print(f"robots.txt {host}: status={decision.status} rule={decision.rule} "
+              f"sha256={decision.sha256} crawl_delay={decision.crawl_delay}", file=sys.stderr, flush=True)
+        return parser, decision
+
+    def _check_robots(self, url: str, verify: bool) -> None:
+        from .operations import network_diagnosis as diag
+
+        if urlparse(url).path == "/robots.txt":
+            return
+        parser, decision = self._robots_for(url, verify)
+        if decision.rule.startswith("allow-all"):
+            return
+        allowed = parser is not None and decision.rule == "parsed" and parser.can_fetch(ROBOTS_AGENT_TOKEN, url)
+        if allowed:
+            return
+        reason = ("robots.txt disallows" if decision.rule == "parsed"
+                  else f"robots.txt unavailable, treated as disallow ({decision.rule})")
+        if stop_on_policy_violation():
+            raise PolicyStop(reason, url)
+        dummy = Response(
+            url=url, status_code=0, content=b"",
+            failure_category=diag.POLICY_BLOCKED, failure_subtype=diag.POLICY_BLOCKED,
+            error_message=reason, last_successful_stage=diag.STAGE_REQUEST_CREATED,
+            failure_stage=diag.STAGE_POLICY_VALIDATION, confidence_level=diag.CONFIDENCE_HIGH,
+            exception_type="RobotsDisallowed", exception_message=reason,
+        )
+        raise FetchError(f"{reason}: {url}", dummy)
 
     def get(self, url: str, *, verify: bool = True, allow_fallback: bool = False, enforce_policy: bool = True) -> Response:
+        if enforce_policy:
+            try:
+                assert_approved(url)
+            except SourceRejected:
+                pass  # not approved: _get raises the classified policy error, no robots request made
+            else:
+                self._check_robots(url, verify)
+        try:
+            return self._get(url, verify=verify, allow_fallback=allow_fallback, enforce_policy=enforce_policy)
+        except FetchError as exc:
+            from .operations import network_diagnosis as diag
+
+            if (stop_on_policy_violation() and exc.response is not None
+                    and exc.response.failure_category in (diag.REDIRECT_POLICY_BLOCKED, diag.POLICY_BLOCKED)):
+                raise PolicyStop("left the approved hosts (policy/redirect)", exc.response.url or url) from exc
+            raise
+
+    def _get(self, url: str, *, verify: bool = True, allow_fallback: bool = False, enforce_policy: bool = True,
+             max_bytes: int | None = None) -> Response:
         from . import registry
         from .operations import network_diagnosis as diag
+
+        limit = max_bytes if max_bytes is not None else self._max_bytes
 
         if enforce_policy:
             try:
@@ -162,7 +280,7 @@ class HttpFetcher:
                     total = 0
                     for chunk in response.iter_bytes():
                         total += len(chunk)
-                        if total > self._max_bytes:
+                        if total > limit:
                             # Not a network-layer failure (it's our own safety
                             # limit) -- not in the closed root-cause list by
                             # design; UNKNOWN_FAILURE with evidence that says
@@ -173,14 +291,14 @@ class HttpFetcher:
                                 url=final_url, status_code=0, content=b"",
                                 duration_ms=oversize_duration, user_agent=user_agent, proxy_used=proxy,
                                 failure_category=diag.UNKNOWN_FAILURE, failure_subtype=diag.UNKNOWN_FAILURE,
-                                error_message=f"response exceeded {self._max_bytes} bytes (self-imposed safety limit, not a network failure)",
+                                error_message=f"response exceeded {limit} bytes (self-imposed safety limit, not a network failure)",
                                 last_successful_stage=diag.STAGE_HTTP_REQUEST_SENT,
                                 failure_stage=diag.STAGE_HTTP_RESPONSE_RECEIVED,
                                 confidence_level=diag.CONFIDENCE_HIGH,
-                                exception_type="ResponseTooLarge", exception_message=f"exceeded {self._max_bytes} bytes",
+                                exception_type="ResponseTooLarge", exception_message=f"exceeded {limit} bytes",
                             )
                             raise FetchError(
-                                f"response exceeded {self._max_bytes} bytes: {final_url}", dummy
+                                f"response exceeded {limit} bytes: {final_url}", dummy
                             )
                         chunks.append(chunk)
 
@@ -350,7 +468,8 @@ class HttpFetcher:
         last = self._last_request_at.get(host)
         now = time.monotonic()
         if last is not None:
-            wait = self._delay - (now - last)
+            # robots.txt Crawl-delay wins when it is longer than ours.
+            wait = self._host_delay.get(host, self._delay) - (now - last)
             if wait > 0:
                 time.sleep(wait)
         self._last_request_at[host] = time.monotonic()

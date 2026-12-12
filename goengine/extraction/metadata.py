@@ -9,6 +9,7 @@ missing rather than guessing.
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from dataclasses import dataclass, field
@@ -17,13 +18,25 @@ from typing import Callable, Iterable
 
 from .. import audit
 from ..db import utcnow
+from . import finance as FINANCE
 from . import patterns as P
+from . import reconcile as RECONCILE
+from . import schemes as SCHEMES
+from . import semantics as SEM
+from . import structure as STRUCT
+from . import tables as TABLES
+from . import understanding as UNDERSTAND
 from .text import PageText, load_pages
 
+# Record identity key (go_records UNIQUE(extraction_id, extractor_version)).
+# Deliberately unchanged in BP02 so that no existing document is re-extracted
+# into a second record; re-extraction must be an explicit, audited action.
 EXTRACTOR_VERSION = "rules-1.0"
+# Revision of the rules themselves, recorded in assessments and audit detail.
+EXTRACTOR_REVISION = "rules-1.5-bp05"
 
 CORE_FIELDS = ("go_number", "go_date", "department", "subject")
-OPTIONAL_FIELDS = ("budget", "district", "scheme_name")
+OPTIONAL_FIELDS = ("budget", "district", "scheme_name", "programme_name")
 ALL_FIELDS = CORE_FIELDS + OPTIONAL_FIELDS
 
 # Characters of context kept around a match as displayable evidence.
@@ -47,6 +60,10 @@ class FieldCandidate:
 class ExtractedMetadata:
     fields: dict[str, FieldCandidate] = field(default_factory=dict)
     candidates: list[FieldCandidate] = field(default_factory=list)
+    jurisdiction: "SEM.Jurisdiction | None" = None
+    financials: list = field(default_factory=list)
+    references: list = field(default_factory=list)
+    understanding: dict = field(default_factory=dict)
 
     def value(self, name: str) -> str | None:
         found = self.fields.get(name)
@@ -82,13 +99,21 @@ BODY = "body"
 # cites other orders, so a GO number or date found there is almost certainly
 # not this order's own -- the single biggest source of false positives on real
 # GOs, and the reason region beats raw pattern precision in the scoring.
+SUPPRESSED = 0.05  # address / signature / annexure text: kept as an alternative, never trusted
 REGION_WEIGHTS: dict[str, dict[str, float]] = {
-    "go_number": {HEADER: 1.0, REFERENCES: 0.22, BODY: 0.55},
-    "go_date": {HEADER: 1.0, REFERENCES: 0.22, BODY: 0.55},
-    "department": {HEADER: 1.0, REFERENCES: 0.45, BODY: 0.70},
-    "subject": {HEADER: 1.0, REFERENCES: 0.80, BODY: 0.80},
+    "go_number": {HEADER: 1.0, REFERENCES: 0.22, BODY: 0.55, "signature": SUPPRESSED, "address": SUPPRESSED, "annexure": SUPPRESSED},
+    "go_date": {HEADER: 1.0, REFERENCES: 0.22, BODY: 0.55, "signature": SUPPRESSED, "address": SUPPRESSED, "annexure": SUPPRESSED},
+    "department": {HEADER: 1.0, REFERENCES: 0.45, BODY: 0.70, "signature": 0.2, "address": 0.1, "annexure": 0.2},
+    "subject": {HEADER: 1.0, REFERENCES: 0.80, BODY: 0.80, "signature": 0.3, "address": 0.3, "annexure": 0.3},
 }
-DEFAULT_REGION_WEIGHT = {HEADER: 1.0, REFERENCES: 0.85, BODY: 1.0}
+DEFAULT_REGION_WEIGHT = {HEADER: 1.0, REFERENCES: 0.85, BODY: 1.0, "signature": 0.3, "address": 0.3, "annexure": 0.5}
+
+# Region names recorded in `method` keep the historical vocabulary
+# (header / references / body); the new structure adds signature/address/annexure.
+_LEGACY_REGION = {
+    STRUCT.HEADER: HEADER, STRUCT.ABSTRACT: HEADER, STRUCT.REFERENCES: REFERENCES,
+    STRUCT.OPERATIVE: BODY, STRUCT.SIGNATURE: "signature", STRUCT.ADDRESS: "address", STRUCT.ANNEXURE: "annexure",
+}
 
 
 def page_regions(text: str) -> tuple[int | None, int | None]:
@@ -114,7 +139,13 @@ def _region_weight(field_name: str, region: str) -> float:
     return REGION_WEIGHTS.get(field_name, DEFAULT_REGION_WEIGHT)[region]
 
 
-def _document_region_state(pages: list[PageText]) -> dict[int, tuple[tuple[int | None, int | None], str]]:
+def _document_region_state(pages: list[PageText]) -> "STRUCT.DocumentStructure":
+    """BP02: full region structure (header/abstract/references/operative/
+    signature/address/annexure) with page-to-page carry."""
+    return STRUCT.build(pages)
+
+
+def _legacy_document_region_state(pages: list[PageText]) -> dict[int, tuple[tuple[int | None, int | None], str]]:
     """Per-page (read_start, order_start) bounds plus the region carried in
     from the end of the previous page.
 
@@ -144,11 +175,10 @@ def _positional_weight(
     field_name: str,
     page: PageText,
     position: int,
-    region_state: dict[int, tuple[tuple[int | None, int | None], str]],
+    region_state: "STRUCT.DocumentStructure",
 ) -> tuple[float, str]:
     """Combined page + region multiplier, and the region name for the audit."""
-    bounds, carry = region_state[page.page_number]
-    region = region_at(position, bounds, default=carry)
+    region = _LEGACY_REGION[region_state.region(page.page_number, position)]
     return _page_weight(page.page_number) * _region_weight(field_name, region), region
 
 
@@ -300,7 +330,7 @@ def extract_department(pages: Iterable[PageText]) -> list[FieldCandidate]:
             found.append(
                 FieldCandidate(
                     field_name="department",
-                    value=re.sub(r"\s+", " ", match.group(0)).strip(),
+                    value=re.sub(r"\s+", " ", match.group(0)).strip(" _|"),
                     normalized_value=normalized,
                     source_page=page.page_number,
                     source_text=_evidence(page.text, match.start(), match.end()),
@@ -331,12 +361,32 @@ def extract_department(pages: Iterable[PageText]) -> list[FieldCandidate]:
     return found
 
 
+_NOISE_TAIL_WORDS = re.compile(r"[\u0B80-\u0BFF]|\b(?:ee|se|ne|sm|pt|lk|sp|fp|pe|te|my|en|om|op|td)\b", re.IGNORECASE)
+
+
+def clean_subject(raw: str) -> str:
+    """BP02: the displayed subject ends where the abstract ends. The abstract
+    closes with "Orders - Issued."; anything after it (dashed-line OCR noise,
+    the department heading, signature text) is not part of the subject. The
+    raw text stays in the evidence snippet."""
+    text = re.sub(r"\s+", " ", raw).strip(" -–—\n_|")
+    ends = list(P.ORDERS_ISSUED_TAIL.finditer(text))
+    if ends:
+        return text[: ends[0].end()].strip(" -–—")
+    # No closing phrase: drop a trailing department heading and junk tokens.
+    text = re.sub(r"\s*[A-Z][A-Z&.,'()\[\]\-/ ]{3,80}DEPARTMENT\s*$", "", text)
+    words = text.split(" ")
+    while words and _NOISE_TAIL_WORDS.search(words[-1]):
+        words.pop()
+    return " ".join(words).strip(" -–—")
+
+
 def extract_subject(pages: Iterable[PageText]) -> list[FieldCandidate]:
     found: list[FieldCandidate] = []
     for page in pages:
         match = P.ABSTRACT_BLOCK.search(page.text)
         if match:
-            body = re.sub(r"\s+", " ", match.group("body")).strip(" -–—\n")
+            body = clean_subject(match.group("body"))
             if body:
                 found.append(
                     FieldCandidate(
@@ -378,104 +428,123 @@ def extract_subject(pages: Iterable[PageText]) -> list[FieldCandidate]:
 
 
 def extract_budget(pages: Iterable[PageText]) -> list[FieldCandidate]:
+    """BP02: budget candidates come from structured financial entries with
+    roles (sanctioned / total / state share ...). Salaries, premiums, unit
+    rates, fees, component lines and amounts cited from older GOs are never
+    candidates. Magnitude and repetition play no part: only an entry the
+    structured pass identified as the *operative* amount gets the "+operative"
+    marker that makes it eligible as the record's budget."""
+    pages = list(pages)
     found: list[FieldCandidate] = []
-    for page in pages:
-        for match in P.MONEY_NUMERIC.finditer(page.text):
-            raw_amount = match.group("amount").replace(",", "")
-            try:
-                amount = float(raw_amount)
-            except ValueError:
-                continue
-            unit = (match.group("unit") or "").lower()
-            multiplier = P.UNIT_MULTIPLIERS.get(unit, 1)
-            total = amount * multiplier
-            if total <= 0:
-                continue
-            # The sanctioned amount is usually the largest figure in the order;
-            # ranking by magnitude beats ranking by position here.
-            magnitude_bonus = min(len(str(int(total))) / 12.0, 0.25)
-            found.append(
-                FieldCandidate(
-                    field_name="budget",
-                    value=match.group(0).strip(),
-                    normalized_value=f"{total:.2f}",
-                    source_page=page.page_number,
-                    source_text=_evidence(page.text, match.start(), match.end()),
-                    char_start=match.start(),
-                    char_end=match.end(),
-                    confidence=round(min(0.70 + magnitude_bonus, 0.95), 4),
-                    method="MONEY_NUMERIC" + (f"+{unit}" if unit else ""),
-                )
-            )
-    return found
-
-
-def extract_district(pages: Iterable[PageText]) -> list[FieldCandidate]:
-    found: list[FieldCandidate] = []
-    names = list(P.TN_DISTRICTS) + list(P.DISTRICT_ALIASES)
-    district_re = re.compile(
-        r"\b(" + "|".join(sorted((re.escape(n) for n in names), key=len, reverse=True)) + r")\b"
-        r"(?P<suffix>\s+District)?",
-        re.IGNORECASE,
-    )
-    counts: dict[str, int] = {}
-    first: dict[str, tuple[PageText, re.Match[str]]] = {}
-    for page in pages:
-        for match in district_re.finditer(page.text):
-            canonical = P.normalize_district(match.group(1))
-            if canonical is None:
-                continue
-            counts[canonical] = counts.get(canonical, 0) + 1
-            if canonical not in first:
-                first[canonical] = (page, match)
-
-    for canonical, (page, match) in first.items():
-        # Repeated mentions and an explicit "X District" both raise confidence.
-        repeat_bonus = min((counts[canonical] - 1) * 0.05, 0.15)
-        suffix_bonus = 0.10 if match.group("suffix") else 0.0
+    for e in SEM.extract_financials(pages, STRUCT.build(pages)):
+        if e.role_type not in SEM.OPERATIVE_ROLES or e.amount_rupees is None:
+            continue
         found.append(
             FieldCandidate(
-                field_name="district",
-                value=match.group(0).strip(),
-                normalized_value=canonical,
-                source_page=page.page_number,
-                source_text=_evidence(page.text, match.start(), match.end()),
-                char_start=match.start(),
-                char_end=match.end(),
-                confidence=round(min(0.70 + repeat_bonus + suffix_bonus, 0.95), 4),
-                method="TN_DISTRICT_GAZETTEER",
+                field_name="budget",
+                value=e.amount_text,
+                normalized_value=f"{e.amount_rupees:.2f}",
+                source_page=e.page,
+                source_text=e.text,
+                char_start=0,
+                char_end=0,
+                confidence=0.95 if e.is_operative else 0.40,
+                method=f"MONEY_{e.role_type}@{_LEGACY_REGION.get(e.region, e.region)}" + ("+operative" if e.is_operative else ""),
             )
         )
     return found
 
 
+def extract_district(pages: Iterable[PageText]) -> list[FieldCandidate]:
+    """BP02: the legacy single `district` field is produced only for an order
+    that explicitly applies to exactly one district. Multi-district and
+    statewide orders carry their jurisdiction in go_jurisdiction instead;
+    address, institution and annexure mentions never become a district."""
+    pages = list(pages)
+    j = SEM.extract_jurisdiction(pages, STRUCT.build(pages))
+    if j.jurisdiction_type != SEM.SINGLE or not j.districts:
+        return []
+    d = j.districts[0]
+    return [
+        FieldCandidate(
+            field_name="district", value=d.district, normalized_value=d.district, source_page=d.page,
+            source_text=d.text, char_start=0, char_end=0, confidence=round(j.confidence, 4),
+            method="JURISDICTION_EXPLICIT_DISTRICT",
+        )
+    ]
+
+
+_GENERIC_SCHEME_NAMES = {
+    "project", "mission", "scheme", "programme", "thittam", "yojana", "plan scheme", "the project", "the mission",
+    "centrally sponsored plan scheme", "centrally sponsored scheme", "state scheme",
+}
+
+
+def _abstract_reading(pages):
+    subjects = [c for c in extract_subject(pages) if c.method == "ABSTRACT_BLOCK"]
+    if not subjects:
+        return None, None
+    s = subjects[0]
+    return s, SCHEMES.read_abstract(s.value)
+
+
+def _from_abstract(field_name, value, subject, method, confidence):
+    return FieldCandidate(field_name=field_name, value=value, normalized_value=value, source_page=subject.source_page,
+                          source_text=subject.source_text if value in subject.source_text else subject.value[:400],
+                          char_start=subject.char_start, char_end=subject.char_end, confidence=confidence, method=method)
+
+
+def extract_programme_name(pages: Iterable[PageText]) -> list[FieldCandidate]:
+    """BP03: the specific activity named in the abstract (distinct from the
+    broader scheme or mission)."""
+    subject, reading = _abstract_reading(list(pages))
+    if reading is None or not reading.programme:
+        return []
+    squash = lambda t: re.sub(r"[^a-z]", "", t.lower())
+    programme = UNDERSTAND.concise_programme(reading.programme)
+    if reading.parent_scheme and squash(reading.parent_scheme) in squash(programme):
+        return []  # an action on the scheme itself, not a separate programme
+    return [_from_abstract("programme_name", programme, subject, "ABSTRACT_SEGMENT", 0.8)]
+
+
 def extract_scheme_name(pages: Iterable[PageText]) -> list[FieldCandidate]:
+    """BP02: scheme/programme from the abstract (strongest) or operative text.
+    Letter-writer projects in the Read block, addressee organisations,
+    committee tables, address blocks and generic words ("Project") are not
+    schemes."""
+    pages = list(pages)
+    subject, reading = _abstract_reading(pages)
+    if reading is not None and reading.parent_scheme:
+        return [_from_abstract("scheme_name", reading.parent_scheme, subject, "ABSTRACT_SCHEME", 0.9)]
+    structure = STRUCT.build(pages)
     found: list[FieldCandidate] = []
     for page in pages:
         for match in P.SCHEME_NAME.finditer(page.text):
+            region = structure.region(page.page_number, match.start())
+            if region in (STRUCT.REFERENCES, STRUCT.SIGNATURE, STRUCT.ADDRESS, STRUCT.ANNEXURE):
+                continue
             value = (match.group("name") or match.group("name2") or "").strip()
-            # Strip connectives the pattern may have picked up ahead of the name.
             while True:
                 stripped = P.SCHEME_LEADING_FILLER.sub("", value)
                 if stripped == value:
                     break
                 value = stripped
-            if len(value) < 6:
+            value = re.sub(r"^(?:From|To)\s+the\s+", "", re.sub(r"^ABSTRACT\s+", "", re.sub(r"\s+", " ", value))).strip()
+            if len(value) < 6 or value.lower() in _GENERIC_SCHEME_NAMES or value.lower().startswith(("abstract ", "member ", "mission directorate", "directorate")):
                 continue
-            keyword = bool(
-                re.search(r"\b(Scheme|Thittam|Mission|Yojana|Programme|Project)\b", value, re.I)
-            )
+            line_start = page.text.rfind("\n", 0, match.start()) + 1
+            if re.match(r"\s*(?:The\s+)?(?:Project|Mission|Managing)\s+Director", page.text[line_start:match.start()] + value, re.I) and region != STRUCT.ABSTRACT:
+                continue  # an official's title, not a scheme
+            keyword = bool(re.search(r"\b(Scheme|Thittam|Mission|Yojana|Programme|Project)\b", value, re.I))
+            base = 0.85 if region == STRUCT.ABSTRACT else 0.55
+            if not keyword:
+                base -= 0.2
             found.append(
                 FieldCandidate(
-                    field_name="scheme_name",
-                    value=value,
-                    normalized_value=re.sub(r"\s+", " ", value),
-                    source_page=page.page_number,
-                    source_text=_evidence(page.text, match.start(), match.end()),
-                    char_start=match.start(),
-                    char_end=match.end(),
-                    confidence=round(0.80 if keyword else 0.60, 4),
-                    method="SCHEME_NAME" + ("+keyword" if keyword else "+quoted"),
+                    field_name="scheme_name", value=value, normalized_value=value,
+                    source_page=page.page_number, source_text=_evidence(page.text, match.start(), match.end()),
+                    char_start=match.start(), char_end=match.end(), confidence=round(base, 4),
+                    method=f"SCHEME_NAME@{_LEGACY_REGION.get(region, region)}" + ("+keyword" if keyword else "+quoted"),
                 )
             )
     return found
@@ -489,6 +558,7 @@ EXTRACTORS: dict[str, Callable[[Iterable[PageText]], list[FieldCandidate]]] = {
     "budget": extract_budget,
     "district": extract_district,
     "scheme_name": extract_scheme_name,
+    "programme_name": extract_programme_name,
 }
 
 
@@ -546,15 +616,74 @@ def select_best(candidates: list[FieldCandidate]) -> FieldCandidate | None:
     )
 
 
-def extract_metadata(pages: list[PageText]) -> ExtractedMetadata:
-    """Run every field extractor over the page text."""
+_HEADER_ONLY_FIELDS = ("go_number", "go_date")
+
+
+def _add_accounting_components(financials: list, schedules: list[dict]) -> None:
+    """BP05: every head of account that makes up the sanction is its own entry,
+    traced to its table cell. Lines printed without "Rs." are otherwise lost."""
+    for part in FINANCE.accounting_components(schedules):
+        cell = part["cell"]
+        entry = next((e for e in financials if e.page == cell["page"] and e.amount_rupees == part["amount"] and not e.is_operative), None)
+        if entry is None:
+            entry = SEM.FinancialEntry(
+                amount_text=part["as_read"], amount_rupees=part["amount"], role="component", purpose=None, period=None, status=None,
+                is_operative=False, page=cell["page"], text=part["label"], region="operative", role_type="OTHER",
+                details={"sentence": f"{part['label']} : {part['as_read']}", "current_order": True})
+            financials.append(entry)
+        entry.role, entry.role_type, entry.status = "component", "OTHER", None
+        entry.details.update(stage=FINANCE.SCHEDULE, event=FINANCE.ACCOUNTING, table_cell=cell, accounting_head=part["label"],
+                             accounting={k: part[k] for k in ("position", "count", "schedule_total", "rows_add_up")})
+
+
+def extract_metadata(pages: list[PageText], tables: "list[dict] | None" = None) -> ExtractedMetadata:
+    """Run every field extractor over the page text.
+
+    BP02 rules on top of the per-field extractors:
+    - go_number / go_date winners must come from the header region. Matches in
+      the Read block, operative text, address, signature or annexure remain
+      candidates (alternatives for the reviewer) but can never be the order's
+      own number or date: BP01 record 11's cited 2009 GO-245 became the
+      identity when the header match failed.
+    - budget is set only from an operative amount, never forced.
+    """
+    pages = list(pages)
     result = ExtractedMetadata()
     for field_name, extractor in EXTRACTORS.items():
         candidates = _agreement_adjust(extractor(pages))
         result.candidates.extend(candidates)
-        best = select_best(candidates)
+        eligible = candidates
+        if field_name in _HEADER_ONLY_FIELDS:
+            eligible = [c for c in candidates if c.method.endswith("@" + HEADER)]
+        elif field_name == "budget":
+            eligible = [c for c in candidates if "+operative" in c.method]
+        best = select_best(eligible)
         if best is not None:
             result.fields[field_name] = best
+    structure = STRUCT.build(pages)
+    result.jurisdiction = SEM.extract_jurisdiction(pages, structure)
+    financials = SEM.extract_financials(pages, structure)
+    subject = result.fields.get("subject")
+    subject_text = subject.value if subject else ""
+    own = result.fields.get("go_number")
+    own_number = re.sub(r"[^0-9]", "", own.normalized_value.split("No.")[-1]) if own else None
+    result.references = SEM.extract_references(
+        pages, structure, own_number=own_number,
+        doc_text_has_amendment=bool(re.search(r"\bamendment\b|\bamended\b", subject_text, re.I)),
+        doc_has_corrigendum=bool(re.search(r"corrigendum", subject_text, re.I)),
+    )
+    # BP05: what the order does. Tables may mark a figure as a schedule row, so
+    # relationships between figures are recorded after it.
+    department = result.fields.get("department")
+    result.understanding = UNDERSTAND.analyse(
+        pages, structure, tables=tables or [], references=result.references, financials=financials, jurisdiction=result.jurisdiction,
+        department=department.value if department else None,
+        doc_is_amendment=bool(re.search(r"\bamendment\b|\bamended\b|corrigendum", subject_text, re.I)))
+    _add_accounting_components(financials, result.understanding["schedules"])
+    result.financials = RECONCILE.link(financials)
+    # A garbled section code is held apart in understanding["department"]; the
+    # field keeps the printed heading and its normalized value names only the
+    # department.
     return result
 
 
@@ -606,7 +735,7 @@ def extract_and_store(
 
     pages = load_pages(conn, extraction_id)
     _persist_normalized_pages(conn, extraction_id, pages)
-    metadata = extract_metadata(pages)
+    metadata = extract_metadata(pages, TABLES.load(conn, extraction_id))
 
     cur = conn.execute(
         """
@@ -683,11 +812,69 @@ def extract_and_store(
         detail={
             "extraction_id": extraction_id,
             "extractor_version": EXTRACTOR_VERSION,
+            "extractor_revision": EXTRACTOR_REVISION,
             "fields_found": sorted(metadata.fields),
             "missing_core_fields": metadata.missing_core_fields,
         },
     )
+    persist_structured(conn, record_id, metadata)
+    conn.execute("INSERT INTO record_understanding (record_id, revision, payload, created_at) VALUES (?, ?, ?, ?)",
+                 (record_id, UNDERSTAND.REVISION, json.dumps(metadata.understanding, ensure_ascii=False), utcnow()))
+    from .. import assessment
+
+    assessment.assess_and_store(conn, record_id, actor=actor)
     return record_id
+
+
+def persist_structured(conn: sqlite3.Connection, record_id: int, metadata: ExtractedMetadata) -> None:
+    """Writes jurisdiction, financial entries and cited-GO references for a
+    record. Human-corrected jurisdiction (origin='corrected') is never
+    overwritten; the system rows for the other tables are only written on
+    first extraction (callers must not call this for an existing record)."""
+    now = utcnow()
+    j = metadata.jurisdiction
+    if j is not None:
+        existing = conn.execute("SELECT id, origin FROM go_jurisdiction WHERE record_id = ?", (record_id,)).fetchone()
+        if existing is None:
+            cur = conn.execute(
+                """
+                INSERT INTO go_jurisdiction
+                    (record_id, jurisdiction_type, evidence_page, evidence_text, evidence_region,
+                     confidence, method, origin, created_at, conditions)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'extracted', ?, ?)
+                """,
+                (record_id, j.jurisdiction_type, j.evidence_page, j.evidence_text, j.evidence_region,
+                 j.confidence, j.method, now, json.dumps(j.conditions, ensure_ascii=False)),
+            )
+            jid = int(cur.lastrowid)
+            for d in j.districts:
+                conn.execute(
+                    "INSERT INTO go_jurisdiction_districts (jurisdiction_id, district, source_page, source_text, region)"
+                    " VALUES (?, ?, ?, ?, ?)",
+                    (jid, d.district, d.page, d.text, d.region),
+                )
+    for e in metadata.financials:
+        conn.execute(
+            """
+            INSERT INTO go_financial_entries
+                (record_id, amount_text, amount_rupees, currency, role, purpose, period, status,
+                 is_operative, source_page, source_text, region, created_at, role_type, funding_source, details)
+            VALUES (?, ?, ?, 'INR', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (record_id, e.amount_text, e.amount_rupees, e.role, e.purpose, e.period, e.status,
+             bool(e.is_operative), e.page, e.text, e.region, now, e.role_type, e.funding_source, json.dumps(e.details, ensure_ascii=False)),
+        )
+    for r in metadata.references:
+        conn.execute(
+            """
+            INSERT INTO go_references
+                (record_id, ref_number, ref_series, ref_department, ref_date, relation_type,
+                 source_page, source_text, region, confidence, method, created_at, relationship_type)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (record_id, r.ref_number, r.ref_series, r.ref_department, r.ref_date, r.relation_type,
+             r.page, r.text, r.region, r.confidence, r.method, now, r.relationship_type),
+        )
 
 
 def load_fields(conn: sqlite3.Connection, record_id: int) -> dict[str, sqlite3.Row]:

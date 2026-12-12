@@ -190,7 +190,7 @@ def queue_by_type(
               JOIN extractions e ON e.id = r.extraction_id
               JOIN go_fields gf ON gf.record_id = r.id AND gf.superseded_by IS NULL
              WHERE r.status = 'pending' AND e.needs_ocr = 0{dept_clause}
-             GROUP BY r.id
+             GROUP BY r.id, d.id, s.id
             HAVING MIN(gf.confidence) < ?
              ORDER BY min_field_confidence
              LIMIT ? OFFSET ?

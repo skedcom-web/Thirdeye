@@ -16,6 +16,74 @@ LISTING_URL = "https://cms.tn.gov.in/go-search"
 FILE_BASE = "https://cms.tn.gov.in/sites/default/files/go"
 
 
+# ---------------------------------------------------------------------------
+# Disposable PostgreSQL for every test.
+#
+# THIRDEYE_TEST_ADMIN_DATABASE_URL points at a throwaway PostgreSQL server
+# (the compose `test-db` service: tmpfs, never the dev or prod database).
+# Once per session a template database is built by running the REAL
+# migrations plus the default seed rows; each test then gets its own
+# database cloned from that template and exported as THIRDEYE_DATABASE_URL,
+# so every Settings.load() inside the code under test sees it. The clone is
+# dropped after the test.
+# ---------------------------------------------------------------------------
+import os  # noqa: E402
+import uuid  # noqa: E402
+
+import psycopg  # noqa: E402
+from psycopg.conninfo import make_conninfo  # noqa: E402
+
+from goengine import migrations, pg, seed  # noqa: E402
+
+
+def _admin_url() -> str:
+    url = os.environ.get("THIRDEYE_TEST_ADMIN_DATABASE_URL")
+    if not url:
+        pytest.exit(
+            "THIRDEYE_TEST_ADMIN_DATABASE_URL is not set: the tests need a disposable PostgreSQL "
+            "(docker compose -p thirdeye --profile test up -d test-db)", returncode=2
+        )
+    return url
+
+
+@pytest.fixture(scope="session")
+def _pg_template():
+    admin = _admin_url()
+    name = f"te_template_{os.getpid()}"
+    with psycopg.connect(admin, autocommit=True) as c:
+        c.execute(f'DROP DATABASE IF EXISTS "{name}"')
+        c.execute(f'CREATE DATABASE "{name}"')
+    url = make_conninfo(admin, dbname=name)
+    with psycopg.connect(url, autocommit=True) as raw:
+        migrations.up(raw, log=lambda *_: None)
+    conn = pg.connect_url(url, pooled=False)
+    try:
+        seed.seed_defaults(conn)
+    finally:
+        conn.close()
+    yield admin, name
+    with psycopg.connect(admin, autocommit=True) as c:
+        c.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+@pytest.fixture(autouse=True)
+def _pg_database(_pg_template, monkeypatch):
+    admin, template = _pg_template
+    name = f"te_{uuid.uuid4().hex[:16]}"
+    with psycopg.connect(admin, autocommit=True) as c:
+        c.execute(f'CREATE DATABASE "{name}" TEMPLATE "{template}"')
+    url = make_conninfo(admin, dbname=name)
+    monkeypatch.setenv("THIRDEYE_DATABASE_URL", url)
+    monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
+    monkeypatch.delenv("TURSO_AUTH_TOKEN", raising=False)
+    try:
+        yield url
+    finally:
+        pg.close_pool(url)
+        with psycopg.connect(admin, autocommit=True) as c:
+            c.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
     resolved = Settings.load(tmp_path / "data")
@@ -107,3 +175,14 @@ def parsed_documents(conn: sqlite3.Connection, settings: Settings, fetcher: Offl
     pipeline.run_all(conn, settings, fetcher, only_due=False)
     rows = conn.execute("SELECT id FROM documents ORDER BY id").fetchall()
     return [int(r["id"]) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# BP02: approval no longer publishes. Tests that exercise citizen-facing
+# pages approve AND publish through the real two-step workflow.
+# ---------------------------------------------------------------------------
+def approve_and_publish(conn, record_id, *, reviewer="tester", publisher=None, **kwargs):
+    from goengine import record_publication, review
+
+    review.approve(conn, record_id, reviewer=reviewer, **kwargs)
+    record_publication.publish(conn, record_id, publisher=publisher or reviewer, note="test", confirmed=True)

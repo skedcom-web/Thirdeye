@@ -1,0 +1,45 @@
+﻿== 2026-12-11T17:57:58.4254201+05:30 check: token claims (decoded locally) + SELECT 1
+image: thirdeye-turso-migrator:local sha256:2ff9c718df6cd28e71907d34533224645875d992095f2249a22e1ebaf32290af
+command: docker run --rm --env-file <secrets file> thirdeye-turso-migrator:local /tool/turso_export.py check
+{"url_host": "third-eye-skedcom-web.aws-ap-south-1.turso.io", "access_claim": "rw", "read_only": false, "expires_utc": null, "token_length": 348}
+docker : ERROR: token is not read-only
+At line:1 char:884
++ ... log; $out = docker run --rm --env-file "$env:USERPROFILE\.thirdeye-se ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (ERROR: token is not read-only:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+
+== 2026-12-11T17:58:07.2176064+05:30 STOPPED: token claim a=rw (read-write). No connection was made to Turso (the check refuses before connecting). Inventory not run.
+
+== 2026-12-11T18:05:54.5970828+05:30 RETRY with replacement token: check (claims decoded locally, then SELECT 1)
+{"url_host": "third-eye-skedcom-web.aws-ap-south-1.turso.io", "access_claim": "rw", "read_only": false, "expires_utc": null, "token_length": 348}
+docker : ERROR: token is not read-only
+At line:1 char:847
++ ... log; $out = docker run --rm --env-file $f thirdeye-turso-migrator:loc ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (ERROR: token is not read-only:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+
+== 2026-12-11T18:06:10.4239513+05:30 STOPPED again: replacement token (file updated 2026-12-11 18:04:47 IST; token issued 2026-12-11T12:33:49Z) still carries a=rw and no exp claim. No connection was made to Turso. Inventory not run.
+
+== 2026-12-11T18:08:22.4855817+05:30 OWNER DECISION (Sitha, 2026-12-11 18:07 IST): use the current token although its claim is a=rw ('we are in development only and no harm with tokens... u can use the new token'). Run with --allow-read-write-token. The SELECT-only statement guard (_assert_select) remains the write protection.
+image: thirdeye-turso-migrator:local sha256:7e7fee0318c27c9b8ca63d96d186dee9949a24560f6989e0443a6c71c09a02b9
+== 2026-12-11T18:08:22.5845847+05:30 step 2: check (claims + SELECT 1 + identity)
+{"url_host": "third-eye-skedcom-web.aws-ap-south-1.turso.io", "access_claim": "rw", "read_only": false, "expires_utc": null, "token_length": 348}
+WARNING: token claim a='rw' (not read-only); proceeding because --allow-read-write-token was given. All statements remain SELECT-only by code guard.
+{"connectivity": "ok", "first_request_ms": 401, "host": "third-eye-skedcom-web.aws-ap-south-1.turso.io", "tables_in_sqlite_master": 45}
+
+== 2026-12-11T18:08:32.9733854+05:30 step 3: inventory --quick --allow-read-write-token (output to Docs\turso_inventory)
+WARNING: token claim a='rw' (not read-only); proceeding because --allow-read-write-token was given. All statements remain SELECT-only by code guard.
+Inventory of turso:third-eye-skedcom-web.aws-ap-south-1.turso.io (read-only) ...
+tables=44  documents=None  reports: turso_source_inventory_quick_20261211T123844Z.json, turso_source_inventory_quick_20261211T123844Z.md
+
+== 2026-12-11T18:09:03.7013928+05:30 step 3 result: page_count=1305171 x page_size=4096 = 5,345,980,416 B (5.35 GB, verified); row upper bound 234,545; estimated rows read: full inventory ~0.5-0.7M, export ~0.24M. Plan allowance not visible to a database token; well below any Turso plan's monthly rows-read allowance known at the time -> proceeding with the full inventory (20-blob SHA-256 sample; full hash verification happens during the approved export).
+== 2026-12-11T18:09:03.7013928+05:30 step 4: inventory (full) --allow-read-write-token
+exit=0 elapsed=228s
+WARNING: token claim a='rw' (not read-only); proceeding because --allow-read-write-token was given. All statements remain SELECT-only by code guard.
+Inventory of turso:third-eye-skedcom-web.aws-ap-south-1.turso.io (read-only) ...
+tables=44  documents={'count_and_declared_bytes': [3162, 5187658749], 'blobs': {'count': 3162, 'bytes': 5187658749, 'largest': 18827856}, 'without_blob': 0, 'blob_without_document': 0, 'blob_size_mismatch': 0, 'sha256_sample': {'label': 'sample (not a full verification)', 'checked': 20, 'matched': 20, 'mismatched_document_ids': []}}  reports: turso_source_inventory_full_20261211T124251Z.json, turso_source_inventory_full_20261211T124251Z.md
+

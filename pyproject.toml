@@ -19,12 +19,15 @@ dependencies = [
     "jinja2>=3.1",
     "python-multipart>=0.0.20",
     "pypdf>=5.1",
+    # PostgreSQL application database (Stage 1).
+    "psycopg[binary]>=3.2",
+    "psycopg-pool>=3.2",
 ]
 
 [project.optional-dependencies]
 pdf = ["pymupdf>=1.24", "pdfplumber>=0.11"]
 # Module 4 (OCR). Also requires the Tesseract binary itself -- see README.
-ocr = ["pytesseract>=0.3.10", "pillow>=10.0"]
+ocr = ["pytesseract>=0.3.10", "pillow>=10.0", "numpy>=1.26"]
 dev = ["pytest>=8.3"]
 
 [project.scripts]

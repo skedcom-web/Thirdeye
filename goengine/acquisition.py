@@ -94,6 +94,11 @@ def acquire_one(
         assert_approved(url)
         response = fetcher.get(url)
     except (SourceRejected, FetchError) as exc:
+        from .config import stop_on_policy_violation
+        from .fetching import PolicyStop
+
+        if isinstance(exc, SourceRejected) and stop_on_policy_violation():
+            raise PolicyStop("download URL outside the approved hosts", url) from exc
         result.error = str(exc)
         crawler.set_status(conn, discovered_id, crawler.STATUS_REJECTED, reason=str(exc), actor=actor)
         audit.record(

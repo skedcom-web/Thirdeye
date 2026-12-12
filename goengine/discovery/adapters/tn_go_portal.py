@@ -15,7 +15,7 @@ from bs4 import BeautifulSoup
 
 from ...registry import is_approved
 from .base import DiscoveredLink, PageResult
-from .generic_links import GenericLinksAdapter, looks_like_document, normalize
+from .generic_links import GenericLinksAdapter, looks_like_document, normalize, stop_if_offsite_document
 
 # Directory and per-department listing pages on tn.gov.in-style portals.
 # These carry no PDF in their own URL (so `looks_like_document` never
@@ -78,6 +78,7 @@ class TnGoPortalAdapter:
                     text = " ".join(anchor.get_text(" ", strip=True).split())
                     
                     if not is_approved(resolved):
+                        stop_if_offsite_document(resolved, text)
                         rejected_links += 1
                         continue
                     if not looks_like_document(resolved, text):

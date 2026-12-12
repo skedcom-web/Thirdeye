@@ -6,7 +6,8 @@ whom (department), and when (year) -- distinct from operations/quality.py,
 which measures whether extraction/data itself is good, not how much of it
 has been published. Every number here is computed fresh from
 `go_records.reviewed_at` (set exactly once, only by `review.approve()`) --
-"published" always means `status='approved'`. Nothing here is fabricated or
+"published" always means record-level publication (review.published_where):
+approved AND publication_status = 'published'. Nothing here is fabricated or
 cached; a quiet/small repository just shows small real numbers.
 """
 
@@ -16,7 +17,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 
 from .. import registry
-from ..review import STATUS_APPROVED
+from ..review import published_where
 from .quality import department_coverage, department_health
 
 
@@ -26,8 +27,8 @@ def _utc_boundary(days_ago: int) -> str:
 
 def _published_since(conn: sqlite3.Connection, threshold: str) -> int:
     return conn.execute(
-        "SELECT COUNT(*) AS n FROM go_records WHERE status = ? AND reviewed_at >= ?",
-        (STATUS_APPROVED, threshold),
+        f"SELECT COUNT(*) AS n FROM go_records WHERE {published_where('')} AND published_at >= ?",
+        (threshold,),
     ).fetchone()["n"]
 
 
@@ -37,15 +38,14 @@ def _department_year_matrix(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     once and shared by both department_analytics() and year_analytics()
     below, avoiding two separate passes over the same rows."""
     return conn.execute(
-        """
+        f"""
         SELECT s.department AS department, r.go_year AS year,
-               COUNT(*) AS n, MAX(r.reviewed_at) AS latest
+               COUNT(*) AS n, MAX(r.published_at) AS latest
           FROM go_records r
           JOIN sources s ON s.id = r.source_id
-         WHERE r.status = ? AND r.go_year IS NOT NULL
+         WHERE {published_where('r')} AND r.go_year IS NOT NULL
          GROUP BY s.department, r.go_year
-        """,
-        (STATUS_APPROVED,),
+        """
     ).fetchall()
 
 
@@ -107,14 +107,13 @@ def repository_analytics(conn: sqlite3.Connection, settings) -> dict:
     year_start = now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0).isoformat(timespec="seconds")
 
     total_published = conn.execute(
-        "SELECT COUNT(*) AS n FROM go_records WHERE status = ?", (STATUS_APPROVED,)
+        f"SELECT COUNT(*) AS n FROM go_records WHERE {published_where('')}"
     ).fetchone()["n"]
     total_pdfs = conn.execute(
-        "SELECT COUNT(DISTINCT document_id) AS n FROM go_records WHERE status = ?", (STATUS_APPROVED,)
+        f"SELECT COUNT(DISTINCT document_id) AS n FROM go_records WHERE {published_where('')}"
     ).fetchone()["n"]
     total_years_covered = conn.execute(
-        "SELECT COUNT(DISTINCT go_year) AS n FROM go_records WHERE status = ? AND go_year IS NOT NULL",
-        (STATUS_APPROVED,),
+        f"SELECT COUNT(DISTINCT go_year) AS n FROM go_records WHERE {published_where('')} AND go_year IS NOT NULL"
     ).fetchone()["n"]
 
     return {
@@ -138,14 +137,13 @@ def homepage_statistics(conn: sqlite3.Connection) -> dict:
     Reuses department_coverage()'s existing "covered" definition rather than
     recomputing it, so the two numbers can never quietly drift apart."""
     total_published = conn.execute(
-        "SELECT COUNT(*) AS n FROM go_records WHERE status = ?", (STATUS_APPROVED,)
+        f"SELECT COUNT(*) AS n FROM go_records WHERE {published_where('')}"
     ).fetchone()["n"]
     years_covered = conn.execute(
-        "SELECT COUNT(DISTINCT go_year) AS n FROM go_records WHERE status = ? AND go_year IS NOT NULL",
-        (STATUS_APPROVED,),
+        f"SELECT COUNT(DISTINCT go_year) AS n FROM go_records WHERE {published_where('')} AND go_year IS NOT NULL"
     ).fetchone()["n"]
     latest_publication_date = conn.execute(
-        "SELECT MAX(reviewed_at) AS ts FROM go_records WHERE status = ?", (STATUS_APPROVED,)
+        f"SELECT MAX(published_at) AS ts FROM go_records WHERE {published_where('')}"
     ).fetchone()["ts"]
 
     return {

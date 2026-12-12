@@ -1,0 +1,101 @@
+{
+ "fields": {
+  "document_class": {
+   "correct": 15
+  },
+  "go_number": {
+   "correct": 14
+  },
+  "go_date": {
+   "correct": 14
+  },
+  "department_with_section": {
+   "correct": 11,
+   "partial": 3
+  },
+  "subject": {
+   "correct": 14
+  },
+  "parent_scheme": {
+   "correct": 13,
+   "correct_abstained": 1
+  },
+  "programme": {
+   "correct": 12,
+   "extra": 2
+  },
+  "jurisdiction_type": {
+   "abstained": 6,
+   "correct": 8
+  },
+  "financial_role": {
+   "correct": 56,
+   "wrong": 14
+  },
+  "operative_amount": {
+   "correct_abstained": 4,
+   "correct": 10
+  },
+  "evidence_supported": {
+   "yes": 93
+  },
+  "cited_go": {
+   "correct": 9
+  },
+  "district_set": {
+   "partial": 1,
+   "correct": 3
+  },
+  "conditions": {
+   "correct": 1
+  },
+  "financial_mention": {
+   "missed": 1,
+   "spurious": 1
+  }
+ },
+ "non_go_detection": {
+  "tp": 1,
+  "tn": 14
+ },
+ "district": {
+  "tp": 20,
+  "fp": 0,
+  "fn": 1,
+  "precision": 1.0,
+  "recall": 0.952,
+  "f1": 0.976
+ },
+ "financial_mentions": {
+  "tp": 70,
+  "fp": 1,
+  "fn": 1,
+  "precision": 0.986,
+  "recall": 0.986,
+  "f1": 0.986
+ },
+ "financial_role_on_matched": {
+  "correct": 56,
+  "wrong": 14
+ },
+ "cited_go": {
+  "tp": 9,
+  "fp": 0,
+  "fn": 0,
+  "precision": 1.0,
+  "recall": 1.0,
+  "f1": 1.0
+ },
+ "calibration": {
+  "0.7-0.9 correct": 1,
+  "0.9+ correct": 49,
+  "0.9+ not": 3,
+  "<0.7 correct": 2
+ },
+ "routing": {
+  "NOT_A_GO": 1,
+  "NEEDS_REVIEW": 13,
+  "READY_FOR_APPROVAL": 1
+ },
+ "extraction_ms_total": 588.1
+}

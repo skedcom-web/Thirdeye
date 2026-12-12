@@ -59,6 +59,8 @@ def test_tolerate_write_blocked_returns_the_function_result_on_success():
     assert db._tolerate_write_blocked(lambda: 42, "test operation") == 42
 
 
+@pytest.mark.skip(reason="SQLite/Turso-era boot-time ALTER TABLE path (db._ensure_columns) was replaced by "
+                         "explicit PostgreSQL migrations; this file is on the Turso cleanup list pending Sitha's approval")
 def test_ensure_columns_skips_a_blocked_column_add_without_raising(conn):
     """conn (the pytest fixture) is a real local sqlite3 connection with a
     pre-existing table -- this simulates the production shape (a column that

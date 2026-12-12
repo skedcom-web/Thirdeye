@@ -73,6 +73,7 @@ class GenericLinksAdapter:
             text = " ".join(anchor.get_text(" ", strip=True).split())
 
             if not is_approved(resolved):
+                stop_if_offsite_document(resolved, text)
                 rejected_links += 1
                 continue
 
@@ -108,3 +109,13 @@ class GenericLinksAdapter:
             rejected_links=rejected_links,
             skipped_links=skipped_links,
         )
+
+
+def stop_if_offsite_document(resolved: str, text: str) -> None:
+    """Strict mode only: a document link outside the allowlist stops the run
+    instead of being counted and skipped (controlled pilots)."""
+    from ...config import stop_on_policy_violation
+    from ...fetching import PolicyStop
+
+    if stop_on_policy_violation() and looks_like_document(resolved, text):
+        raise PolicyStop("document link outside the approved hosts", resolved)

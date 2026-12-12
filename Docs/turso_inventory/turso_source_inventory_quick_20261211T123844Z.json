@@ -1,0 +1,3897 @@
+{
+  "tool": "thirdeye-turso-inventory",
+  "tool_version": "1.1.0",
+  "source": "turso:third-eye-skedcom-web.aws-ap-south-1.turso.io",
+  "mode": "quick",
+  "generated_at": "2026-12-11T12:38:34+00:00",
+  "database_size": {
+    "page_count": 1305171,
+    "page_size": 4096,
+    "bytes": 5345980416,
+    "gb": 5.35
+  },
+  "schema_fingerprint_sha256": "bf71f7be2a8ec23a9b14c3dbdcd451650816a845683d42bfe642e97680229c69",
+  "schema_version_note": "the SQLite/Turso-era schema has no migration-version table; the fingerprint identifies it",
+  "objects": {
+    "table": [
+      "agent_keys",
+      "agent_sync_log",
+      "audit_log",
+      "backlog_campaigns",
+      "calibration_snapshots",
+      "certification_benchmark_runs",
+      "certification_jobs",
+      "citizen_sessions",
+      "citizen_users",
+      "crawl_evidences",
+      "crawl_runs",
+      "departments",
+      "diagnostic_reports",
+      "discovered_documents",
+      "districts",
+      "document_blobs",
+      "document_categories",
+      "documents",
+      "download_log",
+      "engagement_events",
+      "escalations",
+      "extraction_failures",
+      "extraction_pages",
+      "extraction_requests",
+      "extractions",
+      "go_field_candidates",
+      "go_fields",
+      "go_record_revisions",
+      "go_records",
+      "golden_annotations",
+      "golden_documents",
+      "network_connectivity_tests",
+      "network_diagnostic_runs",
+      "ocr_pages",
+      "ocr_runs",
+      "saved_records",
+      "saved_searches",
+      "sessions",
+      "source_certifications",
+      "source_versions",
+      "sources",
+      "sqlite_sequence",
+      "states",
+      "system_settings",
+      "users"
+    ],
+    "index": [
+      "idx_agent_sync_log_key",
+      "idx_agent_sync_log_source",
+      "idx_audit_entity",
+      "idx_audit_ts",
+      "idx_backlog_campaigns_active",
+      "idx_calibration_run",
+      "idx_categories_department",
+      "idx_categories_language",
+      "idx_certifications_source",
+      "idx_citizen_sessions_citizen",
+      "idx_crawl_evidences_run",
+      "idx_crawl_evidences_timestamp",
+      "idx_diagnostic_reports_source",
+      "idx_discovered_status",
+      "idx_districts_state",
+      "idx_documents_sha",
+      "idx_download_log_citizen",
+      "idx_engagement_events_type",
+      "idx_engagement_events_visitor",
+      "idx_escalations_record",
+      "idx_escalations_resolved",
+      "idx_extraction_requests_status",
+      "idx_failures_field",
+      "idx_failures_run",
+      "idx_failures_type",
+      "idx_fields_record",
+      "idx_go_record_revisions_record",
+      "idx_go_records_url_slug",
+      "idx_golden_annotations_doc",
+      "idx_jobs_status",
+      "idx_records_status",
+      "idx_saved_searches_citizen",
+      "idx_sessions_expires",
+      "idx_sessions_user",
+      "idx_source_versions_source",
+      "sqlite_autoindex_agent_keys_1",
+      "sqlite_autoindex_citizen_sessions_1",
+      "sqlite_autoindex_citizen_users_1",
+      "sqlite_autoindex_departments_1",
+      "sqlite_autoindex_discovered_documents_1",
+      "sqlite_autoindex_districts_1",
+      "sqlite_autoindex_documents_1",
+      "sqlite_autoindex_extraction_pages_1",
+      "sqlite_autoindex_go_records_1",
+      "sqlite_autoindex_golden_documents_1",
+      "sqlite_autoindex_ocr_pages_1",
+      "sqlite_autoindex_saved_records_1",
+      "sqlite_autoindex_sessions_1",
+      "sqlite_autoindex_source_versions_1",
+      "sqlite_autoindex_sources_1",
+      "sqlite_autoindex_states_1",
+      "sqlite_autoindex_states_2",
+      "sqlite_autoindex_system_settings_1",
+      "sqlite_autoindex_users_1"
+    ],
+    "trigger": [
+      "audit_log_no_delete",
+      "audit_log_no_update",
+      "documents_immutable",
+      "documents_no_delete",
+      "golden_annotations_no_delete",
+      "golden_documents_no_delete",
+      "source_versions_no_delete",
+      "source_versions_no_update"
+    ],
+    "view": []
+  },
+  "tables": {
+    "sources": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "name",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "department",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "url",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "host",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "source_type",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "adapter",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "active",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "crawl_frequency",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "last_crawl_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "last_crawl_status",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "notes",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "certification_status",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "certification_date",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "last_crawl_success_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "last_crawl_failure_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "state_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "district_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "discovery_method",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "lifecycle_status",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "current_version",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "priority",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "source_category",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "ssl_verification_enabled",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "allow_ssl_fallback",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        1,
+        42
+      ],
+      "row_count_upper_bound": 42,
+      "foreign_keys": [
+        {
+          "column": "district_id",
+          "references": "districts(id)"
+        },
+        {
+          "column": "state_id",
+          "references": "states(id)"
+        }
+      ],
+      "indexes": [
+        "sqlite_autoindex_sources_1"
+      ]
+    },
+    "crawl_runs": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "source_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "started_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "finished_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "pages_fetched",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "links_seen",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "new_documents",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "duplicate_documents",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "error",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "pages_visited",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "dept_pages_found",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "go_listings_found",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "doc_pages_found",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "doc_links_found",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "pdf_links_found",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "downloaded_count",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "parsed_count",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "ocr_count",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "parser_failures",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "download_failures",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "rejected_links",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "skipped_links",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "proxy_used",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "ssl_fallback_used",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "user_agent",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        1,
+        4
+      ],
+      "row_count_upper_bound": 4,
+      "foreign_keys": [
+        {
+          "column": "source_id",
+          "references": "sources(id)"
+        }
+      ],
+      "indexes": []
+    },
+    "discovered_documents": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "source_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "url",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "link_text",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "found_on_url",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "discovered_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "first_crawl_run_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "last_seen_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "status_reason",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        1,
+        3162
+      ],
+      "row_count_upper_bound": 3162,
+      "foreign_keys": [
+        {
+          "column": "first_crawl_run_id",
+          "references": "crawl_runs(id)"
+        },
+        {
+          "column": "source_id",
+          "references": "sources(id)"
+        }
+      ],
+      "indexes": [
+        "idx_discovered_status",
+        "sqlite_autoindex_discovered_documents_1"
+      ]
+    },
+    "documents": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "discovered_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "source_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "source_url",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "file_name",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "stored_path",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "sha256",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "byte_size",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "content_type",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "http_status",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "etag",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "last_modified",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "downloaded_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "version",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "supersedes_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "agent_synced_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "agent_sync_error",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        1,
+        3162
+      ],
+      "row_count_upper_bound": 3162,
+      "foreign_keys": [
+        {
+          "column": "supersedes_id",
+          "references": "documents(id)"
+        },
+        {
+          "column": "source_id",
+          "references": "sources(id)"
+        },
+        {
+          "column": "discovered_id",
+          "references": "discovered_documents(id)"
+        }
+      ],
+      "indexes": [
+        "idx_documents_sha",
+        "sqlite_autoindex_documents_1"
+      ]
+    },
+    "extractions": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "document_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "backend",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "backend_version",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "page_count",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "char_count",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "confidence",
+          "declared_type": "REAL",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "needs_ocr",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "log",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "extracted_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "ocr_applied",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "ocr_pages_count",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        751,
+        5651
+      ],
+      "row_count_upper_bound": 4901,
+      "foreign_keys": [
+        {
+          "column": "document_id",
+          "references": "documents(id)"
+        }
+      ],
+      "indexes": []
+    },
+    "extraction_pages": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "extraction_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "page_number",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "text",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "char_count",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "source",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        8671,
+        43422
+      ],
+      "row_count_upper_bound": 34752,
+      "foreign_keys": [
+        {
+          "column": "extraction_id",
+          "references": "extractions(id)"
+        }
+      ],
+      "indexes": [
+        "sqlite_autoindex_extraction_pages_1"
+      ]
+    },
+    "go_records": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "extraction_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "document_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "source_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "extractor_version",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "reviewed_by",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "reviewed_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "review_note",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "go_number_raw",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "go_number_numeric",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "go_year",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "go_identifier",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "canonical_go_id",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "go_url_slug",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "current_version",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        751,
+        5651
+      ],
+      "row_count_upper_bound": 4901,
+      "foreign_keys": [
+        {
+          "column": "source_id",
+          "references": "sources(id)"
+        },
+        {
+          "column": "document_id",
+          "references": "documents(id)"
+        },
+        {
+          "column": "extraction_id",
+          "references": "extractions(id)"
+        }
+      ],
+      "indexes": [
+        "idx_go_records_url_slug",
+        "idx_records_status",
+        "sqlite_autoindex_go_records_1"
+      ]
+    },
+    "go_fields": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "record_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "field_name",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "value",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "normalized_value",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "source_page",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "source_text",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "char_start",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "char_end",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "confidence",
+          "declared_type": "REAL",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "method",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "origin",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "superseded_by",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "created_by",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        4921,
+        24255
+      ],
+      "row_count_upper_bound": 19335,
+      "foreign_keys": [
+        {
+          "column": "superseded_by",
+          "references": "go_fields(id)"
+        },
+        {
+          "column": "record_id",
+          "references": "go_records(id)"
+        }
+      ],
+      "indexes": [
+        "idx_fields_record"
+      ]
+    },
+    "go_field_candidates": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "record_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "field_name",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "value",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "source_page",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "source_text",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "confidence",
+          "declared_type": "REAL",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "method",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        26065,
+        104192
+      ],
+      "row_count_upper_bound": 78128,
+      "foreign_keys": [
+        {
+          "column": "record_id",
+          "references": "go_records(id)"
+        }
+      ],
+      "indexes": []
+    },
+    "audit_log": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "ts",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "actor",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "action",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "entity_type",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "entity_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "field_name",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "before_value",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "after_value",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "detail",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        1,
+        53004
+      ],
+      "row_count_upper_bound": 53004,
+      "foreign_keys": [],
+      "indexes": [
+        "idx_audit_ts",
+        "idx_audit_entity"
+      ]
+    },
+    "source_certifications": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "source_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "started_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "finished_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "result",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "connectivity_ok",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "discovery_ok",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "download_ok",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "stability_ok",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "authenticity_ok",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "documents_discovered",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "documents_downloaded",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "detail",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "actor",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        null,
+        null
+      ],
+      "foreign_keys": [
+        {
+          "column": "source_id",
+          "references": "sources(id)"
+        }
+      ],
+      "indexes": [
+        "idx_certifications_source"
+      ]
+    },
+    "document_categories": {
+      "columns": [
+        {
+          "name": "document_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "text_type",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "language",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "tamil_char_ratio",
+          "declared_type": "REAL",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "english_char_ratio",
+          "declared_type": "REAL",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "annexure_heavy",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "table_heavy",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "department_bucket",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "page_count",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "computed_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "document_id"
+      ],
+      "rowid_range": [
+        1,
+        3162
+      ],
+      "row_count_upper_bound": 3162,
+      "foreign_keys": [
+        {
+          "column": "document_id",
+          "references": "documents(id)"
+        }
+      ],
+      "indexes": [
+        "idx_categories_language",
+        "idx_categories_department"
+      ]
+    },
+    "ocr_runs": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "extraction_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "engine",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "engine_version",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "languages",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "pages_ocred",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "mean_word_confidence",
+          "declared_type": "REAL",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "ran_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "log",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "source",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        600,
+        3514
+      ],
+      "row_count_upper_bound": 2915,
+      "foreign_keys": [
+        {
+          "column": "extraction_id",
+          "references": "extractions(id)"
+        }
+      ],
+      "indexes": []
+    },
+    "ocr_pages": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "ocr_run_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "page_number",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "text",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "mean_word_confidence",
+          "declared_type": "REAL",
+          "not_null": false,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        6209,
+        24969
+      ],
+      "row_count_upper_bound": 18761,
+      "foreign_keys": [
+        {
+          "column": "ocr_run_id",
+          "references": "ocr_runs(id)"
+        }
+      ],
+      "indexes": [
+        "sqlite_autoindex_ocr_pages_1"
+      ]
+    },
+    "golden_documents": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "document_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "added_by",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "added_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "notes",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        null,
+        null
+      ],
+      "foreign_keys": [
+        {
+          "column": "document_id",
+          "references": "documents(id)"
+        }
+      ],
+      "indexes": [
+        "sqlite_autoindex_golden_documents_1"
+      ]
+    },
+    "golden_annotations": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "golden_document_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "field_name",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "value",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "annotator",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "annotated_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "note",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "superseded_by",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        null,
+        null
+      ],
+      "foreign_keys": [
+        {
+          "column": "superseded_by",
+          "references": "golden_annotations(id)"
+        },
+        {
+          "column": "golden_document_id",
+          "references": "golden_documents(id)"
+        }
+      ],
+      "indexes": [
+        "idx_golden_annotations_doc"
+      ]
+    },
+    "certification_benchmark_runs": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "run_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "extractor_version",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "documents_scored",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "summary",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        null,
+        null
+      ],
+      "foreign_keys": [],
+      "indexes": []
+    },
+    "extraction_failures": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "benchmark_run_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "document_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "field_name",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "expected_value",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "actual_value",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "failure_type",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "department_bucket",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "language",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        null,
+        null
+      ],
+      "foreign_keys": [
+        {
+          "column": "document_id",
+          "references": "documents(id)"
+        },
+        {
+          "column": "benchmark_run_id",
+          "references": "certification_benchmark_runs(id)"
+        }
+      ],
+      "indexes": [
+        "idx_failures_run",
+        "idx_failures_field",
+        "idx_failures_type"
+      ]
+    },
+    "calibration_snapshots": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "benchmark_run_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "field_name",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "bucket_low",
+          "declared_type": "REAL",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "bucket_high",
+          "declared_type": "REAL",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "predictions_count",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "correct_count",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "mean_stated_confidence",
+          "declared_type": "REAL",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "actual_accuracy",
+          "declared_type": "REAL",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "calibration_gap",
+          "declared_type": "REAL",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        null,
+        null
+      ],
+      "foreign_keys": [
+        {
+          "column": "benchmark_run_id",
+          "references": "certification_benchmark_runs(id)"
+        }
+      ],
+      "indexes": [
+        "idx_calibration_run"
+      ]
+    },
+    "states": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "name",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "code",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "active",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "launch_date",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        1,
+        1
+      ],
+      "row_count_upper_bound": 1,
+      "foreign_keys": [],
+      "indexes": [
+        "sqlite_autoindex_states_2",
+        "sqlite_autoindex_states_1"
+      ]
+    },
+    "districts": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "state_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "name",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "code",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "certification_status",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "publication_status",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "published_by",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "published_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        1,
+        38
+      ],
+      "row_count_upper_bound": 38,
+      "foreign_keys": [
+        {
+          "column": "state_id",
+          "references": "states(id)"
+        }
+      ],
+      "indexes": [
+        "idx_districts_state",
+        "sqlite_autoindex_districts_1"
+      ]
+    },
+    "departments": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "name",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "bucket_key",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "active",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "published_by",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "published_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "publication_status",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        null,
+        null
+      ],
+      "foreign_keys": [],
+      "indexes": [
+        "sqlite_autoindex_departments_1"
+      ]
+    },
+    "source_versions": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "source_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "version",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "name",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "department",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "url",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "discovery_method",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "active",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "crawl_frequency",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "changed_by",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "changed_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "change_reason",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        1,
+        23
+      ],
+      "row_count_upper_bound": 23,
+      "foreign_keys": [
+        {
+          "column": "source_id",
+          "references": "sources(id)"
+        }
+      ],
+      "indexes": [
+        "idx_source_versions_source",
+        "sqlite_autoindex_source_versions_1"
+      ]
+    },
+    "certification_jobs": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "state_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "district_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "department_filter",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "documents_found",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "documents_downloaded",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "documents_parsed",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "documents_needs_ocr",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "documents_failed",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "sources_total",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "sources_completed",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "error",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "created_by",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "started_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "finished_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        null,
+        null
+      ],
+      "foreign_keys": [
+        {
+          "column": "district_id",
+          "references": "districts(id)"
+        },
+        {
+          "column": "state_id",
+          "references": "states(id)"
+        }
+      ],
+      "indexes": [
+        "idx_jobs_status"
+      ]
+    },
+    "escalations": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "record_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "escalated_by",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "escalated_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "reason",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "resolved",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "resolved_by",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "resolved_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "resolution_note",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        null,
+        null
+      ],
+      "foreign_keys": [
+        {
+          "column": "record_id",
+          "references": "go_records(id)"
+        }
+      ],
+      "indexes": [
+        "idx_escalations_resolved",
+        "idx_escalations_record"
+      ]
+    },
+    "users": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "username",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "password_hash",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "role",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "state_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "active",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        2,
+        2
+      ],
+      "row_count_upper_bound": 1,
+      "foreign_keys": [
+        {
+          "column": "state_id",
+          "references": "states(id)"
+        }
+      ],
+      "indexes": [
+        "sqlite_autoindex_users_1"
+      ]
+    },
+    "sessions": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "user_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "expires_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        1,
+        16
+      ],
+      "row_count_upper_bound": 16,
+      "foreign_keys": [
+        {
+          "column": "user_id",
+          "references": "users(id)"
+        }
+      ],
+      "indexes": [
+        "idx_sessions_expires",
+        "idx_sessions_user",
+        "sqlite_autoindex_sessions_1"
+      ]
+    },
+    "crawl_evidences": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "crawl_run_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "url",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "status_code",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "response_size",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "content_type",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "response_time_ms",
+          "declared_type": "REAL",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "duration_ms",
+          "declared_type": "REAL",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "redirect_count",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "timestamp",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "user_agent",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "proxy_used",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "ssl_verified",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "error_message",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "failure_category",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "failure_subtype",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "last_successful_stage",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "failure_stage",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "confidence_level",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "exception_type",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "exception_message",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        1,
+        4
+      ],
+      "row_count_upper_bound": 4,
+      "foreign_keys": [
+        {
+          "column": "crawl_run_id",
+          "references": "crawl_runs(id)"
+        }
+      ],
+      "indexes": [
+        "idx_crawl_evidences_timestamp",
+        "idx_crawl_evidences_run"
+      ]
+    },
+    "diagnostic_reports": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "source_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "run_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "pages_visited",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "links_found",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "dept_pages_found",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "go_listings_found",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "pdf_links_found",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "downloaded_count",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "parsed_count",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "ocr_count",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "failures_count",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "error_message",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "avg_response_time",
+          "declared_type": "REAL",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "report_text",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        null,
+        null
+      ],
+      "foreign_keys": [
+        {
+          "column": "source_id",
+          "references": "sources(id)"
+        }
+      ],
+      "indexes": [
+        "idx_diagnostic_reports_source"
+      ]
+    },
+    "system_settings": {
+      "columns": [
+        {
+          "name": "key",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "value",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "key"
+      ],
+      "rowid_range": [
+        1,
+        1
+      ],
+      "row_count_upper_bound": 1,
+      "foreign_keys": [],
+      "indexes": [
+        "sqlite_autoindex_system_settings_1"
+      ]
+    },
+    "network_connectivity_tests": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "target_name",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "url",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "timestamp",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "status_code",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "response_time_ms",
+          "declared_type": "REAL",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "duration_ms",
+          "declared_type": "REAL",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "response_size",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "content_type",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "redirect_count",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "ssl_verified",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "user_agent",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "failure_category",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "failure_subtype",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "error_message",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "response_headers",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "response_html",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "last_successful_stage",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "failure_stage",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "confidence_level",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "exception_type",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "exception_message",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "comparison_conclusion",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        1,
+        5
+      ],
+      "row_count_upper_bound": 5,
+      "foreign_keys": [],
+      "indexes": []
+    },
+    "network_diagnostic_runs": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "status",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "targets_total",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "targets_completed",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "created_by",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "started_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "finished_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "error",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        1,
+        1
+      ],
+      "row_count_upper_bound": 1,
+      "foreign_keys": [],
+      "indexes": []
+    },
+    "agent_keys": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "label",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "key_hash",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "key_prefix",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "created_by",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "revoked_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "last_used_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        2,
+        3
+      ],
+      "row_count_upper_bound": 2,
+      "foreign_keys": [],
+      "indexes": [
+        "sqlite_autoindex_agent_keys_1"
+      ]
+    },
+    "agent_sync_log": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "agent_key_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "source_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "source_url",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "document_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "go_record_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "sha256",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "byte_size",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "is_new_version",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "ok",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "error",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "synced_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        695,
+        5691
+      ],
+      "row_count_upper_bound": 4997,
+      "foreign_keys": [
+        {
+          "column": "go_record_id",
+          "references": "go_records(id)"
+        },
+        {
+          "column": "document_id",
+          "references": "documents(id)"
+        },
+        {
+          "column": "source_id",
+          "references": "sources(id)"
+        },
+        {
+          "column": "agent_key_id",
+          "references": "agent_keys(id)"
+        }
+      ],
+      "indexes": [
+        "idx_agent_sync_log_source",
+        "idx_agent_sync_log_key"
+      ]
+    },
+    "extraction_requests": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "state_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "district_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "department_filter",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "created_by",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "claimed_by_agent_key_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "claimed_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "started_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "finished_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "sources_total",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "sources_completed",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "documents_found",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "documents_downloaded",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "documents_parsed",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "documents_failed",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "error",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "kind",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        5,
+        29
+      ],
+      "row_count_upper_bound": 25,
+      "foreign_keys": [
+        {
+          "column": "claimed_by_agent_key_id",
+          "references": "agent_keys(id)"
+        },
+        {
+          "column": "district_id",
+          "references": "districts(id)"
+        },
+        {
+          "column": "state_id",
+          "references": "states(id)"
+        }
+      ],
+      "indexes": [
+        "idx_extraction_requests_status"
+      ]
+    },
+    "citizen_users": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "full_name",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "email",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "mobile",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "password_hash",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "terms_accepted_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "active",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        2,
+        2
+      ],
+      "row_count_upper_bound": 1,
+      "foreign_keys": [],
+      "indexes": [
+        "sqlite_autoindex_citizen_users_1"
+      ]
+    },
+    "citizen_sessions": {
+      "columns": [
+        {
+          "name": "token",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "citizen_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "expires_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "token"
+      ],
+      "rowid_range": [
+        null,
+        null
+      ],
+      "foreign_keys": [
+        {
+          "column": "citizen_id",
+          "references": "citizen_users(id)"
+        }
+      ],
+      "indexes": [
+        "idx_citizen_sessions_citizen",
+        "sqlite_autoindex_citizen_sessions_1"
+      ]
+    },
+    "saved_searches": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "citizen_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "label",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "department_bucket",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "district",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "q",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        null,
+        null
+      ],
+      "foreign_keys": [
+        {
+          "column": "citizen_id",
+          "references": "citizen_users(id)"
+        }
+      ],
+      "indexes": [
+        "idx_saved_searches_citizen"
+      ]
+    },
+    "saved_records": {
+      "columns": [
+        {
+          "name": "citizen_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 1
+        },
+        {
+          "name": "record_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 2
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "citizen_id",
+        "record_id"
+      ],
+      "rowid_range": [
+        null,
+        null
+      ],
+      "foreign_keys": [
+        {
+          "column": "record_id",
+          "references": "go_records(id)"
+        },
+        {
+          "column": "citizen_id",
+          "references": "citizen_users(id)"
+        }
+      ],
+      "indexes": [
+        "sqlite_autoindex_saved_records_1"
+      ]
+    },
+    "download_log": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "citizen_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "staff_user_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "record_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "format",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "downloaded_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        null,
+        null
+      ],
+      "foreign_keys": [
+        {
+          "column": "record_id",
+          "references": "go_records(id)"
+        },
+        {
+          "column": "staff_user_id",
+          "references": "users(id)"
+        },
+        {
+          "column": "citizen_id",
+          "references": "citizen_users(id)"
+        }
+      ],
+      "indexes": [
+        "idx_download_log_citizen"
+      ]
+    },
+    "document_blobs": {
+      "columns": [
+        {
+          "name": "document_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "data",
+          "declared_type": "BLOB",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "byte_size",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "document_id"
+      ],
+      "rowid_range": [
+        1,
+        3162
+      ],
+      "row_count_upper_bound": 3162,
+      "foreign_keys": [
+        {
+          "column": "document_id",
+          "references": "documents(id)"
+        }
+      ],
+      "indexes": []
+    },
+    "engagement_events": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "visitor_id",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "event_type",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "path",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "district",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "category",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "record_id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "query_used",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "occurred_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        1,
+        39
+      ],
+      "row_count_upper_bound": 39,
+      "foreign_keys": [],
+      "indexes": [
+        "idx_engagement_events_type",
+        "idx_engagement_events_visitor"
+      ]
+    },
+    "go_record_revisions": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "record_id",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "version",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "status",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "requested_by",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "requested_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "reason",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "changes",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "reviewed_by",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "reviewed_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "review_note",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        },
+        {
+          "name": "republished_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        null,
+        null
+      ],
+      "foreign_keys": [
+        {
+          "column": "record_id",
+          "references": "go_records(id)"
+        }
+      ],
+      "indexes": [
+        "idx_go_record_revisions_record"
+      ]
+    },
+    "backlog_campaigns": {
+      "columns": [
+        {
+          "name": "id",
+          "declared_type": "INTEGER",
+          "not_null": false,
+          "pk": 1
+        },
+        {
+          "name": "started_at",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "started_by",
+          "declared_type": "TEXT",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "starting_count",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "target_count",
+          "declared_type": "INTEGER",
+          "not_null": true,
+          "pk": 0
+        },
+        {
+          "name": "ended_at",
+          "declared_type": "TEXT",
+          "not_null": false,
+          "pk": 0
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "rowid_range": [
+        null,
+        null
+      ],
+      "foreign_keys": [],
+      "indexes": [
+        "idx_backlog_campaigns_active"
+      ]
+    }
+  },
+  "row_count_upper_bound_total": 234545,
+  "sqlite_sequence": {
+    "states": 1,
+    "districts": 38,
+    "sources": 42,
+    "source_versions": 23,
+    "users": 2,
+    "audit_log": 53004,
+    "agent_keys": 3,
+    "extraction_requests": 29,
+    "discovered_documents": 3162,
+    "documents": 3162,
+    "extractions": 5651,
+    "extraction_pages": 43422,
+    "ocr_runs": 3514,
+    "ocr_pages": 24969,
+    "go_records": 5651,
+    "go_fields": 24255,
+    "go_field_candidates": 104192,
+    "agent_sync_log": 5691,
+    "citizen_users": 2,
+    "network_diagnostic_runs": 1,
+    "network_connectivity_tests": 5,
+    "crawl_runs": 4,
+    "crawl_evidences": 4,
+    "engagement_events": 39
+  },
+  "estimated_rows_read_full_inventory_plus_export": 469090
+}

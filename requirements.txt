@@ -12,6 +12,10 @@ jinja2>=3.1
 python-multipart>=0.0.20
 pypdf>=5.1
 
+# PostgreSQL (Stage 1): the application database. psycopg 3 + its pool.
+psycopg[binary]>=3.2
+psycopg-pool>=3.2
+
 # Preferred PDF text backends. Optional: the extraction engine falls back to
 # pypdf if neither is installed, at a lower extraction confidence.
 pymupdf>=1.24
@@ -21,5 +25,6 @@ pdfplumber>=0.11
 # eng/tam.traineddata in vendor/tessdata -- see README.
 pytesseract>=0.3.10
 pillow>=10.0
+numpy>=1.26  # table reconstruction (goengine/extraction/tables.py)
 
 pytest>=8.3

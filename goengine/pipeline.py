@@ -16,10 +16,12 @@ from pathlib import Path
 
 from . import acquisition, audit, registry, repository
 from .certification import categorize
+from .db import DatabaseError
 from .config import Settings
 from .discovery import crawler
 from .extraction import metadata as meta
 from .extraction import ocr as ocrengine
+from .extraction import tables as tableengine
 from .extraction import text as textengine
 from .fetching import Fetcher
 
@@ -131,6 +133,16 @@ def parse_document(
                     detail={"error": str(exc)},
                 )
 
+    # BP05: table structure comes from the page image, so it is read while the
+    # PDF is at hand. A failure here never blocks extraction: the order is
+    # simply processed without table structure, and that is recorded.
+    if enable_ocr or precomputed_ocr is not None:
+        try:
+            tableengine.apply_to_extraction(conn, extraction_id, repository.ensure_file_on_disk(settings, conn, document_id))
+        except Exception as exc:
+            audit.record(conn, action="extraction.tables_failed", entity_type="extraction", entity_id=extraction_id,
+                         detail={"error": f"{type(exc).__name__}: {exc}"[:300]})
+
     # Language/category identification (Module 2 + 5) runs on the final
     # merged text -- digital or OCR'd, whichever applies per page -- and
     # completes before metadata extraction, per the governance rule that
@@ -188,7 +200,7 @@ def run_parsing(
                 conn, settings, document_id, preferred_backend=preferred_backend
             )
             report.succeeded += 1
-        except (textengine.ExtractionError, LookupError, sqlite3.Error) as exc:
+        except (textengine.ExtractionError, LookupError, DatabaseError) as exc:
             report.note_failure(f"document {document_id}: {exc}")
             audit.record(
                 conn,

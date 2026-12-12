@@ -1,0 +1,116 @@
+"""Record-level publication lifecycle (BP02).
+
+Lifecycle:  pending -> approved (unpublished) -> [publication eligible] -> published
+            pending -> rejected -> (controlled re-open) -> pending
+            published -> withdrawn
+
+Approval records a human decision only. Publication is a separate, explicit,
+audited action that re-checks eligibility at the moment it runs. Public
+queries filter on `publication_status = 'published'` (see public.py).
+Nothing here ever deletes a record, a field, a candidate or an audit event.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from typing import Any
+
+from . import assessment, audit
+from .db import utcnow
+from .review import STATUS_APPROVED, STATUS_PENDING, STATUS_REJECTED
+
+UNPUBLISHED = "unpublished"
+PUBLISHED = "published"
+WITHDRAWN = "withdrawn"
+
+
+class PublicationError(ValueError):
+    pass
+
+
+def eligibility(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
+    """Publication-eligibility policy check (read-only, freshly computed).
+
+    blockers: must be empty to publish. warnings: shown on the confirmation
+    step and recorded in the audit event; a human publisher may proceed."""
+    row = conn.execute("SELECT status, publication_status FROM go_records WHERE id = ?", (record_id,)).fetchone()
+    if row is None:
+        raise LookupError(f"no record {record_id}")
+    blockers: list[dict] = []
+    warnings: list[dict] = []
+    if row["status"] != STATUS_APPROVED:
+        blockers.append({"code": "NOT_APPROVED", "message": f"record is {row['status']}, not approved"})
+        return {"eligible": False, "blockers": blockers, "warnings": warnings, "publication_status": row["publication_status"]}
+    a = assessment.current(conn, record_id)
+    if a["document_type"] not in assessment.GO_FAMILY:
+        blockers.append({"code": "DOCUMENT_TYPE", "message": f"document type is {a['document_type']}"})
+    for r in a["reasons"]:
+        if r["severity"] in ("block", "missing", "duplicate"):
+            blockers.append({"code": r["code"], "message": r["message"], "field": r.get("field"), "page": r.get("page")})
+        elif r["severity"] == "warn":
+            warnings.append({"code": r["code"], "message": r["message"], "field": r.get("field"), "page": r.get("page")})
+    return {"eligible": not blockers, "blockers": blockers, "warnings": warnings,
+            "publication_status": row["publication_status"], "document_type": a["document_type"],
+            "recommendation": a["recommendation"]}
+
+
+def publish(conn: sqlite3.Connection, record_id: int, *, publisher: str, note: str | None = None,
+            confirmed: bool = False) -> None:
+    if not publisher:
+        raise PublicationError("a publisher identity is required")
+    if not confirmed:
+        raise PublicationError("publication requires explicit confirmation of the summary")
+    e = eligibility(conn, record_id)
+    row = conn.execute("SELECT publication_status FROM go_records WHERE id = ?", (record_id,)).fetchone()
+    if row["publication_status"] == PUBLISHED:
+        return  # idempotent: already published, no duplicate event
+    if not e["eligible"]:
+        raise PublicationError("not publication-eligible: " + "; ".join(b["code"] for b in e["blockers"]))
+    conn.execute(
+        "UPDATE go_records SET publication_status = 'published', published_at = ?, published_by = ?, "
+        "publication_note = ?, withdrawn_at = NULL, withdrawn_by = NULL, withdrawn_reason = NULL WHERE id = ?",
+        (utcnow(), publisher, note, record_id),
+    )
+    audit.record(
+        conn, action="record.published", entity_type="go_record", entity_id=record_id, actor=publisher,
+        field_name="publication_status", before_value=row["publication_status"], after_value=PUBLISHED,
+        detail={"note": note, "warnings_acknowledged": [w["code"] for w in e["warnings"]]},
+    )
+
+
+def withdraw(conn: sqlite3.Connection, record_id: int, *, actor: str, reason: str) -> None:
+    if not actor:
+        raise PublicationError("an actor identity is required")
+    if not reason or not reason.strip():
+        raise PublicationError("a withdrawal reason is required")
+    row = conn.execute("SELECT publication_status FROM go_records WHERE id = ?", (record_id,)).fetchone()
+    if row is None:
+        raise LookupError(f"no record {record_id}")
+    if row["publication_status"] != PUBLISHED:
+        raise PublicationError("only a published record can be withdrawn")
+    conn.execute(
+        "UPDATE go_records SET publication_status = 'withdrawn', withdrawn_at = ?, withdrawn_by = ?, "
+        "withdrawn_reason = ? WHERE id = ?",
+        (utcnow(), actor, reason.strip(), record_id),
+    )
+    audit.record(
+        conn, action="record.withdrawn", entity_type="go_record", entity_id=record_id, actor=actor,
+        field_name="publication_status", before_value=PUBLISHED, after_value=WITHDRAWN, detail={"reason": reason.strip()},
+    )
+
+
+def reopen_rejected(conn: sqlite3.Connection, record_id: int, *, actor: str, reason: str) -> None:
+    """Controlled re-open of a rejected record into the pending queue. Rejection
+    history stays in the audit trail; the reason, actor and time of the
+    re-open are recorded."""
+    if not actor or not reason or not reason.strip():
+        raise PublicationError("actor and reason are required to re-open a rejected record")
+    row = conn.execute("SELECT status FROM go_records WHERE id = ?", (record_id,)).fetchone()
+    if row is None:
+        raise LookupError(f"no record {record_id}")
+    if row["status"] != STATUS_REJECTED:
+        raise PublicationError("only a rejected record can be re-opened")
+    conn.execute("UPDATE go_records SET status = 'pending' WHERE id = ?", (record_id,))
+    audit.record(conn, action="record.reopened", entity_type="go_record", entity_id=record_id, actor=actor,
+                 field_name="status", before_value=STATUS_REJECTED, after_value=STATUS_PENDING,
+                 detail={"reason": reason.strip()})

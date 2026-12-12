@@ -129,7 +129,7 @@ def pending_recovery_summary(conn: sqlite3.Connection) -> dict:
     recovered_today_row = conn.execute(
         """
         SELECT COUNT(DISTINCT extraction_id) AS n FROM ocr_runs
-         WHERE source = 'local_agent' AND substr(ran_at, 1, 10) = date('now')
+         WHERE source = 'local_agent' AND substr(ran_at, 1, 10) = to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD')
         """
     ).fetchone()
     recovered_total_row = conn.execute(

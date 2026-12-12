@@ -52,6 +52,12 @@ def reset_for_production(conn: sqlite3.Connection, *, actor: str) -> dict:
     _delete("escalations")
     _delete("go_field_candidates")
     _delete("go_fields")
+    # BP02 derived data (assessments, cited GOs, jurisdiction, finance).
+    _delete("record_assessments")
+    _delete("go_references")
+    _delete("go_financial_entries")
+    _delete("go_jurisdiction_districts")
+    _delete("go_jurisdiction")
 
     # Accuracy/benchmark history over documents about to lose their records.
     # (golden_documents/golden_annotations are append-only by schema design

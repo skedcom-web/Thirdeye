@@ -54,13 +54,54 @@ def _print_table(headers: list[str], rows: list[list[str]]) -> None:
 # Commands
 # ---------------------------------------------------------------------------
 def cmd_init(args: argparse.Namespace) -> int:
+    """Fresh installation: apply schema migrations, then seed. Never run this
+    before importing existing production data (the import brings the real
+    rows); use `thirdeye migrate up` alone for that."""
+    from . import migrations, seed
+    from .db import connect
+
     settings = _settings(args)
-    with session(settings) as conn:
-        ids = registry.seed(conn) if not args.no_seed else []
-    print(f"Initialised database at {settings.db_path}")
+    settings.ensure_dirs()
+    import psycopg
+
+    with psycopg.connect(migrations.migration_url(), autocommit=True) as raw:
+        done = migrations.up(raw)
+    print(f"Schema migrations applied: {len(done)} (head V{migrations.head():03d})")
+    conn = connect(settings)
+    try:
+        if args.no_seed:
+            seed.seed_defaults(conn)
+        else:
+            seed.seed_all(conn)
+        n = conn.execute("SELECT COUNT(*) AS n FROM sources").fetchone()["n"]
+    finally:
+        conn.close()
     print(f"Document repository    {settings.repository_dir}")
-    if ids:
-        print(f"Seeded {len(ids)} official sources (thirdeye sources list)")
+    print(f"Sources registered     {n}")
+    return 0
+
+
+def cmd_migrate(args: argparse.Namespace) -> int:
+    from . import migrations
+
+    return migrations.main([args.action])
+
+
+def cmd_seed(args: argparse.Namespace) -> int:
+    """Explicit one-off seeding of a FRESH database (see goengine/seed.py)."""
+    from . import seed
+
+    with session(_settings(args)) as conn:
+        existing = conn.execute("SELECT COUNT(*) AS n FROM go_records").fetchone()["n"]
+        if existing and not args.force:
+            print("refusing: this database already holds GO records (use --force to seed anyway)")
+            return 1
+        if args.defaults_only:
+            seed.seed_defaults(conn)
+        else:
+            seed.seed_all(conn)
+        n = conn.execute("SELECT COUNT(*) AS n FROM sources").fetchone()["n"]
+    print(f"Seed complete; sources registered: {n}")
     return 0
 
 
@@ -194,44 +235,74 @@ def _department_source_ids(conn, departments: list[str]) -> list[int]:
     ]
 
 
+def _record_fetch_policy(settings: Settings, fetcher, stop=None) -> None:
+    """Audit every robots.txt decision of this run (host, HTTP status, rule,
+    SHA-256 of the file, Crawl-delay) and, if the run was stopped by a policy
+    violation in strict mode, the stop itself."""
+    from . import audit
+    from .config import approved_host_suffixes
+
+    with session(settings) as conn:
+        for d in getattr(fetcher, "robots_log", []):
+            audit.record(conn, action="robots.checked", entity_type="host", actor="acquisition",
+                         detail={"host": d.host, "robots_url": d.robots_url, "status": d.status,
+                                 "rule": d.rule, "sha256": d.sha256, "crawl_delay": d.crawl_delay,
+                                 "allowed_host_suffixes": list(approved_host_suffixes())})
+        if stop is not None:
+            audit.record(conn, action="acquisition.policy_stop", entity_type="url", actor="acquisition",
+                         detail={"reason": stop.reason, "url": stop.url,
+                                 "allowed_host_suffixes": list(approved_host_suffixes())})
+
+
 def cmd_run(args: argparse.Namespace) -> int:
+    from .fetching import PolicyStop
+
     settings = _settings(args)
     fetcher = HttpFetcher()
     try:
-        with session(settings) as conn:
-            if args.department:
-                source_ids = _department_source_ids(conn, args.department)
-                if not source_ids:
-                    print(f"No active sources match department(s): {', '.join(args.department)}", file=sys.stderr)
-                    return 2
-                reports = [
-                    pipeline.run_all(
-                        conn, settings, fetcher,
-                        only_due=not args.force, source_id=sid,
-                        max_pages=args.max_pages, limit=args.limit,
-                    )
-                    for sid in source_ids
-                ]
-                new_documents = sum(r.new_documents for r in reports)
-                crawl_count = sum(len(r.crawl) for r in reports)
-                download_succeeded = sum(r.download.succeeded for r in reports)
-                download_processed = sum(r.download.processed for r in reports)
-                parse_succeeded = sum(r.parse.succeeded for r in reports)
-                parse_processed = sum(r.parse.processed for r in reports)
-                errors = [e for r in reports for e in (r.download.errors + r.parse.errors)]
-            else:
-                report = pipeline.run_all(
-                    conn, settings, fetcher,
-                    only_due=not args.force, source_id=args.source_id,
-                    max_pages=args.max_pages, limit=args.limit,
-                )
-                new_documents = report.new_documents
-                crawl_count = len(report.crawl)
-                download_succeeded, download_processed = report.download.succeeded, report.download.processed
-                parse_succeeded, parse_processed = report.parse.succeeded, report.parse.processed
-                errors = report.download.errors + report.parse.errors
+        return _cmd_run(args, settings, fetcher)
+    except PolicyStop as stop:
+        print(f"STOPPED by policy: {stop.reason}: {stop.url}", file=sys.stderr)
+        _record_fetch_policy(settings, fetcher, stop)
+        return 3
     finally:
         fetcher.close()
+
+
+def _cmd_run(args: argparse.Namespace, settings: Settings, fetcher) -> int:
+    with session(settings) as conn:
+        if args.department:
+            source_ids = _department_source_ids(conn, args.department)
+            if not source_ids:
+                print(f"No active sources match department(s): {', '.join(args.department)}", file=sys.stderr)
+                return 2
+            reports = [
+                pipeline.run_all(
+                    conn, settings, fetcher,
+                    only_due=not args.force, source_id=sid,
+                    max_pages=args.max_pages, limit=args.limit,
+                )
+                for sid in source_ids
+            ]
+            new_documents = sum(r.new_documents for r in reports)
+            crawl_count = sum(len(r.crawl) for r in reports)
+            download_succeeded = sum(r.download.succeeded for r in reports)
+            download_processed = sum(r.download.processed for r in reports)
+            parse_succeeded = sum(r.parse.succeeded for r in reports)
+            parse_processed = sum(r.parse.processed for r in reports)
+            errors = [e for r in reports for e in (r.download.errors + r.parse.errors)]
+        else:
+            report = pipeline.run_all(
+                conn, settings, fetcher,
+                only_due=not args.force, source_id=args.source_id,
+                max_pages=args.max_pages, limit=args.limit,
+            )
+            new_documents = report.new_documents
+            crawl_count = len(report.crawl)
+            download_succeeded, download_processed = report.download.succeeded, report.download.processed
+            parse_succeeded, parse_processed = report.parse.succeeded, report.parse.processed
+            errors = report.download.errors + report.parse.errors
+    _record_fetch_policy(settings, fetcher)
 
     print(f"Discovery : {new_documents} new document(s) across {crawl_count} source(s)")
     print(f"Download  : {download_succeeded}/{download_processed} ok")
@@ -312,7 +383,18 @@ def _sync_documents(
             (document_id,),
         ).fetchone()
         ocr_pages_payload: list[dict] = []
+        ocr_languages = ""
+        ocr_engine_version = ""
+        ocr_dpi = ""
         if extraction is not None:
+            run = conn.execute(
+                "SELECT languages, engine_version, log FROM ocr_runs WHERE extraction_id = ? AND source = 'server' "
+                "ORDER BY id DESC LIMIT 1", (extraction["id"],),
+            ).fetchone()
+            if run is not None:
+                ocr_languages = run["languages"] or ""
+                ocr_engine_version = run["engine_version"] or ""
+                ocr_dpi = next((ln.split("=", 1)[1] for ln in (run["log"] or "").splitlines() if ln.startswith("dpi=")), "")
             ocr_rows = conn.execute(
                 """
                 SELECT op.page_number, op.text, op.mean_word_confidence
@@ -341,6 +423,10 @@ def _sync_documents(
             "source_url": row["source_url"],
             "file_name": row["file_name"],
             "ocr_pages": ocr_pages_payload,
+            # BP02: OCR provenance must survive the agent -> app hop.
+            "ocr_languages": ocr_languages,
+            "ocr_engine_version": ocr_engine_version,
+            "ocr_dpi": ocr_dpi,
         }
         file_path = repository.absolute_path(settings, row["stored_path"])
         failed = False
@@ -1041,6 +1127,19 @@ def cmd_agent_daemon(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_backfill_bp02(args: argparse.Namespace) -> int:
+    from . import backfill_bp02
+
+    settings = _settings(args)
+    with session(settings) as conn:
+        result = backfill_bp02.backfill(conn, dry_run=args.dry_run)
+    print(f"backfill-bp02 ({'dry run' if args.dry_run else 'applied'}): "
+          f"{len(result['processed'])} processed, {len(result['skipped'])} skipped")
+    for rid, why in result["skipped"]:
+        print(f"  skipped record {rid}: {why}")
+    return 0
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     settings = _settings(args)
     with session(settings) as conn:
@@ -1576,9 +1675,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("init", help="create the database and seed official sources")
+    p = sub.add_parser("init", help="fresh install: apply schema migrations and seed official sources")
     p.add_argument("--no-seed", action="store_true", help="skip the seed source list")
     p.set_defaults(func=cmd_init)
+
+    p = sub.add_parser("migrate", help="explicit schema migrations (status | up | verify)")
+    p.add_argument("action", choices=["status", "up", "verify"])
+    p.set_defaults(func=cmd_migrate)
+
+    p = sub.add_parser("seed", help="seed a FRESH database (TN geography, official sources, defaults)")
+    p.add_argument("--defaults-only", action="store_true", help="only system defaults")
+    p.add_argument("--force", action="store_true", help="seed even if GO records exist")
+    p.set_defaults(func=cmd_seed)
 
     p = sub.add_parser(
         "backfill-identity",
@@ -1674,6 +1782,10 @@ def build_parser() -> argparse.ArgumentParser:
                         "instead of running forever (default: 3). Pass 0 to disable and poll forever until "
                         "Ctrl+C, like a persistent watcher.")
     p.set_defaults(func=cmd_agent_daemon)
+
+    p = sub.add_parser("backfill-bp02", help="BP02: add structured jurisdiction/finance/references and an assessment to records extracted earlier (additive; no review or publication state is touched)")
+    p.add_argument("--dry-run", action="store_true")
+    p.set_defaults(func=cmd_backfill_bp02)
 
     # review
     p = sub.add_parser("status", help="pipeline counts")

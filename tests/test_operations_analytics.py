@@ -1,6 +1,6 @@
 """Phase 3.6 Initiative B/C -- Repository Analytics Center + homepage stats.
 
-"Published" always means status='approved', off go_records.reviewed_at --
+"Published" means record-level publication (approved AND published), dated by published_at --
 every number here is checked against data whose publication state and
 timing is fully controlled, not assumed."""
 
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pytest
 
+from conftest import approve_and_publish  # noqa: E402
 from goengine import review
 from goengine.db import utcnow
 from goengine.operations import analytics
@@ -31,8 +32,8 @@ def test_repository_analytics_totals_with_nothing_published(conn, settings, reco
 
 
 def test_repository_analytics_totals_after_publishing(conn, settings, records):
-    review.approve(conn, records[0], reviewer="admin")
-    review.approve(conn, records[1], reviewer="admin")
+    approve_and_publish(conn, records[0], reviewer="admin")
+    approve_and_publish(conn, records[1], reviewer="admin")
 
     totals = analytics.repository_analytics(conn, settings)["totals"]
     assert totals["total_published"] == 2
@@ -44,10 +45,10 @@ def test_repository_analytics_totals_after_publishing(conn, settings, records):
 
 
 def test_published_since_boundary_excludes_older_records(conn, settings, records):
-    review.approve(conn, records[0], reviewer="admin")
-    # Backdate the approval to well outside any rolling/calendar window.
+    approve_and_publish(conn, records[0], reviewer="admin")
+    # Backdate the publication (not the approval) outside any rolling/calendar window.
     conn.execute(
-        "UPDATE go_records SET reviewed_at = '2000-01-01T00:00:00+00:00' WHERE id = ?", (records[0],)
+        "UPDATE go_records SET published_at = '2000-01-01T00:00:00+00:00' WHERE id = ?", (records[0],)
     )
     totals = analytics.repository_analytics(conn, settings)["totals"]
     assert totals["total_published"] == 1  # still published overall
@@ -58,8 +59,8 @@ def test_published_since_boundary_excludes_older_records(conn, settings, records
 
 
 def test_department_analytics_reports_go_count_and_growth_trend(conn, settings, records):
-    review.approve(conn, records[0], reviewer="admin")
-    review.approve(conn, records[1], reviewer="admin")
+    approve_and_publish(conn, records[0], reviewer="admin")
+    approve_and_publish(conn, records[1], reviewer="admin")
 
     by_department = {row["department"]: row for row in analytics.department_analytics(conn, settings)}
     # source_id's department is "All Departments" (see conftest.py).
@@ -81,7 +82,7 @@ def test_department_analytics_zero_count_for_unpublished_department(conn, settin
 
 def test_year_analytics_groups_by_year_and_department_distribution(conn, settings, records):
     for record_id in records:
-        review.approve(conn, record_id, reviewer="admin")
+        approve_and_publish(conn, record_id, reviewer="admin")
 
     by_year = {row["year"]: row for row in analytics.year_analytics(conn)}
     # sampledata's 3 GOs span 2026-01, 2026-02, 2026-03 -- all the same year.
@@ -98,7 +99,7 @@ def test_homepage_statistics_with_nothing_published(conn, settings, records):
 
 
 def test_homepage_statistics_after_publishing(conn, settings, records):
-    review.approve(conn, records[0], reviewer="admin")
+    approve_and_publish(conn, records[0], reviewer="admin")
     stats = analytics.homepage_statistics(conn)
     assert stats["total_published"] == 1
     assert stats["departments_covered"] == 1

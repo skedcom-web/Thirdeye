@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from conftest import approve_and_publish  # noqa: E402
 import pytest
 from fastapi.testclient import TestClient
 
@@ -27,7 +28,7 @@ def _all_record_ids(conn) -> list[int]:
 def _approve_all(conn, record_ids=None) -> list[int]:
     ids = record_ids if record_ids is not None else _all_record_ids(conn)
     for record_id in ids:
-        review.approve(conn, record_id, reviewer="tester")
+        approve_and_publish(conn, record_id, reviewer="tester")
     return ids
 
 
@@ -66,7 +67,7 @@ def test_area_summary_none_when_nothing_approved(conn, parsed_documents):
 
 def test_area_summary_excludes_pending_records(conn, parsed_documents):
     ids = _all_record_ids(conn)
-    review.approve(conn, ids[0], reviewer="tester")
+    approve_and_publish(conn, ids[0], reviewer="tester")
     # ids[1:] remain pending.
     summary = intelligence.area_summary(conn)
     assert summary["government_initiatives"] == 1
@@ -221,7 +222,7 @@ def test_timeline_feed_empty_when_nothing_approved(conn, parsed_documents):
 # ---------------------------------------------------------------------------
 def test_district_ranking_only_includes_districts_with_approved_records(conn, parsed_documents):
     ids = _all_record_ids(conn)
-    review.approve(conn, ids[0], reviewer="tester")  # only one district gets approved
+    approve_and_publish(conn, ids[0], reviewer="tester")  # only one district gets approved
     ranking = intelligence.district_ranking(conn)
     assert len(ranking) == 1
     assert ranking[0]["district"] == _district_of(conn, ids[0])

@@ -1,0 +1,56 @@
+﻿== 2026-12-11T19:17:55.9534292+05:30 PILOT RUN (Sitha approval 19:04 IST): agent container, THIRDEYE_ALLOWED_HOST_SUFFIXES=tn.gov.in, THIRDEYE_STOP_ON_POLICY_VIOLATION=1, robots.txt enforced
+command: docker compose -p thirdeye -f compose.yaml -f compose.local.yaml --profile agent run --rm -e THIRDEYE_ALLOWED_HOST_SUFFIXES=tn.gov.in -e THIRDEYE_STOP_ON_POLICY_VIOLATION=1 agent python -m goengine.cli run --source-id 4 --force --max-pages 1 --limit 15
+exit=0 elapsed=178s
+robots.txt www.tn.gov.in: status=404 rule=allow-all (404/410) sha256=None crawl_delay=None
+robots.txt cms.tn.gov.in: status=404 rule=allow-all (404/410) sha256=None crawl_delay=None
+Multiple definitions in dictionary at byte 0xba23b for key /Info
+Multiple definitions in dictionary at byte 0xba248 for key /Info
+Multiple definitions in dictionary at byte 0xba255 for key /Info
+Multiple definitions in dictionary at byte 0x32503 for key /Info
+Multiple definitions in dictionary at byte 0x32510 for key /Info
+Multiple definitions in dictionary at byte 0x3251d for key /Info
+Multiple definitions in dictionary at byte 0x117b97 for key /Info
+Multiple definitions in dictionary at byte 0x117ba4 for key /Info
+Multiple definitions in dictionary at byte 0x117bb1 for key /Info
+Multiple definitions in dictionary at byte 0x3b3ee for key /Info
+Multiple definitions in dictionary at byte 0x3b3fb for key /Info
+Multiple definitions in dictionary at byte 0x3b408 for key /Info
+Multiple definitions in dictionary at byte 0x1d1013 for key /Info
+Multiple definitions in dictionary at byte 0x1d1020 for key /Info
+Multiple definitions in dictionary at byte 0x1d102d for key /Info
+Multiple definitions in dictionary at byte 0x2136a for key /Info
+Multiple definitions in dictionary at byte 0x21377 for key /Info
+Multiple definitions in dictionary at byte 0x21384 for key /Info
+Multiple definitions in dictionary at byte 0x1b52ba for key /Info
+Multiple definitions in dictionary at byte 0x1b52c6 for key /Info
+Multiple definitions in dictionary at byte 0x1b52d2 for key /Info
+Multiple definitions in dictionary at byte 0x1b0bc6 for key /Info
+Multiple definitions in dictionary at byte 0x1b0bd3 for key /Info
+Multiple definitions in dictionary at byte 0x1b0be0 for key /Info
+Discovery : 160 new document(s) across 1 source(s)
+Download  : 15/15 ok
+Parse     : 15/15 ok
+
+
+== 2026-12-11T19:21:38.2806604+05:30 SYNC agent -> app: docker compose ... --profile agent run --rm agent python -m goengine.cli sync --server-url http://app:8000 --source-id 4
+exit=0 elapsed=17s
+  DOCUMENT                  STATUS  SERVER RECORD ID  ERROR
+  ------------------------  ------  ----------------  -----
+  tamilthaivazhthusong.pdf  synced  1                      
+  GO-427-unknown.pdf        synced  2                      
+  GO-425-unknown.pdf        synced  3                      
+  GO-424-unknown.pdf        synced  4                      
+  GO-423-unknown.pdf        synced  5                      
+  GO-426-unknown.pdf        synced  6                      
+  GO-416-unknown.pdf        synced  7                      
+  GO-1232-unknown.pdf       synced  8                      
+  GO-339-unknown.pdf        synced  9                      
+  GO-338-unknown.pdf        synced  10                     
+  GO-336-unknown.pdf        synced  11                     
+  GO-335-unknown.pdf        synced  12                     
+  GO-331-unknown.pdf        synced  13                     
+  GO-333-unknown.pdf        synced  14                     
+  GO-332-unknown.pdf        synced  15                     
+
+15/15 synced
+

@@ -18,7 +18,7 @@ from fastapi import FastAPI, Form, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from .. import audit, intelligence, pipeline, public, registry, repository, review
+from .. import assessment, audit, intelligence, pipeline, public, record_publication, registers, registry, repository, review
 from ..certification import calibration as calib
 from ..certification import categorize
 from ..certification import failures as failure_intel
@@ -28,6 +28,7 @@ from ..config import COOKIE_SECURE, Settings
 from ..db import init_db
 from ..discovery import crawler
 from ..extraction import metadata as meta
+from ..extraction import tables as tableengine
 from ..extraction.text import load_pages
 from ..fetching import FetchError
 from ..operations import auth
@@ -45,6 +46,7 @@ from .deps import (
     RequireCertify,
     RequireCitizen,
     RequireEscalate,
+    RequirePublish,
     RequireReview,
     SESSION_COOKIE,
     STATIC_DIR,
@@ -53,6 +55,62 @@ from .deps import (
     get_fetcher,
     templates,
 )
+
+
+def _jurisdiction_conditions(conn: sqlite3.Connection, record_id: int) -> list:
+    row = conn.execute("SELECT conditions FROM go_jurisdiction WHERE record_id = ?", (record_id,)).fetchone()
+    return json.loads(row["conditions"]) if row is not None and row["conditions"] else []
+
+
+def _financial_view(conn: sqlite3.Connection, record_id: int) -> dict:
+    """BP04: financial facts with their decoded details, and what each empty
+    optional field actually means (never a bare "not found")."""
+    facts = [dict(r) for r in conn.execute(
+        "SELECT * FROM go_financial_entries WHERE record_id = ? ORDER BY id", (record_id,)).fetchall()]
+    for f in facts:
+        f["details"] = json.loads(f["details"] or "{}")
+    operative = next((f for f in facts if f["is_operative"]), None)
+    label = {"APPROVED_ALLOCATION": "approved allocation", "SANCTIONED_AMOUNT": "sanctioned amount",
+             "PROPOSED_AMOUNT": "proposed amount"}.get(operative["role_type"] if operative else None, "operative amount")
+    jur = conn.execute("SELECT jurisdiction_type FROM go_jurisdiction WHERE record_id = ?", (record_id,)).fetchone()
+    jtype = jur["jurisdiction_type"] if jur is not None else None
+    own = [f for f in facts if f["details"].get("current_order", True)
+           and f["role_type"] in ("SANCTIONED_AMOUNT", "APPROVED_ALLOCATION", "PROPOSED_AMOUNT", "ESTIMATED_EXPENDITURE", "UNKNOWN")]
+    budget = ("AMBIGUOUS", "Several amounts compete; none is selected. See Financial entries.") if own else \
+             ("NOT_STATED", "The order states no allocation of its own.")
+    district = {
+        "MULTI_DISTRICT": ("NOT_APPLICABLE", "Several districts apply, so no single district field. See Jurisdiction."),
+        "STATEWIDE": ("NOT_APPLICABLE", "Statewide, so no single district field. See Jurisdiction."),
+    }.get(jtype, ("UNKNOWN", "The order does not establish which district applies."))
+    return {"facts": facts, "budget_label": label,
+            "empty_status": {"budget": budget, "district": district,
+                             "scheme_name": ("NOT_STATED", "No scheme is named."),
+                             "programme_name": ("NOT_STATED", "No specific programme is named.")}}
+
+
+def _understanding_view(conn: sqlite3.Connection, record_id: int) -> dict:
+    """BP05: what the order does, and its reconstructed tables as grids."""
+    row = conn.execute("SELECT payload FROM record_understanding WHERE record_id = ? ORDER BY id DESC LIMIT 1", (record_id,)).fetchone()
+    data = json.loads(row["payload"]) if row is not None else None
+    grids = []
+    stored = conn.execute(
+        "SELECT t.structure FROM extraction_tables t JOIN go_records r ON r.extraction_id = t.extraction_id"
+        " WHERE r.id = ? ORDER BY t.page_number, t.table_index", (record_id,)).fetchall()
+    for found in stored:
+        table = json.loads(found["structure"])
+        rows: dict[int, list] = {}
+        for cell in table["cells"]:
+            rows.setdefault(cell["row"], []).append(cell)
+        grids.append({**table, "rows": [sorted(rows[k], key=lambda c: c["col"]) for k in sorted(rows)],
+                      "uncertain_cells": sum(c["uncertain"] for c in table["cells"])})
+    added = {(m["page"], m["office"]) for t in (data or {}).get("committees") or [] for m in t["members"] if m.get("added_by_this_order")}
+    for grid in grids:
+        for cells in grid["rows"]:
+            text = " ".join(" ".join(c["text"].split()) for c in cells)
+            if any(page == grid["page"] and office in text for page, office in added):
+                for c in cells:
+                    c["highlight"] = True
+    return {"data": data, "tables": grids}
 
 
 def _record_error_redirect(record_id: int, message: str) -> RedirectResponse:
@@ -156,6 +214,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = resolved
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.add_middleware(VisitorCookieMiddleware)
+
+    # -----------------------------------------------------------------------
+    # Container readiness probe (Docker HEALTHCHECK / compose healthcheck).
+    # Unauthenticated on purpose, so it reveals nothing beyond ok/error: the
+    # detailed, login-only view stays at /api/health.
+    # -----------------------------------------------------------------------
+    @app.get("/healthz")
+    def healthz(request: Request):
+        import tempfile
+
+        from .. import migrations, pg
+        from ..db import _database_url
+
+        current = request.app.state.settings
+        try:
+            # A direct (unpooled) probe with a short connect timeout, so a
+            # down database answers 503 quickly instead of waiting on the pool.
+            probe = pg.connect_url(_database_url(current), pooled=False)
+            try:
+                probe.execute("SELECT 1").fetchone()
+                # Real readiness: the schema this code expects, not merely an
+                # open port or a reachable server.
+                migrations.assert_at_head(probe)
+            finally:
+                probe.close()
+            current.repository_dir.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=current.repository_dir, prefix=".healthz-"):
+                pass
+        except Exception:
+            return JSONResponse({"status": "error"}, status_code=503)
+        return JSONResponse({"status": "ok"})
 
     # -----------------------------------------------------------------------
     # Module 11 -- Auth: first-run setup, login, logout
@@ -818,8 +907,126 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # Phase 3.9 Initiatives 6 & 7 -- only meaningful once published.
                 "revision_editable_fields": ops_republish.EDITABLE_FIELDS,
                 "revisions": ops_republish.revision_history(conn, record_id),
+                # BP02
+                "assessment": assessment.current(conn, record_id),
+                "jurisdiction": conn.execute("SELECT * FROM go_jurisdiction WHERE record_id = ?", (record_id,)).fetchone(),
+                "jurisdiction_conditions": _jurisdiction_conditions(conn, record_id),
+                "finance": _financial_view(conn, record_id),
+                "understanding": _understanding_view(conn, record_id),
+                "jurisdiction_districts": conn.execute(
+                    "SELECT jd.* FROM go_jurisdiction_districts jd JOIN go_jurisdiction j ON j.id = jd.jurisdiction_id "
+                    "WHERE j.record_id = ? ORDER BY jd.district", (record_id,)).fetchall(),
+                "financial_entries": conn.execute(
+                    "SELECT * FROM go_financial_entries WHERE record_id = ? ORDER BY is_operative DESC, id", (record_id,)).fetchall(),
+                "go_references": conn.execute("SELECT * FROM go_references WHERE record_id = ? ORDER BY id", (record_id,)).fetchall(),
+                "publication": record_publication.eligibility(conn, record_id),
+                "pub_row": conn.execute(
+                    "SELECT publication_status, published_at, published_by, withdrawn_at, withdrawn_by, withdrawn_reason "
+                    "FROM go_records WHERE id = ?", (record_id,)).fetchone(),
+                "can_publish": current_user.has_permission(auth.PERM_PUBLISH),
+                "field_status_values": review.NON_VALUE_STATUSES,
             },
         )
+
+    # -----------------------------------------------------------------------
+    # BP02: publication lifecycle (approval never publishes)
+    # -----------------------------------------------------------------------
+    @app.get("/records/{record_id}/publish", response_class=HTMLResponse)
+    def publish_confirm_page(request: Request, record_id: int, conn: Conn, current_user: RequirePublish):
+        try:
+            summary = review.get_summary(conn, record_id)
+            elig = record_publication.eligibility(conn, record_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return templates.TemplateResponse(request, "publish_confirm.html", {
+            "record": summary, "elig": elig, "current_user": current_user,
+            "refs": conn.execute("SELECT * FROM go_references WHERE record_id = ?", (record_id,)).fetchall(),
+        })
+
+    @app.post("/records/{record_id}/publish")
+    def post_publish(record_id: int, conn: Conn, current_user: RequirePublish,
+                     note: Annotated[str | None, Form()] = None, confirm: Annotated[str | None, Form()] = None):
+        try:
+            record_publication.publish(conn, record_id, publisher=current_user.username, note=note,
+                                       confirmed=bool(confirm))
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except record_publication.PublicationError as exc:
+            return _record_error_redirect(record_id, str(exc))
+        return RedirectResponse(f"/records/{record_id}", status_code=303)
+
+    @app.post("/records/{record_id}/withdraw")
+    def post_withdraw(record_id: int, conn: Conn, current_user: RequirePublish, reason: Annotated[str, Form()] = ""):
+        try:
+            record_publication.withdraw(conn, record_id, actor=current_user.username, reason=reason)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except record_publication.PublicationError as exc:
+            return _record_error_redirect(record_id, str(exc))
+        return RedirectResponse(f"/records/{record_id}", status_code=303)
+
+    @app.post("/records/{record_id}/reopen")
+    def post_reopen(record_id: int, conn: Conn, current_user: RequirePublish, reason: Annotated[str, Form()] = ""):
+        try:
+            record_publication.reopen_rejected(conn, record_id, actor=current_user.username, reason=reason)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except record_publication.PublicationError as exc:
+            return _record_error_redirect(record_id, str(exc))
+        return RedirectResponse(f"/records/{record_id}", status_code=303)
+
+    @app.post("/records/{record_id}/fields/{field_name}/accept")
+    def post_accept_field(record_id: int, field_name: str, conn: Conn, current_user: RequireReview):
+        try:
+            review.accept_field(conn, record_id, field_name, reviewer=current_user.username)
+            assessment.assess_and_store(conn, record_id, actor=current_user.username)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except review.ReviewError as exc:
+            return _record_error_redirect(record_id, str(exc))
+        return RedirectResponse(f"/records/{record_id}", status_code=303)
+
+    @app.post("/records/{record_id}/fields/{field_name}/status")
+    def post_field_status(record_id: int, field_name: str, conn: Conn, current_user: RequireReview,
+                          status: Annotated[str, Form()], note: Annotated[str | None, Form()] = None):
+        try:
+            review.mark_field_status(conn, record_id, field_name, status, reviewer=current_user.username, note=note)
+            assessment.assess_and_store(conn, record_id, actor=current_user.username)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except review.ReviewError as exc:
+            return _record_error_redirect(record_id, str(exc))
+        return RedirectResponse(f"/records/{record_id}", status_code=303)
+
+    # -----------------------------------------------------------------------
+    # BP02: GO registers (staff only)
+    # -----------------------------------------------------------------------
+    @app.get("/ops/registers", response_class=HTMLResponse)
+    def go_registers(
+        request: Request, conn: Conn, current_user: LoggedIn, kind: str = "pending", q: str = "",
+        department: str = "", doc_type: str = "", jurisdiction: str = "", date_from: str = "", date_to: str = "",
+        status: str = "", publication: str = "", sort: str = "id", direction: str = "desc", page: int = 1,
+        page_size: int = 25,
+    ):
+        if kind not in registers.KINDS:
+            raise HTTPException(status_code=404, detail="no such register")
+        page_size = page_size if page_size in (10, 25, 50, 100) else 25
+        rows, total = registers.search(
+            conn, kind, q=q or None, department=department or None, doc_type=doc_type or None,
+            jurisdiction=jurisdiction or None, date_from=date_from or None, date_to=date_to or None,
+            status=status or None, publication=publication or None, sort=sort, desc=(direction != "asc"),
+            page=page, page_size=page_size, with_eligibility=(kind == "queue"),
+        )
+        return templates.TemplateResponse(request, "registers.html", {
+            "kinds": registers.KINDS, "kind": kind, "meta": registers.KINDS[kind], "counts": registers.counts(conn),
+            "rows": rows, "total": total, "page": max(1, page), "page_size": page_size,
+            "pages": max(1, (total + page_size - 1) // page_size), "options": registers.filter_options(conn),
+            "f": {"q": q, "department": department, "doc_type": doc_type, "jurisdiction": jurisdiction,
+                  "date_from": date_from, "date_to": date_to, "status": status, "publication": publication,
+                  "sort": sort, "direction": direction},
+            "current_user": current_user, "can_publish": current_user.has_permission(auth.PERM_PUBLISH),
+            "can_review": current_user.has_permission(auth.PERM_REVIEW_RECORDS),
+        })
 
     # -----------------------------------------------------------------------
     # The original PDF, served from the repository
@@ -847,6 +1054,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             headers={"content-disposition": f'{disposition}; filename="{safe_name}"'},
         )
 
+    @app.get("/records/{record_id}/tables/{page}/{index}/cells/{row}/{col}.png")
+    def table_cell_image(record_id: int, page: int, index: int, row: int, col: int, conn: Conn, config: Config,
+                         current_user: LoggedIn):
+        """BP05: the piece of the page a table value was read from."""
+        found = conn.execute(
+            "SELECT t.structure, r.document_id FROM extraction_tables t JOIN go_records r ON r.extraction_id = t.extraction_id"
+            " WHERE r.id = ? AND t.page_number = ? AND t.table_index = ?", (record_id, page, index)).fetchone()
+        if found is None:
+            raise HTTPException(status_code=404, detail="table not found")
+        table = json.loads(found["structure"])
+        cell = next((c for c in table["cells"] if c["row"] == row and c["col"] == col), None)
+        if cell is None:
+            raise HTTPException(status_code=404, detail="cell not found")
+        payload = repository.read_bytes(config, conn, found["document_id"])
+        if payload is None:
+            raise HTTPException(status_code=410, detail="file missing from repository")
+        return Response(content=tableengine.cell_image(payload, table, cell), media_type="image/png")
+
     @app.get("/documents/{document_id}/verify")
     def document_verify(document_id: int, conn: Conn, config: Config, current_user: LoggedIn):
         ok, message = repository.verify_document(config, conn, document_id)
@@ -870,6 +1095,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 conn, record_id, field_name, new_value.strip(),
                 reviewer=current_user.username, source_page=source_page, note=note,
             )
+            assessment.assess_and_store(conn, record_id, actor=current_user.username)
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except review.ReviewError as exc:
@@ -884,9 +1110,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         go_records row rather than mutating the old one, per the write-once
         pattern the rest of this schema follows. The old record is left
         exactly as it was; the reviewer lands on the new one."""
-        row = conn.execute("SELECT document_id FROM go_records WHERE id = ?", (record_id,)).fetchone()
+        row = conn.execute("SELECT document_id, status FROM go_records WHERE id = ?", (record_id,)).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="no such record")
+        # Reprocessing is non-destructive by design: it creates a NEW pending
+        # record and leaves this one (and any human corrections) untouched.
+        # BP02 makes the explicit request auditable.
+        audit.record(conn, action="record.reprocess_requested", entity_type="go_record", entity_id=record_id,
+                     actor=current_user.username, detail={"status": row["status"]})
         new_record_id = pipeline.parse_document(
             conn, config, int(row["document_id"]), actor=current_user.username,
         )
@@ -913,37 +1144,53 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # server error, so it belongs back on the record page as a
             # readable banner the reviewer can act on, not a raw JSON 400.
             return _record_error_redirect(record_id, str(exc))
-        return RedirectResponse("/workbench", status_code=303)
+        # Back to the same record with its Publication panel in view. Nothing
+        # is published and no confirmation is opened.
+        return RedirectResponse(f"/records/{record_id}#publication-panel", status_code=303)
 
-    @app.post("/records/bulk-approve")
+    @app.post("/records/bulk-approve", response_class=HTMLResponse)
     def post_bulk_approve(
+        request: Request,
         conn: Conn,
         current_user: RequireReview,
         record_ids: Annotated[list[int], Form()] = [],
         queue: Annotated[str, Form()] = "extraction",
         department: Annotated[str | None, Form()] = None,
+        confirm: Annotated[str | None, Form()] = None,
     ):
-        """Approves several selected records from the Review Center table in
-        one action. Each record still goes through the exact same
-        review.approve() check as a single approval -- a record missing a
-        core field is skipped, not silently force-approved, since that
-        safeguard is the entire point of Phase 1's review gate. Skipped
-        records stay pending for individual attention; nothing here bypasses
-        that override. Refinement 8: processed item-by-item, one record's
-        outcome never stops the batch, and the three-way Processed/Skipped/
-        Failed split distinguishes "ineligible" from "unexpected error"."""
+        """BP02: eligibility-gated bulk approval.
+
+        Step 1 (no `confirm`): a PREVIEW listing every selected record as
+        eligible or blocked with its exact reasons; nothing changes.
+        Step 2 (`confirm=1`): approves only records that are eligible at that
+        moment (re-assessed), one per-record audit event each, never
+        publishing anything. Already-decided records are skipped, so a
+        retry is idempotent. Confidence is not consulted; eligibility is the
+        record's fresh READY_FOR_REVIEW assessment."""
+        decisions = []
+        for rid in dict.fromkeys(record_ids):
+            ok, why = assessment.bulk_eligibility(conn, rid)
+            decisions.append({"record_id": rid, "eligible": ok, "reasons": why})
+        if not confirm:
+            return templates.TemplateResponse(request, "bulk_approve_preview.html", {
+                "decisions": decisions, "queue": queue, "department": department, "current_user": current_user,
+                "eligible_count": sum(1 for d in decisions if d["eligible"]),
+                "blocked_count": sum(1 for d in decisions if not d["eligible"]),
+            })
         processed = 0
         skipped: list[tuple[int, str]] = []
         failed: list[tuple[int, str]] = []
-        for record_id in record_ids:
+        for d in decisions:
+            if not d["eligible"]:
+                skipped.append((d["record_id"], "; ".join(d["reasons"])))
+                continue
             try:
-                review.approve(conn, record_id, reviewer=current_user.username)
+                review.approve(conn, d["record_id"], reviewer=current_user.username, note="bulk approval (eligibility-checked)")
                 processed += 1
             except (review.ReviewError, LookupError) as exc:
-                skipped.append((record_id, str(exc)))
+                skipped.append((d["record_id"], str(exc)))
             except Exception as exc:  # one bad record must never abort the batch
-                failed.append((record_id, str(exc)))
-
+                failed.append((d["record_id"], str(exc)))
         qs = f"queue={queue}"
         if department:
             qs += f"&department={department}"
@@ -1338,4 +1585,12 @@ def _register_agent_routes(app: FastAPI) -> None:
     agent_routes.register(app)
 
 
-app = create_app()
+def __getattr__(name: str):
+    """`goengine.workbench.app:app` (uvicorn's target) is created on first
+    access instead of at import time, so importing this module never opens a
+    database connection or touches the data directory."""
+    if name == "app":
+        instance = create_app()
+        globals()["app"] = instance
+        return instance
+    raise AttributeError(name)

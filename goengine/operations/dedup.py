@@ -37,8 +37,9 @@ def find_duplicate_pending_records(conn: sqlite3.Connection) -> list[DuplicateGr
     them."""
     rows = conn.execute(
         """
-        SELECT r.document_id, d.file_name, s.name AS source_name, dc.department_bucket,
-               GROUP_CONCAT(r.id) AS record_ids
+        SELECT r.document_id, MIN(d.file_name) AS file_name, MIN(s.name) AS source_name,
+               MIN(dc.department_bucket) AS department_bucket,
+               string_agg(r.id::text, ',') AS record_ids
           FROM go_records r
           JOIN documents d ON d.id = r.document_id
           JOIN sources s ON s.id = r.source_id
@@ -97,6 +98,9 @@ def delete_record_and_its_extraction(conn: sqlite3.Connection, record_id: int) -
     conn.execute("DELETE FROM escalations WHERE record_id = ?", (record_id,))
     conn.execute("DELETE FROM go_field_candidates WHERE record_id = ?", (record_id,))
     conn.execute("DELETE FROM go_fields WHERE record_id = ?", (record_id,))
+    for table in ("record_assessments", "go_references", "go_financial_entries"):
+        conn.execute(f"DELETE FROM {table} WHERE record_id = ?", (record_id,))
+    conn.execute("DELETE FROM go_jurisdiction WHERE record_id = ?", (record_id,))  # districts cascade
     conn.execute("DELETE FROM go_records WHERE id = ?", (record_id,))
 
     # Only remove the extraction (and its OCR/page data) if nothing else
