@@ -208,7 +208,7 @@ def _drop_blank_rows(cells: list[dict]) -> list[dict]:
     return out
 
 
-def read_page(image_bytes: bytes, page_number: int, dpi: int = OCR_DPI) -> list[dict]:
+def read_page(page_image, page_number: int, dpi: int = OCR_DPI) -> list[dict]:
     import io
 
     os.environ.setdefault("OMP_THREAD_LIMIT", "1")  # one thread per cell process
@@ -216,7 +216,8 @@ def read_page(image_bytes: bytes, page_number: int, dpi: int = OCR_DPI) -> list[
     import numpy as np
     from PIL import Image
 
-    image = Image.open(io.BytesIO(image_bytes)).convert("L")
+    # encoded image bytes, or a grey array already rendered
+    image = Image.open(io.BytesIO(page_image)).convert("L") if isinstance(page_image, bytes) else Image.fromarray(page_image)
     # most pages carry no rule at all: skip the deskew and grid work for them
     if len(_segments((np.asarray(image) < _DARK).T, _MIN_V_PX // 2)) < 2:
         return []
@@ -280,14 +281,21 @@ def link_continuations(tables: list[dict]) -> list[dict]:
 
 
 def read_pdf(path: Path, page_numbers: list[int] | None = None) -> list[dict]:
+    import numpy as np
     import pymupdf
+    from PIL import Image
 
-    if page_numbers is None:
-        with pymupdf.open(path) as doc:
-            page_numbers = list(range(1, doc.page_count + 1))
     tables: list[dict] = []
-    for n in page_numbers:
-        tables += read_page(O._render_page(path, n, OCR_DPI), n)
+    with pymupdf.open(path) as doc:
+        for n in page_numbers or range(1, doc.page_count + 1):
+            page = doc[n - 1]
+            # a ruled line is either drawn or part of a scanned image; a page with neither cannot hold one
+            if not page.get_images() and not page.get_drawings():
+                continue
+            # no PNG round trip; the grey conversion stays the one the cells were checked with
+            pix = page.get_pixmap(dpi=OCR_DPI, alpha=False)
+            grey = Image.frombytes("RGB", (pix.width, pix.height), pix.samples).convert("L")
+            tables += read_page(np.asarray(grey), n)
     return link_continuations(tables)
 
 
