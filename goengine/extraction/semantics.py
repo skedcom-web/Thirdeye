@@ -162,7 +162,12 @@ def extract_jurisdiction(pages, structure: S.DocumentStructure) -> Jurisdiction:
                                     suppressed, _conditions(pages, structure, names))
     if len(found) >= 2:
         first = next(iter(found.values()))
-        return Jurisdiction(MULTI, list(found.values()), first.page, first.text, first.region, 0.9,
+        page_no, text, region = first.page, first.text, first.region
+        for st in C.district_statements(C.sentences(pages, structure)):
+            if st["stage"] == C.DECISION and set(st["districts"]) == set(found):
+                page_no, text, region = st["page"], st["text"], S.OPERATIVE
+                break
+        return Jurisdiction(MULTI, list(found.values()), page_no, text, region, 0.9,
                             "DISTRICT_LIST_PHRASE", suppressed, _conditions(pages, structure, list(found.values())))
     if len(found) == 1:
         d = next(iter(found.values()))
@@ -315,7 +320,8 @@ def _role(region: str, before: str, after: str, line: str) -> tuple[str, int]:
 
 _UNIT_BASIS = re.compile(r"per\s+(test|unit|institution|structure|month|beneficiary|patient|person|family|child|student|pack|bed|centre|center|annum)\b", re.I)
 _QUANTITY = re.compile(r"([0-9][0-9,]{0,12})\s+(women|men|persons|beneficiaries|patients|students|children|tests|units|families|posts|centres|blocks|places)\b", re.I)
-_PURPOSE = re.compile(r"(?:for\s+the\s+(?:implementation|establishment|procurement|engagement)\s+of|towards)\s+([^,.;]{4,110})", re.I)
+_PURPOSE = re.compile(r"(?:for\s+the\s+(?:implementation|establishment|procurement|engagement)\s+of|towards)\s+"
+                      r"([^,.;]{4,110}?)(?=\s+(?:at\s+an?\s|under\s|namely\b|in\s+(?:four|five|six|[0-9]+)\s)|[,.;]|$)", re.I)
 
 
 def _full_sentence(text: str, start: int, end: int) -> str:
@@ -334,6 +340,7 @@ def _details(text: str, start: int, end: int, role_type: str) -> dict:
     for q in re.finditer(r'["“][^"“”]{10,900}["”]', text):
         if q.start() < start < q.end() and re.search(r"[\u0B80-\u0BFF]{4,}", q.group(0)):
             out["contextual"] = "figure quoted in a Tamil announcement"
+            out["sentence"] = re.sub(r"\s+", " ", q.group(0)).strip()
             break
     basis = _UNIT_BASIS.search(sentence)
     if basis and role_type in (UNIT, PER_BENEFICIARY, SALARY, DELEGATED):

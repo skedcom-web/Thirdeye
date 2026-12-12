@@ -146,7 +146,7 @@
         {% if c.scope_type == 'UNKNOWN' %}<span class="pill warn">UNKNOWN</span>
         {% elif c.applies_to_names %}{{ c.applies_to_names|join(', ') }}{% if c.scope_type == 'ALL_LISTED_DISTRICTS' %} <span class="muted">(all listed districts)</span>{% endif %}
         {% else %}{{ c.applies_to_type.replace('_', ' ') if c.applies_to_type else c.scope_type }}{% endif %}</div>
-      <div><strong>{{ (c.condition_type or 'condition').replace('_', ' ')|capitalize }}:</strong> {{ c.clause or c.condition_text }}</div>
+      <div><strong>{{ (c.condition_type or 'condition').replace('_', ' ')|capitalize }}:</strong> {% if c.condition_type == 'implementation_phase' %}{{ c.effective_phase }}{% else %}{{ c.clause or c.condition_text }}{% endif %}</div>
       {% if c.dependency %}<div><strong>Depends on:</strong> {{ c.dependency }}</div>{% endif %}
       <div class="muted" style="font-size:12px;">{{ page_link(c.page) }} · {{ (c.stage or '').replace('_', ' ') }} stage{% if c.effective_phase %} · {{ c.effective_phase }}{% endif %}</div>
       <div class="muted" style="font-size:12px;">“{{ c.condition_text }}”</div>
