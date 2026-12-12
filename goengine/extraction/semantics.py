@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass, field
 
 from . import conditions as C
+from . import finance as F
 from . import patterns as P
 from . import structure as S
 
@@ -369,9 +370,12 @@ def _details(text: str, start: int, end: int, role_type: str) -> dict:
 
 def extract_financials(pages, structure: S.DocumentStructure) -> list[FinancialEntry]:
     entries: list[FinancialEntry] = []
+    previous_text = ""
     for page in pages:
         text = page.text
-        for m in P.MONEY_NUMERIC.finditer(text):
+        matches = list(P.MONEY_NUMERIC.finditer(text))
+        carried, previous_text = F.carried_over(previous_text), text
+        for index, m in enumerate(matches):
             try:
                 amount = P.parse_amount(m.group("amount"))
             except ValueError:
@@ -404,13 +408,17 @@ def extract_financials(pages, structure: S.DocumentStructure) -> list[FinancialE
             if pm:
                 period = pm.group(0)
             source = _SOURCE.search(sentence)
+            details = _details(text, m.start(), m.end(), role_type)
+            details.update(F.describe(text, m.start(), m.end(), matches[index - 1].end() if index else 0,
+                                      matches[index + 1].start() if index + 1 < len(matches) else len(text), role_type, region,
+                                      carried))
             entries.append(FinancialEntry(
                 amount_text=m.group(0).strip(), amount_rupees=rupees, role=legacy, purpose=None,
                 period=period, status=_STATUS.get(role_type), is_operative=False, page=page.page_number,
                 text=_snip(text, m.start(), m.end()), region=region, tier=tier, role_type=role_type,
                 funding_source=source.group(0) if source else None,
                 partial_period=bool(re.search(r"for\s+(?:three|3|four|4|six|6|nine|9)\s+months", sentence, re.I)),
-                details=_details(text, m.start(), m.end(), role_type)))
+                details=details))
         for m in P.TAMIL_AMOUNT.finditer(text):
             rupees = float(m.group("a")) * P.UNIT_MULTIPLIERS[m.group("ua")]
             if m.group("b"):
@@ -422,11 +430,31 @@ def extract_financials(pages, structure: S.DocumentStructure) -> list[FinancialE
             role_type = ESTIMATED if "மதிப்பீட்டில்" in text[m.end(): m.end() + 60] else UNKNOWN_ROLE
             details = _details(text, m.start(), m.end(), role_type)
             details["contextual"] = "figure quoted in a Tamil announcement"
+            details.update(stage=F.ANNOUNCEMENT, event=F.ANNOUNCED)
             entries.append(FinancialEntry(
                 amount_text=re.sub(r"\s+", " ", m.group(0)), amount_rupees=rupees, role=LEGACY_ROLE[role_type],
                 purpose=None, period=None, status=_STATUS.get(role_type), is_operative=False, page=page.page_number,
                 text=_snip(text, m.start(), m.end()), region=region, role_type=role_type, details=details))
+    for e in entries:
+        if e.details.get("contextual"):
+            e.details.update(stage=F.ANNOUNCEMENT, event=F.ANNOUNCED)
+    # BP05: the Central share a State share is measured against is Central
+    # money, never a competing candidate for this order's own sanction
+    for e in entries:
+        if e.details.get("share_base") and e.role_type == SANCTIONED:
+            e.details["keyword_role"] = e.role_type
+            e.role_type, e.tier, e.status, e.role = RELEASED, 9, _STATUS.get(RELEASED), "central_share"
     _choose_operative(entries)
+    # BP05: refine roles from the passage-level event, after the operative
+    # amount has been chosen so that refinement never creates a candidate
+    for e in entries:
+        refined = F.refine_role(e.role_type, e.details)
+        if refined != e.role_type:
+            e.details["keyword_role"] = e.role_type
+            e.role_type, e.status = refined, _STATUS.get(refined)
+            if refined in (RELEASED, APPROVED, PROPOSED):
+                e.details["current_order"] = True
+    F.set_transaction_scope(entries)
     return entries
 
 

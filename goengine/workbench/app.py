@@ -87,6 +87,31 @@ def _financial_view(conn: sqlite3.Connection, record_id: int) -> dict:
                              "programme_name": ("NOT_STATED", "No specific programme is named.")}}
 
 
+def _understanding_view(conn: sqlite3.Connection, record_id: int) -> dict:
+    """BP05: what the order does, and its reconstructed tables as grids."""
+    row = conn.execute("SELECT payload FROM record_understanding WHERE record_id = ? ORDER BY id DESC LIMIT 1", (record_id,)).fetchone()
+    data = json.loads(row["payload"]) if row is not None else None
+    grids = []
+    stored = conn.execute(
+        "SELECT t.structure FROM extraction_tables t JOIN go_records r ON r.extraction_id = t.extraction_id"
+        " WHERE r.id = ? ORDER BY t.page_number, t.table_index", (record_id,)).fetchall()
+    for found in stored:
+        table = json.loads(found["structure"])
+        rows: dict[int, list] = {}
+        for cell in table["cells"]:
+            rows.setdefault(cell["row"], []).append(cell)
+        grids.append({**table, "rows": [sorted(rows[k], key=lambda c: c["col"]) for k in sorted(rows)],
+                      "uncertain_cells": sum(c["uncertain"] for c in table["cells"])})
+    added = {(m["page"], m["office"]) for t in (data or {}).get("committees") or [] for m in t["members"] if m.get("added_by_this_order")}
+    for grid in grids:
+        for cells in grid["rows"]:
+            text = " ".join(" ".join(c["text"].split()) for c in cells)
+            if any(page == grid["page"] and office in text for page, office in added):
+                for c in cells:
+                    c["highlight"] = True
+    return {"data": data, "tables": grids}
+
+
 def _record_error_redirect(record_id: int, message: str) -> RedirectResponse:
     """A rejected decision (missing core field, empty reason, etc.) is an
     expected, correctable outcome -- not a server error -- so it belongs
@@ -886,6 +911,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "jurisdiction": conn.execute("SELECT * FROM go_jurisdiction WHERE record_id = ?", (record_id,)).fetchone(),
                 "jurisdiction_conditions": _jurisdiction_conditions(conn, record_id),
                 "finance": _financial_view(conn, record_id),
+                "understanding": _understanding_view(conn, record_id),
                 "jurisdiction_districts": conn.execute(
                     "SELECT jd.* FROM go_jurisdiction_districts jd JOIN go_jurisdiction j ON j.id = jd.jurisdiction_id "
                     "WHERE j.record_id = ? ORDER BY jd.district", (record_id,)).fetchall(),

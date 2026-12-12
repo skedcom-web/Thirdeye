@@ -24,7 +24,7 @@ from .extraction import reconcile
 from .extraction.text import PageText
 from .db import utcnow
 
-ASSESSOR_VERSION = "assess-1.2-bp04"
+ASSESSOR_VERSION = "assess-1.3-bp05"
 
 READY = "READY_FOR_REVIEW"
 REVIEW_REQUIRED = "REVIEW_REQUIRED"
@@ -103,6 +103,42 @@ def classify_document_type(fields: dict, page1_text: str, subject: str | None) -
     return "GO", 0.9 if has_dept and has_abstract else 0.7
 
 
+def _understanding_reasons(understood: dict) -> list[dict[str, Any]]:
+    """BP05: unresolved points from amendments and reconstructed tables."""
+    out: list[dict[str, Any]] = []
+    change = understood.get("amendment")
+    if change:
+        if not change["actions"] or change["parent"] is None:
+            out.append(_reason("AMENDMENT_ACTION_UNRESOLVED", "warn",
+                               "The order amends or corrects another, but " + "; ".join(change["unresolved"]) + ".",
+                               field="reference_gos"))
+        elif any(a["previous_value"] is None for a in change["actions"]):
+            out.append(_reason("AMENDMENT_PREVIOUS_VALUE_UNAVAILABLE", "info",
+                               "The earlier wording is in the parent order, which this order does not reproduce.",
+                               field="reference_gos", page=change["actions"][0]["page"], snippet=change["actions"][0]["text"]))
+        uncertain = [m for t in understood.get("committees") or [] for m in t["members"] if m["uncertain"]]
+        if uncertain:
+            out.append(_reason("COMMITTEE_ROWS_UNCERTAIN", "warn",
+                               f"{len(uncertain)} committee row(s) could not be read with confidence; check them on the page.",
+                               field="reference_gos", page=uncertain[0]["page"], snippet=uncertain[0]["office"]))
+    for schedule in understood.get("schedules") or []:
+        failed = [c for c in schedule["checks"] if not c["ok"]]
+        if failed:
+            c = failed[0]
+            out.append(_reason(
+                "SCHEDULE_TOTAL_MISMATCH", "warn",
+                f"Table on page {schedule['page']}: '{c['label']}' states {c['stated']:,} but its rows as read add to "
+                f"{c['computed']:,} ({c['uncertain_rows']} row(s) read with doubt). Nothing is corrected; check the page.",
+                field="budget", page=schedule["page"], snippet=c["label"]))
+        shares = [c for c in schedule["share_checks"] if not c["ok"]]
+        if shares:
+            out.append(_reason(
+                "SHARE_ARITHMETIC_MISMATCH", "warn",
+                f"Table on page {schedule['page']}: {len(shares)} row(s) do not show the 40:60 share as read "
+                f"(first: {shares[0]['label']}).", field="budget", page=schedule["page"], snippet=shares[0]["label"]))
+    return out
+
+
 def assess_record(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
     rec = conn.execute(
         """
@@ -174,9 +210,13 @@ def assess_record(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
                 reasons.append(_reason("CURRENT_GO_IS_CITED_GO", "block",
                                        "The selected GO number is also a cited reference.", field="go_number",
                                        page=int(gn["source_page"]), snippet=gn["source_text"]))
+    understood_row = conn.execute("SELECT payload FROM record_understanding WHERE record_id = ? ORDER BY id DESC LIMIT 1",
+                                  (record_id,)).fetchone()
+    understood = json.loads(understood_row["payload"]) if understood_row else {}
+    garbled = (understood.get("department") or {}).get("section_code_status") == "garbled"
     dept = fields.get("department")
     if dept is not None:
-        if re.search(r"[஀-௿]", dept["value"] or ""):
+        if garbled or re.search(r"[஀-௿]", dept["value"] or ""):
             reasons.append(_reason("DEPARTMENT_CODE_GARBLED", "warn",
                                    "The department heading section code contains OCR-garbled characters.",
                                    field="department", page=int(dept["source_page"]), snippet=dept["source_text"]))
@@ -266,6 +306,7 @@ def assess_record(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
     statements = cond.district_statements(cond.sentences([PageText(p["page_number"], p["text"]) for p in pages])) if pages else []
     findings = reconcile.findings(facts, conditions, {p["page_number"]: p["text"] for p in pages}, statements)
     reasons.extend(findings)
+    reasons.extend(_understanding_reasons(understood))
     heading = fields.get("department")
     if heading is not None and re.search(r"[A-Z]{2,}[.\-](?:1|11|1I|I1)[.\-/]", heading["value"] or ""):
         reasons.append(_reason("DEPARTMENT_CODE_SUSPECT", "warn",
@@ -328,6 +369,11 @@ def assess_record(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
         "financial_role_resolved": f"{sum(1 for e in fin if e['role_type'] and e['role_type'] != 'UNKNOWN')}/{len(fin)}",
         "evidence_complete_amounts": f"{sum(1 for e in facts if e['details'].get('sentence'))}/{len(fin)}",
         "cross_field_findings": [f["code"] for f in findings],
+        "tables_reconstructed": len(understood.get("schedules") or []) + len(understood.get("committees") or []),
+        "schedule_checks_passed": "{}/{}".format(
+            sum(c["ok"] for s in understood.get("schedules") or [] for c in s["checks"]),
+            sum(len(s["checks"]) for s in understood.get("schedules") or [])),
+        "amendment_action_identified": bool((understood.get("amendment") or {}).get("actions")),
         "document_type_confidence": doc_conf,
         "ocr_mean_word_confidence": None if ocr_conf is None else round(ocr_conf, 3),
         "core_field_evidence_coverage": f"{covered}/{len(CORE_FIELDS)}",

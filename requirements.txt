@@ -25,5 +25,6 @@ pdfplumber>=0.11
 # eng/tam.traineddata in vendor/tessdata -- see README.
 pytesseract>=0.3.10
 pillow>=10.0
+numpy>=1.26  # table reconstruction (goengine/extraction/tables.py)
 
 pytest>=8.3

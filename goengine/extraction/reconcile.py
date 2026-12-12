@@ -8,6 +8,7 @@ from __future__ import annotations
 import itertools
 import re
 
+from . import finance as F
 from . import semantics as SEM
 
 WITHIN = "WITHIN_APPROVED_ALLOCATION"
@@ -20,6 +21,9 @@ LIMIT = "DELEGATED_LIMIT_FOR"
 REFERENCE_ONLY = "REFERENCE_ONLY"
 HISTORICAL = "HISTORICAL_AMOUNT"
 UNRESOLVED = "UNRESOLVED_RELATIONSHIP"
+PROVIDES = "ADDITIONAL_PROVISION_FOR"
+RESTATES = "RESTATES"
+SAME_FIGURE = "SAME_FIGURE_AS"
 
 # "Rs.213-12" or "Rs.5.67. lakh": a figure the OCR has visibly broken.
 _DAMAGED = re.compile(r"(?:Rs\.?|₹)\s*[0-9]+-[0-9]{2}\b|(?:Rs\.?|₹)\s*[0-9][0-9,]*\.[0-9]+\.\s*(?:lakh|crore)", re.I)
@@ -63,22 +67,61 @@ def link(entries: list) -> list:
                 for _, part in hit:
                     add(part, _rel(COMPONENT, fid(total), "parts add up to the stated total"))
                 break
-    central = [e for e in entries if e.role_type == SEM.RELEASED]
-    for st in (e for e in current if e.role == "state_share"):
-        match = next((c for c in central if c.amount_rupees
-                      and abs(st.amount_rupees - c.amount_rupees * 2 / 3) <= 0.001 * st.amount_rupees), None)
-        if match:
-            add(st, _rel(SHARE, fid(match), "40:60 State to Central share"))
+    _shares(entries, add, fid)
     for r in (e for e in current if e.role_type == SEM.REVISED):
-        base = next((e for e in current if e.role_type in (SEM.SANCTIONED, SEM.APPROVED) and e.amount_rupees != r.amount_rupees), None)
-        add(r, _rel(REVISED_FROM if base else UNRESOLVED, fid(base) if base else None, "revised figure"))
+        base = next((e for e in current if e.is_operative), None) or next(
+            (e for e in current if e.role_type in (SEM.SANCTIONED, SEM.APPROVED) and e.amount_rupees != r.amount_rupees), None)
+        if base is not None and r.details.get("event") == F.ADDITIONAL:
+            add(r, _rel(PROVIDES, fid(base), "additional funds to be provided; this does not replace the sanctioned amount"))
+        else:
+            add(r, _rel(REVISED_FROM if base else UNRESOLVED, fid(base) if base else None, "revised figure"))
+    _restatements(entries, add, fid)
     approved = [e for e in current if e.role_type == SEM.APPROVED]
     for est in (e for e in current if e.role_type == SEM.ESTIMATED and not e.details.get("contextual")):
-        other = next((a for a in approved if a.amount_rupees != est.amount_rupees), None)
+        other = next((a for a in approved if a.amount_rupees != est.amount_rupees
+                      and a.details.get("share") == est.details.get("share")), None)
         if other:
             add(est, _rel(UNRESOLVED, fid(other),
                           f"estimate and approved allocation differ by {abs(est.amount_rupees - other.amount_rupees):,.0f}"))
     return entries
+
+
+def _shares(entries, add, fid) -> None:
+    """A State share and the Central share it matches (40:60 unless stated)."""
+    state = [e for e in entries if e.details.get("share") == "state" and e.amount_rupees]
+    central = [e for e in entries if e.details.get("share") == "central" and e.amount_rupees]
+    for s in state:
+        sp = s.details.get("share_percent", 40)
+        if not 0 < sp < 100:
+            continue
+        wanted = s.amount_rupees * (100 - sp) / sp
+        matches = [c for c in central if abs(c.amount_rupees - wanted) <= 0.0005 * wanted
+                   and c.details.get("tranche") in (None, s.details.get("tranche"), c.details.get("tranche") if s.details.get("tranche") is None else None)]
+        if not matches:
+            continue
+        # prefer the occurrence in the same sentence, then on the same page
+        match = next((c for c in matches if c.details.get("sentence") == s.details.get("sentence")),
+                     next((c for c in matches if c.page == s.page), matches[0]))
+        add(s, _rel(SHARE, fid(match),
+                    f"{sp}:{100 - sp} State to Central; {match.amount_rupees:,.0f} x {sp}/{100 - sp} = "
+                    f"{match.amount_rupees * sp / (100 - sp):,.2f}"))
+
+
+def _restatements(entries, add, fid) -> None:
+    """The same figure appearing again: kept, and linked to its first passage."""
+    seen: list = []
+    for e in entries:
+        key = (e.amount_rupees, e.details.get("share"), e.details.get("tranche"))
+        first = next((x for x, k in seen if k[0] == key[0] and k[1] in (None, key[1] if k[1] else None, key[1])
+                      and (k[2] is None or key[2] is None or k[2] == key[2])), None)
+        if first is None:
+            seen.append((e, key))
+            continue
+        same = first.details.get("event") == e.details.get("event")
+        add(e, _rel(RESTATES if same else SAME_FIGURE, fid(first),
+                    "the same event stated again" if same else
+                    f"same figure, different passage role ({e.details.get('event') or 'not stated'} "
+                    f"against {first.details.get('event') or 'not stated'})"))
 
 
 def _evidence(e: dict) -> dict:
@@ -97,8 +140,9 @@ def findings(entries: list[dict], conditions: list[dict], page_texts: dict[int, 
     current = [e for e in entries if e["details"].get("current_order", True)]
     approved = [e for e in current if e["role_type"] == SEM.APPROVED]
     estimates = [e for e in current if e["role_type"] == SEM.ESTIMATED and not e["details"].get("contextual")]
-    if approved and estimates:
-        a, b = approved[0], max(estimates, key=lambda e: float(e["amount_rupees"]))
+    pairs = [(a, e) for a in approved for e in estimates if a["details"].get("share") == e["details"].get("share")]
+    if pairs:
+        a, b = max(pairs, key=lambda p: float(p[1]["amount_rupees"]))
         diff = float(b["amount_rupees"]) - float(a["amount_rupees"])
         if diff and abs(diff) <= 0.05 * float(a["amount_rupees"]):
             add("ESTIMATE_DIFFERS_FROM_ALLOCATION", "warn",

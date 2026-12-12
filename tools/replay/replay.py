@@ -16,6 +16,7 @@ from psycopg.conninfo import make_conninfo
 from goengine import assessment, migrations, pg, registry, seed
 from goengine.db import utcnow
 from goengine.extraction import metadata as M
+from goengine.extraction import tables as T
 
 
 def rows(conn, sql, *a):
@@ -38,6 +39,8 @@ def main(corpus: str, out: str) -> None:
         source = registry.add_source(conn, name="replay", department="Health and Family Welfare",
                                      url="https://www.tn.gov.in/go.php?replay=1", source_type="department_site")
         docs = json.loads((Path(corpus) / "corpus.json").read_text(encoding="utf-8"))
+        tables_file = Path(corpus) / "tables.json"
+        tables = json.loads(tables_file.read_text(encoding="utf-8")) if tables_file.is_file() else {}
         result = {}
         for d in docs:
             now = utcnow()
@@ -53,6 +56,8 @@ def main(corpus: str, out: str) -> None:
             for p in d["pages"]:
                 conn.execute("INSERT INTO extraction_pages (extraction_id, page_number, text, char_count) VALUES (?, ?, ?, ?)",
                              (ex, p["page"], p["text"], len(p["text"])))
+            if tables.get(str(d["id"])):
+                T.store(conn, int(ex), tables[str(d["id"])])
             t = time.perf_counter()
             rid = M.extract_and_store(conn, int(ex))
             ms = (time.perf_counter() - t) * 1000
@@ -65,7 +70,8 @@ def main(corpus: str, out: str) -> None:
                      "districts": rows(conn, "SELECT jd.* FROM go_jurisdiction_districts jd JOIN go_jurisdiction j ON j.id = jd.jurisdiction_id WHERE j.record_id = ? ORDER BY jd.id", rid),
                      "financial": rows(conn, "SELECT * FROM go_financial_entries WHERE record_id = ? ORDER BY id", rid),
                      "references": rows(conn, "SELECT * FROM go_references WHERE record_id = ? ORDER BY id", rid),
-                     "assessment": assessed}
+                     "assessment": assessed,
+                     "understanding": json.loads(rows(conn, "SELECT payload FROM record_understanding WHERE record_id = ? ORDER BY id DESC LIMIT 1", rid)[0]["payload"])}
             result[str(d["id"])] = entry
         conn.close()
     finally:

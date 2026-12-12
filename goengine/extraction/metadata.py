@@ -23,6 +23,8 @@ from . import reconcile as RECONCILE
 from . import schemes as SCHEMES
 from . import semantics as SEM
 from . import structure as STRUCT
+from . import tables as TABLES
+from . import understanding as UNDERSTAND
 from .text import PageText, load_pages
 
 # Record identity key (go_records UNIQUE(extraction_id, extractor_version)).
@@ -30,7 +32,7 @@ from .text import PageText, load_pages
 # into a second record; re-extraction must be an explicit, audited action.
 EXTRACTOR_VERSION = "rules-1.0"
 # Revision of the rules themselves, recorded in assessments and audit detail.
-EXTRACTOR_REVISION = "rules-1.3-bp04"
+EXTRACTOR_REVISION = "rules-1.4-bp05"
 
 CORE_FIELDS = ("go_number", "go_date", "department", "subject")
 OPTIONAL_FIELDS = ("budget", "district", "scheme_name", "programme_name")
@@ -60,6 +62,7 @@ class ExtractedMetadata:
     jurisdiction: "SEM.Jurisdiction | None" = None
     financials: list = field(default_factory=list)
     references: list = field(default_factory=list)
+    understanding: dict = field(default_factory=dict)
 
     def value(self, name: str) -> str | None:
         found = self.fields.get(name)
@@ -496,7 +499,11 @@ def extract_programme_name(pages: Iterable[PageText]) -> list[FieldCandidate]:
     subject, reading = _abstract_reading(list(pages))
     if reading is None or not reading.programme:
         return []
-    return [_from_abstract("programme_name", reading.programme, subject, "ABSTRACT_SEGMENT", 0.8)]
+    squash = lambda t: re.sub(r"[^a-z]", "", t.lower())
+    programme = UNDERSTAND.concise_programme(reading.programme)
+    if reading.parent_scheme and squash(reading.parent_scheme) in squash(programme):
+        return []  # an action on the scheme itself, not a separate programme
+    return [_from_abstract("programme_name", programme, subject, "ABSTRACT_SEGMENT", 0.8)]
 
 
 def extract_scheme_name(pages: Iterable[PageText]) -> list[FieldCandidate]:
@@ -611,7 +618,7 @@ def select_best(candidates: list[FieldCandidate]) -> FieldCandidate | None:
 _HEADER_ONLY_FIELDS = ("go_number", "go_date")
 
 
-def extract_metadata(pages: list[PageText]) -> ExtractedMetadata:
+def extract_metadata(pages: list[PageText], tables: "list[dict] | None" = None) -> ExtractedMetadata:
     """Run every field extractor over the page text.
 
     BP02 rules on top of the per-field extractors:
@@ -637,7 +644,7 @@ def extract_metadata(pages: list[PageText]) -> ExtractedMetadata:
             result.fields[field_name] = best
     structure = STRUCT.build(pages)
     result.jurisdiction = SEM.extract_jurisdiction(pages, structure)
-    result.financials = RECONCILE.link(SEM.extract_financials(pages, structure))
+    financials = SEM.extract_financials(pages, structure)
     subject = result.fields.get("subject")
     subject_text = subject.value if subject else ""
     own = result.fields.get("go_number")
@@ -647,6 +654,17 @@ def extract_metadata(pages: list[PageText]) -> ExtractedMetadata:
         doc_text_has_amendment=bool(re.search(r"\bamendment\b|\bamended\b", subject_text, re.I)),
         doc_has_corrigendum=bool(re.search(r"corrigendum", subject_text, re.I)),
     )
+    # BP05: what the order does. Tables may mark a figure as a schedule row, so
+    # relationships between figures are recorded after it.
+    department = result.fields.get("department")
+    result.understanding = UNDERSTAND.analyse(
+        pages, structure, tables=tables or [], references=result.references, financials=financials,
+        department=department.value if department else None,
+        doc_is_amendment=bool(re.search(r"\bamendment\b|\bamended\b|corrigendum", subject_text, re.I)))
+    result.financials = RECONCILE.link(financials)
+    # A garbled section code is held apart in understanding["department"]; the
+    # field keeps the printed heading and its normalized value names only the
+    # department.
     return result
 
 
@@ -698,7 +716,7 @@ def extract_and_store(
 
     pages = load_pages(conn, extraction_id)
     _persist_normalized_pages(conn, extraction_id, pages)
-    metadata = extract_metadata(pages)
+    metadata = extract_metadata(pages, TABLES.load(conn, extraction_id))
 
     cur = conn.execute(
         """
@@ -781,6 +799,8 @@ def extract_and_store(
         },
     )
     persist_structured(conn, record_id, metadata)
+    conn.execute("INSERT INTO record_understanding (record_id, revision, payload, created_at) VALUES (?, ?, ?, ?)",
+                 (record_id, UNDERSTAND.REVISION, json.dumps(metadata.understanding, ensure_ascii=False), utcnow()))
     from .. import assessment
 
     assessment.assess_and_store(conn, record_id, actor=actor)

@@ -104,6 +104,51 @@
   </div>
 </div>
 
+<!-- BP05: what the order does -->
+{% set u = understanding.data %}
+{% if u %}
+<div class="panel" id="action-panel">
+  <h2>What this order does</h2>
+  {% if u.operative_action %}
+  <p style="margin:0 0 4px;"><strong>{{ u.operative_action.text }}</strong></p>
+  <p class="muted" style="font-size:12px; margin:0;">By {{ u.operative_action.authority }} &middot; {{ page_link(u.operative_action.page) }}{% if u.operative_action.financial_year %} &middot; implemented in {{ u.operative_action.financial_year }}{% endif %}{% if u.operative_action.arrears_year %} &middot; arrears of {{ u.operative_action.arrears_year }}{% endif %}</p>
+  <details><summary class="muted" style="font-size:12px;">Source passage</summary><div class="evidence">&ldquo;{{ u.operative_action.evidence }}&rdquo;</div></details>
+  {% else %}<p><span class="pill neutral">UNKNOWN</span> <span class="muted">No deciding sentence was recognised.</span></p>{% endif %}
+
+  {% if u.department and u.department.section_code %}
+  <p style="font-size:13px;">Department: {{ u.department.name }} &middot; section code <span class="mono">{{ u.department.section_code }}</span>
+    <span class="pill {{ 'ok' if u.department.section_code_status == 'as printed' else 'warn' }}">{{ u.department.section_code_status }}</span></p>
+  {% endif %}
+
+  {% if u.amendment %}{% set a = u.amendment %}
+  <h3 style="font-size:13px; margin:12px 0 4px;">Change to an earlier order</h3>
+  <table>
+    <tr><th style="width:150px;">Earlier order</th><td>{% if a.parent %}G.O.({{ a.parent.series or '' }}) No.{{ a.parent.number }}{% if a.parent.date %} dated {{ a.parent.date }}{% endif %} &middot; <strong>{{ a.relation }}</strong>{% else %}<span class="pill warn">NOT IDENTIFIED</span>{% endif %}</td></tr>
+    {% if a.stated_change %}<tr><th>Change made</th><td>{{ a.stated_change.summary }}<div class="muted" style="font-size:12px;">{{ page_link(a.stated_change.page) }}: &ldquo;{{ a.stated_change.text }}&rdquo;</div></td></tr>{% endif %}
+    {% for x in a.actions %}<tr><th>Action</th><td>{{ x.action }}{% if x.target %} &middot; {{ x.target }}{% endif %}<div class="muted" style="font-size:12px;">{{ page_link(x.page) }}: &ldquo;{{ x.text }}&rdquo;</div></td></tr>
+    <tr><th>Previous wording</th><td>{% if x.previous_value %}{{ x.previous_value }}{% else %}<span class="pill neutral">NOT AVAILABLE</span> <span class="muted">{{ x.previous_value_status }}</span>{% endif %}</td></tr>{% endfor %}
+    <tr><th>Effective date</th><td>{% if a.effective_date %}{{ a.effective_date }}{% else %}<span class="pill neutral">NOT STATED</span>{% endif %}</td></tr>
+  </table>
+  {% endif %}
+
+  {% if u.reference_uses %}
+  <h3 style="font-size:13px; margin:12px 0 4px;">How the order uses the orders it cites</h3>
+  <table>{% for r in u.reference_uses %}<tr><td style="width:150px;">G.O. No.{{ r.number }}{% if r.date %}<div class="muted" style="font-size:11px;">{{ r.date }}</div>{% endif %}</td>
+    <td>{{ r.use }}<div class="muted" style="font-size:12px;">{{ page_link(r.page) }}: &ldquo;{{ r.text[:300] }}&rdquo;</div></td></tr>{% endfor %}</table>
+  {% endif %}
+
+  {% if u.entities %}
+  <h3 style="font-size:13px; margin:12px 0 4px;">Schemes, programmes and organisations</h3>
+  <table><thead><tr><th>Name</th><th>Kind</th><th>Page</th></tr></thead><tbody>
+  {% for e in u.entities[:12] %}<tr><td>{{ e.name }}</td><td>{{ e.type }}{% if e.in_abstract %} <span class="muted">(in the abstract)</span>{% endif %}</td><td>{{ page_link(e.page) }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% if u.relationships %}<table style="margin-top:6px;">{% for r in u.relationships[:10] %}<tr><td style="font-size:12px;"><strong>{{ r.subject }}</strong> &mdash; {{ r.predicate }}{% if r.object %} &mdash; <strong>{{ r.object }}</strong>{% endif %}
+    <div class="muted">{{ page_link(r.page) }}: &ldquo;{{ r.text[:240] }}&rdquo;</div></td></tr>{% endfor %}</table>{% endif %}
+  <p class="muted" style="font-size:12px;">Listed only where a sentence of the order states it. The list may be incomplete.</p>
+  {% endif %}
+</div>
+{% endif %}
+
 <!-- BP02: automated review assessment -->
 <div class="panel" id="assessment-panel">
   <h2>Automated review assessment</h2>
@@ -170,7 +215,7 @@
   <h2>Financial entries</h2>
   {% if finance.facts %}
   <div style="overflow-x:auto;">
-  <table><thead><tr><th>#</th><th>Amount</th><th>Role</th><th>Operative?</th><th>Basis / scope / purpose</th><th>Related to</th><th>Source sentence</th></tr></thead><tbody>
+  <table><thead><tr><th>#</th><th>Amount</th><th>Role</th><th>Operative?</th><th>Share, stage and period</th><th>Basis / scope / purpose</th><th>Related to</th><th>Source sentence</th></tr></thead><tbody>
   {% for e in finance.facts %}
   <tr><td class="mono">{{ e.details.fact_id }}</td>
       <td class="mono">{{ e.amount_text }}<div class="muted" style="font-size:11px;">&#8377;{{ '{:,.0f}'.format(e.amount_rupees or 0) }}</div></td>
@@ -178,6 +223,7 @@
           {% if not e.details.get('current_order', True) %}<div class="pill neutral">not this order's money</div>{% endif %}
           {% if e.details.contextual %}<div class="pill neutral">context only</div>{% endif %}</td>
       <td>{% if e.is_operative %}<span class="pill ok">operative</span>{% else %}&mdash;{% endif %}</td>
+      <td style="font-size:12px; min-width:170px;">{% set d = e.details %}{% if d.share %}<strong>{{ d.share }} share</strong>{% if d.share_percent %} {{ d.share_percent }}%{% endif %}<br>{% endif %}{% if d.event %}{{ d.event }}<br>{% endif %}{% if d.stage %}<span class="muted">{{ d.stage }}</span><br>{% endif %}{% if d.authority %}by {{ d.authority }}<br>{% endif %}{% if d.tranche %}tranche {{ d.tranche }}<br>{% endif %}{% if d.arrears_year %}arrears of {{ d.arrears_year }}<br>{% endif %}{% if d.financial_year %}year {{ d.financial_year }}<br>{% endif %}{% if d.cited_instrument %}<span class="muted">{{ d.cited_instrument }}</span>{% endif %}{% if not d.stage and not d.event %}<span class="muted">not stated</span>{% endif %}</td>
       <td style="font-size:12px;">{{ e.details.unit_basis or '' }}{% if e.details.scope %}<br>scope: {{ e.details.scope }}{% endif %}{% if e.details.purpose %}<br>{{ e.details.purpose }}{% endif %}{% if e.funding_source %}<br>source: {{ e.funding_source }}{% endif %}{% if e.period %}<br>period: {{ e.period }}{% endif %}{% if e.details.cited_go %}<br>cited G.O. {{ e.details.cited_go }}{% endif %}</td>
       <td style="font-size:12px;">{% for r in e.details.relationships or [] %}<div>{{ r.type.replace('_',' ')|lower }}{% if r.other %} {{ r.other }}{% endif %}<div class="muted">{{ r.note }}</div></div>{% endfor %}</td>
       <td class="muted" style="font-size:11px; min-width:260px;">{{ page_link(e.source_page) }}<br>{{ e.details.sentence or e.source_text }}</td></tr>
@@ -186,6 +232,30 @@
   <p class="muted" style="font-size:12px;">Each figure keeps its own role. Salaries, unit rates, delegated limits and amounts from older orders are never the budget, and differences between figures are shown, not corrected.</p>
   {% else %}<p class="muted"><span class="pill neutral">NOT STATED</span> No financial amount in this document.</p>{% endif %}
 </div>
+
+{% if understanding.tables %}
+<div class="panel" id="tables-panel">
+  <h2>Tables read from the page image</h2>
+  <p class="muted" style="font-size:12px;">Each cell is read on its own inside the ruled lines. Shaded cells were read with doubt. The page text below is unchanged.</p>
+  {% if u and u.schedules %}
+  {% for s in u.schedules %}
+  <p style="margin:6px 0;"><strong>Arithmetic, {{ page_link(s.page) }}:</strong>
+    {% for c in s.checks %}<span class="pill {{ 'ok' if c.ok else 'bad' }}">{{ c.label }}: {{ '{:,}'.format(c.stated) }}{% if not c.ok %} stated, rows add to {{ '{:,}'.format(c.computed) }}{% endif %}</span> {% endfor %}
+    {% if s.share_checks %}<span class="muted">40:60 share holds in {{ s.share_checks|selectattr('ok')|list|length }} of {{ s.share_checks|length }} rows.</span>{% endif %}
+    {% if s.matches_operative_amount %}<span class="muted">Total equals the operative amount.</span>{% endif %}</p>
+  {% endfor %}
+  {% endif %}
+  {% for t in understanding.tables %}
+  <details {% if loop.index <= 4 and t.n_rows <= 30 %}open{% endif %} style="margin-top:8px;">
+    <summary>Page {{ t.page }} table, {{ t.n_rows }} rows &times; {{ t.n_cols }} columns{% if t.continues_page %}, continued from page {{ t.continues_page }}{% endif %}{% if t.uncertain_cells %}, {{ t.uncertain_cells }} doubtful cell(s){% endif %}</summary>
+    <div>{{ page_link(t.page) }}</div>
+    <div style="overflow-x:auto;"><table class="ocr-table" style="border-collapse:collapse; font-size:12px;">
+      {% for cells in t.rows %}<tr>{% for c in cells %}<td rowspan="{{ c.rowspan }}" colspan="{{ c.colspan }}" style="border:1px solid var(--line, #ccc); padding:2px 6px; vertical-align:top;{% if c.uncertain %} background:rgba(220,150,0,.18);{% endif %}{% if c.highlight %} outline:2px solid var(--ok, green); font-weight:600;{% endif %}">{{ c.text }}{% if c.alternative %}<div class="muted">second reading: {{ c.alternative }}</div>{% endif %}</td>{% endfor %}</tr>{% endfor %}
+    </table></div>
+  </details>
+  {% endfor %}
+</div>
+{% endif %}
 
 {% if can_review and record.status in ('pending', 'approved') and pub_row.publication_status != 'published' %}
 <div class="panel" id="field-actions-panel">
