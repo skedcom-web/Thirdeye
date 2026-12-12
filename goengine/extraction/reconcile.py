@@ -56,7 +56,8 @@ def link(entries: list) -> list:
             add(e, _rel(HISTORICAL if e.details.get("cited_go") else REFERENCE_ONLY, None, "amount quoted from an earlier order"))
     # components that add up to a stated total (same order, distinct values)
     values = sorted({round(e.amount_rupees, 2): e for e in current
-                     if e.amount_rupees and e.role_type in (SEM.SANCTIONED, SEM.APPROVED, SEM.OTHER, SEM.PROPOSED)}.items(),
+                     if e.amount_rupees and e.role_type in (SEM.SANCTIONED, SEM.APPROVED, SEM.OTHER, SEM.PROPOSED)
+                    and not e.details.get("accounting")}.items(),
                     key=lambda kv: kv[0], reverse=True)
     for total_value, total in values:
         rest = [(v, e) for v, e in values if v < total_value][:12]
@@ -67,6 +68,12 @@ def link(entries: list) -> list:
                 for _, part in hit:
                     add(part, _rel(COMPONENT, fid(total), "parts add up to the stated total"))
                 break
+    operative = next((e for e in entries if e.is_operative), None)
+    for part in (e for e in entries if e.details.get("accounting")):
+        a = part.details["accounting"]
+        add(part, _rel(COMPONENT, fid(operative) if operative else None,
+                       f"accounting head {a['position']} of {a['count']} under the schedule total {a['schedule_total']:,.0f}"
+                       + (", which the heads add up to" if a["rows_add_up"] else ", which the heads as read do not add up to")))
     _shares(entries, add, fid)
     for r in (e for e in current if e.role_type == SEM.REVISED):
         base = next((e for e in current if e.is_operative), None) or next(
@@ -117,6 +124,12 @@ def _restatements(entries, add, fid) -> None:
         if first is None:
             seen.append((e, key))
             continue
+        # what an occurrence does not say itself is pointed to, never copied onto it
+        if first.details.get("tranche") and not e.details.get("tranche"):
+            e.details["tranche_from"] = {"fact": fid(first), "tranche": first.details["tranche"]}
+        if first.details.get("cited_instrument") and not e.details.get("cited_instrument"):
+            e.details["source_from"] = {"fact": fid(first), "instrument": first.details["cited_instrument"],
+                                        "text": first.details.get("cited_instrument_text", "")}
         same = first.details.get("event") == e.details.get("event")
         add(e, _rel(RESTATES if same else SAME_FIGURE, fid(first),
                     "the same event stated again" if same else

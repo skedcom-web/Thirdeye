@@ -76,6 +76,31 @@ def carried_over(previous_page: str) -> str:
     return "" if not tail or tail.endswith((".", ":", "-")) else tail
 
 
+def carried_on(next_page: str) -> str:
+    """The rest of a sentence that the page break cuts, from the next page."""
+    head = re.sub(r"^\s*[0-9]{1,3}\s*\n", "", next_page)[:700]  # a printed page number
+    m = _SENTENCE.search(head)
+    end = m.start() + 1 if m else next((x.start() for x in _PARA.finditer(head)), len(head))
+    return head[:end]
+
+
+_READ_ITEM = re.compile(r"(?m)^\s*([1-9])\s*[.)]\s+")
+
+
+def read_items(pages) -> dict[str, str]:
+    """The numbered "Read:" list, so "letter third read above" can be shown as
+    the letter it is."""
+    for page in pages:
+        start = re.search(r"(?mi)^\s*Read\s*:", page.text)
+        if not start:
+            continue
+        block = re.split(r"(?m)^\s*(?:ORDER\s*:|[*~]{3,}|K{4,})", page.text[start.end():])[0]
+        parts = _READ_ITEM.split(block)
+        words = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth")
+        return {words[int(n) - 1]: _clean(text).strip(" .") for n, text in zip(parts[1::2], parts[2::2])}
+    return {}
+
+
 def _sentence_span(text: str, start: int, end: int) -> tuple[int, int]:
     left = 0
     for pattern in (_SENTENCE, _PARA):
@@ -91,7 +116,7 @@ def _clean(s: str) -> str:
 
 
 def describe(text: str, start: int, end: int, previous_end: int, next_start: int, role_type: str, region: str,
-             carried: str = "") -> dict:
+             carried: str = "", following: str = "") -> dict:
     """Attributes of the amount at text[start:end]. previous_end/next_start
     bound the amount's own clause against its neighbours."""
     left, right = _sentence_span(text, start, end)
@@ -102,6 +127,11 @@ def describe(text: str, start: int, end: int, previous_end: int, next_start: int
         next_start += len(carried)
         right += len(carried)
     sentence = _clean(text[left:right])
+    if following and right >= len(text.rstrip()) and not sentence.rstrip().endswith((".", ";", ":")):
+        sentence = _clean(sentence + " " + following)
+        text = text + " " + following
+        right = len(text)
+        next_start = right if next_start >= right - len(following) - 1 else next_start
     before = _WORDS_IN_FIGURES.sub(" ", _clean(text[max(left, previous_end):start]))
     after = _clean(_WORDS_IN_FIGURES.sub(" ", _clean(text[end:right])))
     before = re.sub(r"(?:Rs\.?|₹)\s*$", "", before).rstrip(" ")
@@ -129,7 +159,7 @@ def describe(text: str, start: int, end: int, previous_end: int, next_start: int
     if a:
         out["arrears_year"] = _year(a.group(1), a.group(2))
     years = [_year(y.group(1), y.group(2)) for y in _FY.finditer(sentence)
-             if not re.search(r"arrears\s+(?:for|of)\s+(?:the\s+)?$", sentence[:y.start()], re.I)]
+             if not re.search(r"arrears\s*(?:(?:for|of)\s+(?:the\s+)?)?$", sentence[:y.start()], re.I)]
     if years:
         out["financial_year"] = years[-1]
     if re.search(r"SNA[-\s]*SPARSH", sentence, re.I):
@@ -267,6 +297,23 @@ def mark_schedule(entries: list, schedules: list[dict]) -> None:
                 break
 
 
+def accounting_components(schedules: list[dict]) -> list[dict]:
+    """The head-of-account lines of a schedule whose total is the sanction."""
+    out = []
+    for s in schedules:
+        if not (s["head_of_account"] and s["matches_operative_amount"]):
+            continue
+        rows = [(r, next(iter(r["amounts"].items()))) for r in s["rows"] if not r["total"] and len(r["amounts"]) == 1]
+        total = next(iter(s["grand_total"].values()))
+        for position, (row, (col, amount)) in enumerate(rows, start=1):
+            if amount is None:
+                continue
+            out.append({"amount": float(amount), "as_read": row["as_read"][col], "label": row["label"], "position": position,
+                        "count": len(rows), "schedule_total": float(total), "rows_add_up": sum(a for _, (_, a) in rows if a) == total,
+                        "cell": {"page": row["page"], "table": row["table"], "row": row["row"], "col": int(col)}})
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Schedules: arithmetic over reconstructed tables
 # ---------------------------------------------------------------------------
@@ -292,7 +339,8 @@ def join_continued(tables: list[dict]) -> list[dict]:
         if out and t.get("continues_page") == out[-1]["pages"][-1] and t["n_cols"] == out[-1]["n_cols"]:
             last = out[-1]
             offset = last["n_rows"]
-            last["cells"] = last["cells"] + [{**c, "row": c["row"] + offset, "page": t["page"]} for c in t["cells"]]
+            last["cells"] = last["cells"] + [{**c, "row": c["row"] + offset, "table_row_number": c["row"], "page": t["page"], "table_index": t["index"]}
+                                             for c in t["cells"]]
             last["n_rows"] = offset + t["n_rows"]
             last["pages"] = last["pages"] + [t["page"]]
         else:
@@ -331,7 +379,9 @@ def read_schedule(table: dict) -> dict | None:
         is_total = bool(re.search(r"\btotal\b", label, re.I))
         grand = bool(re.search(r"grand\s+total", label, re.I)) or (is_total and not re.search(r"sub-?\s?total|\(", label, re.I))
         uncertain = [c for c in values if row[c]["uncertain"]]
-        items.append({"row": next(iter(row.values()))["row"], "label": label[:160], "amounts": {str(c): v for c, v in values.items()},
+        first = next(iter(row.values()))
+        items.append({"row": first.get("table_row_number", first["row"]), "page": first.get("page", table["page"]),
+                      "table": first.get("table_index", table["index"]), "label": label[:160], "amounts": {str(c): v for c, v in values.items()},
                       "as_read": {str(c): _clean(row[c]["text"]) for c in values}, "total": is_total,
                       "uncertain": bool(uncertain)})
         for c, v in values.items():
@@ -370,6 +420,7 @@ def read_schedule(table: dict) -> dict | None:
                                      "ok": abs(expected - b) <= 1.0, "expected_state": round(expected)})
     totals = [i for i in items if i["total"]]
     accounting = any(re.search(r"head\s+of\s+account|budget\s+head", c["text"], re.I) for c in table["cells"] if c["row"] < 2)
-    return {"accounting": accounting, "page": table["page"], "pages": table.get("pages", [table["page"]]), "table_index": table["index"], "columns": {str(c): names[c] for c in amount_cols},
+    head_of_account = any(re.search(r"head\s+of\s+account", c["text"], re.I) for c in table["cells"] if c["row"] < 2)
+    return {"head_of_account": head_of_account, "accounting": accounting, "page": table["page"], "pages": table.get("pages", [table["page"]]), "table_index": table["index"], "columns": {str(c): names[c] for c in amount_cols},
             "rows": items, "checks": checks, "share_checks": share_checks,
             "grand_total": totals[-1]["amounts"] if totals else None}

@@ -28,6 +28,7 @@ from ..config import COOKIE_SECURE, Settings
 from ..db import init_db
 from ..discovery import crawler
 from ..extraction import metadata as meta
+from ..extraction import tables as tableengine
 from ..extraction.text import load_pages
 from ..fetching import FetchError
 from ..operations import auth
@@ -1052,6 +1053,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             media_type="application/pdf",
             headers={"content-disposition": f'{disposition}; filename="{safe_name}"'},
         )
+
+    @app.get("/records/{record_id}/tables/{page}/{index}/cells/{row}/{col}.png")
+    def table_cell_image(record_id: int, page: int, index: int, row: int, col: int, conn: Conn, config: Config,
+                         current_user: LoggedIn):
+        """BP05: the piece of the page a table value was read from."""
+        found = conn.execute(
+            "SELECT t.structure, r.document_id FROM extraction_tables t JOIN go_records r ON r.extraction_id = t.extraction_id"
+            " WHERE r.id = ? AND t.page_number = ? AND t.table_index = ?", (record_id, page, index)).fetchone()
+        if found is None:
+            raise HTTPException(status_code=404, detail="table not found")
+        table = json.loads(found["structure"])
+        cell = next((c for c in table["cells"] if c["row"] == row and c["col"] == col), None)
+        if cell is None:
+            raise HTTPException(status_code=404, detail="cell not found")
+        payload = repository.read_bytes(config, conn, found["document_id"])
+        if payload is None:
+            raise HTTPException(status_code=410, detail="file missing from repository")
+        return Response(content=tableengine.cell_image(payload, table, cell), media_type="image/png")
 
     @app.get("/documents/{document_id}/verify")
     def document_verify(document_id: int, conn: Conn, config: Config, current_user: LoggedIn):

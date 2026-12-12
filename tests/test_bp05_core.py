@@ -265,3 +265,113 @@ def test_failed_schedule_total_routes_to_review_and_is_shown(conn, source_id, se
     page = client.get(f"/records/{record_id}").text
     assert "What this order does" in page and "Tables read from the page image" in page and "state share" in page
     assert conn.execute("SELECT status, publication_status FROM go_records WHERE id = ?", (record_id,)).fetchone()["status"] == "pending"
+
+
+# --- corrections after the first visual review --------------------------------------------
+@needs_ocr
+def test_short_serials_and_grouped_figures_are_read_from_ruled_cells():
+    png = drawn_table([["1.", "Chief Secretary", "1,00,000/-"], ["2.", "Finance Secretary", "68,83,000/-"],
+                       ["11.", "Health Secretary", "35,35,00,667/-"], ["12.", "Labour Secretary", "2,43,333/-"]])
+    grid = {(c["row"], c["col"]): c["text"] for c in T.read_page(png, 1)[0]["cells"]}
+    assert [grid[(i, 0)] for i in range(4)] == ["1.", "2.", "11.", "12."]
+    assert [grid[(i, 2)] for i in range(4)] == ["1,00,000/-", "68,83,000/-", "35,35,00,667/-", "2,43,333/-"]
+
+
+def test_readings_that_disagree_are_flagged_and_never_settled_by_arithmetic(monkeypatch):
+    from PIL import Image
+
+    answers = iter([("68,83,000/-", 0.9), ("8,83,000/-", 0.8), ("58,83,000/-", 0.7)])
+    monkeypatch.setattr(T, "_tesseract", lambda *a: next(answers))
+    blank = Image.new("L", (200, 60), 255)
+    found = T._figure(blank, blank, "§8,83,000/-", 0.3)
+    assert found["agreement"] and found.get("alternative")
+    assert found["text"] in ("8,83,000/-", "§8,83,000/-")  # the reading most preparations share, not the one that would add up
+
+
+def test_an_unreadable_serial_stays_uncertain_beside_a_sure_name():
+    table = cells([["1.", "Chief Secretary", "Chairperson"], ["Zz", "Finance Secretary", "Member"], ["3.", "Health Secretary", "Member"]],
+                  uncertain={(1, 0)})
+    member = U.committees([table])[0]["members"][1]
+    assert (member["serial"], member["serial_status"], member["serial_reading"], member["uncertain"]) == (None, "uncertain", "Zz", False)
+    assert member["cells"][0] == {"page": 2, "table": 0, "row": 1, "col": 0}
+
+
+HEADS = {**cells([["Sl", "Head of Account", "Amount in rupees"], ["1.", "Head one general", "60,00,00,000/-"],
+                  ["2.", "Head two component", "30,00,00,000/-"], ["3.", "Head three tribal", "10,00,00,000/-"],
+                  ["", "Total", "100,00,00,000/-"]]), "page": 1}
+
+
+def test_every_accounting_head_is_an_entry_that_adds_to_the_sanction():
+    result = M.extract_metadata(SHARE_ORDER, [HEADS])
+    heads = [e for e in result.financials if e.details.get("accounting")]
+    operative = next(e for e in result.financials if e.is_operative)
+    assert [e.amount_rupees for e in heads] == [600_000_000, 300_000_000, 100_000_000]
+    assert sum(e.amount_rupees for e in heads) == operative.amount_rupees and not any(e.is_operative for e in heads)
+    for e in heads:
+        assert [(r["type"], r["other"]) for r in e.details["relationships"]] == [("COMPONENT_OF_TOTAL", operative.details["fact_id"])]
+        assert e.details["table_cell"]["col"] == 2 and e.details["table_cell"]["page"] == 1
+
+
+def test_a_repeated_central_figure_points_to_its_release_without_copying_it():
+    entries = facts(doc(
+        "Road Safety - Sanction and release of State Share - Orders - Issued.",
+        "In the letter first read above, the Government of India have released a sum of Rs.150,00,00,000/- towards second tranche.\n"
+        "2. The Mission Director has stated that the matching 40% State Share against the 60% Central Share of Rs.150,00,00,000/- "
+        "works out to Rs.100,00,00,000/-.\n",
+        read="1. From the Government of India, letter No.G.1, dated 02.02.2030."))
+    release, base = of(entries, 1_500_000_000)
+    assert release.details["cited_instrument_text"].startswith("From the Government of India, letter No.G.1")
+    assert base.details.get("tranche") is None and base.details["tranche_from"] == {"fact": release.details["fact_id"], "tranche": 2}
+    assert base.details["source_from"]["fact"] == release.details["fact_id"]
+    assert base.page == release.page and base.details["sentence"] != release.details["sentence"]
+
+
+def test_arrears_year_is_not_stored_as_the_period():
+    for e in facts(SHARE_ORDER):
+        if e.details.get("arrears_year"):
+            assert not (e.period or "").startswith(e.details["arrears_year"][:4])
+
+
+def test_districts_of_an_earlier_approval_and_of_the_decision_are_shown_apart():
+    pages = doc("Road Safety - Programme in three districts - Permission Accorded - Orders - Issued.",
+                "The Government of India has approved the programme in Salem and Erode Districts.\n"
+                "2. The Government, after careful examination, have accorded permission to implement the programme in Salem, Erode "
+                "and Karur Districts, subject to the condition that no additional funds shall be sanctioned for Karur District and "
+                "ratification of Government of India shall be obtained for including the Karur District.\n")
+    stages = {d["district"]: d for d in M.extract_metadata(pages).understanding["district_stages"]}
+    assert [k for k, d in stages.items() if d["in_earlier_approval"]] == ["Salem", "Erode"]
+    assert stages["Karur"]["status"] == "added by this decision, with conditions"
+    assert [c["type"] for c in stages["Karur"]["conditions"]] == ["funding", "approval"]
+
+
+def test_two_committees_in_one_phrase_are_two_entities():
+    pages = doc("Road Safety Scheme - Constitution of State Empowered Committee and Tender Scrutiny Committee - Orders - Issued.", "Text.\n")
+    names = [e["name"] for e in M.extract_metadata(pages).understanding["entities"]]
+    assert "State Empowered Committee" in names and "Tender Scrutiny Committee" in names
+
+
+def test_cell_image_is_cut_from_the_stored_page():
+    import pymupdf
+    from PIL import Image
+
+    pdf = pymupdf.open()
+    pdf.new_page().insert_text((100, 100), "68,83,000/-")
+    png = T.cell_image(pdf.tobytes(), {"page": 1, "deskew_degrees": 0.0}, {"bbox": [90, 80, 200, 110]})
+    width, height = Image.open(io.BytesIO(png)).size
+    assert 450 < width < 500 and 130 < height < 160
+
+
+def test_page_links_reload_the_viewer_and_table_cells_need_a_login(conn, source_id, settings):
+    from fastapi.testclient import TestClient
+
+    from goengine.workbench.app import create_app
+    from tests.conftest import login_as
+
+    record_id = _store(conn, source_id, SHARE_ORDER, [{**HEADS, "n_rows": 5}])
+    anonymous = TestClient(create_app(settings), follow_redirects=False)
+    assert anonymous.get(f"/records/{record_id}/tables/1/0/cells/1/2.png").status_code in (303, 401, 403)
+    client = TestClient(create_app(settings))
+    login_as(client, conn)
+    page = client.get(f"/records/{record_id}").text
+    assert "/pdf?at=1#page=1" in page and "Accounting heads of the sanction" in page
+    assert client.get(f"/records/{record_id}/tables/9/0/cells/0/0.png").status_code == 404

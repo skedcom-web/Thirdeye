@@ -15,7 +15,7 @@ from . import finance as F
 from . import patterns as P
 from . import structure as S
 
-REVISION = "understanding-1.0-bp05"
+REVISION = "understanding-1.1-bp05"
 
 _GAZE = re.compile(r"[஀-௿]")
 
@@ -67,9 +67,17 @@ def committees(tables: list[dict]) -> list[dict]:
             cells = sorted(cells, key=lambda c: c["col"])
             if len(cells) < 2 or not _ROLE.match(_clean(cells[-1]["text"])):
                 continue
-            serial = re.match(r"(\d{1,2})\b", _clean(cells[0]["text"])) if len(cells) > 2 and not cells[0]["uncertain"] else None
-            body = cells[1:-1] if len(cells) > 2 else cells[:-1]
+            numbered = len(cells) > 2
+            serial = re.match(r"(\d{1,2})\b", _clean(cells[0]["text"])) if numbered and not cells[0]["uncertain"] else None
+            body = cells[1:-1] if numbered else cells[:-1]
+            where = lambda c: {"page": c.get("page", t["page"]), "table": c.get("table_index", t["index"]), "row": c.get("table_row_number", c["row"]), "col": c["col"]}
             members.append({"serial": int(serial.group(1)) if serial else None,
+                            # the serial number is judged apart from the office and role
+                            "serial_status": "not numbered" if not numbered else ("read" if serial else "uncertain"),
+                            "serial_reading": _clean(cells[0]["text"]) if numbered else None,
+                            "serial_confidence": cells[0]["confidence"] if numbered else None,
+                            "office_confidence": min(c["confidence"] for c in body), "role_confidence": cells[-1]["confidence"],
+                            "cells": [where(c) for c in ([cells[0]] if numbered else []) + body + [cells[-1]]],
                             "office": _clean(" ".join(c["text"] for c in body)),
                             "role": _clean(cells[-1]["text"]), "page": cells[-1]["page"],
                             "uncertain": any(c["uncertain"] for c in body + [cells[-1]])})
@@ -213,11 +221,52 @@ _EXECUTES = re.compile(r"\b(?P<who>(?:Mission Director|Project Director|Managing
                        r"\s+(?:is|are)\s+(?:also\s+)?(?P<what>authori[sz]ed|directed|permitted)\b")
 
 
+class _Part:
+    def __init__(self, name: str, start: int, end: int) -> None:
+        self.name, self.start, self._end = name, start, end
+
+    def end(self) -> int:
+        return self._end
+
+
+def _parts(m) -> list[_Part]:
+    """"X Committee and Y Committee" names two committees."""
+    name = m.group("name")
+    split = re.match(r"(?P<a>.+?Committee)\s+and\s+(?P<b>.+Committee)$", name)
+    if not split:
+        return [_Part(name, m.start("name"), m.end())]
+    return [_Part(split.group("a"), m.start("name"), m.start("name") + split.end("a")),
+            _Part(split.group("b"), m.start("name") + split.start("b"), m.end())]
+
+
 def _entity_type(name: str) -> str:
     return next(kind for kind, pattern in _TYPES if re.search(pattern, name, re.I))
 
 
-def entities(pages, structure) -> tuple[list[dict], list[dict]]:
+def district_stages(pages, structure, jurisdiction) -> list[dict]:
+    """Which districts an earlier approval named and which the decision adds,
+    with the conditions on each. Empty unless the order reports an approval."""
+    statements = C.district_statements(C.sentences(list(pages), structure))
+    approval = next((s for s in statements if s["stage"] == C.EXTERNAL_APPROVAL), None)
+    decision = next((s for s in statements if s["stage"] == C.DECISION), None)
+    if not approval or not decision or jurisdiction is None:
+        return []
+    out = []
+    for district in decision["districts"]:
+        conditions = [c for c in jurisdiction.conditions if district in c.get("districts", [])
+                      and c.get("condition_type") in ("funding", "approval") and c.get("stage") == C.DECISION]
+        approved = district in approval["districts"]
+        out.append({"district": district, "in_earlier_approval": approved, "approval_page": approval["page"],
+                    "approval_text": approval["text"][:500], "decision_page": decision["page"],
+                    "conditions": [{"type": c["condition_type"], "text": c.get("clause") or c["condition_text"],
+                                    "dependency": c.get("dependency"), "page": c["page"]} for c in conditions],
+                    "status": "covered by the earlier approval" if approved and not conditions else
+                    ("covered by the earlier approval, with conditions" if approved else
+                     "added by this decision, with conditions" if conditions else "added by this decision")})
+    return out
+
+
+def entities(pages, structure, offices: list[str] | None = None, change: dict | None = None) -> tuple[list[dict], list[dict]]:
     """Named things and the relationships a sentence actually states."""
     found: dict[str, dict] = {}
     relations: list[dict] = []
@@ -246,12 +295,12 @@ def entities(pages, structure) -> tuple[list[dict], list[dict]]:
 
     for s in sentences:
         names = []
-        for m in _NAMED.finditer(s.text):
+        for m in [p for found_name in _NAMED.finditer(s.text) for p in _parts(found_name)]:
             if re.match(r"\s*,?\s*Director\b", s.text[m.end():]):
                 continue  # part of an official's title
-            name = keep(m.group("name"), s.page, s.text, s.region)
+            name = keep(m.name, s.page, s.text, s.region)
             if name:
-                names.append((m.start("name"), m.end(), name))
+                names.append((m.start, m.end(), name))
         for i, (start, end, name) in enumerate(names[:-1]):
             next_start, _, other = names[i + 1]
             between = s.text[end:max(end, next_start + len(names[i + 1][2]) - len(other))]
@@ -286,6 +335,33 @@ def entities(pages, structure) -> tuple[list[dict], list[dict]]:
             found[longer]["mentions"] += found[key]["mentions"]
             found[longer]["in_abstract"] |= found[key]["in_abstract"]
             del found[key]
+    offices = offices or []
+    stated = (change or {}).get("stated_change")
+    for key, entity in found.items():
+        inside = [o for o in offices if key in _norm(o)]
+        if stated and key in _norm(stated["subject"]):
+            entity["role"] = "its officer is added to the committee by this order"
+        elif stated and key == _norm(stated["body"]):
+            entity["role"] = "the committee this order changes"
+        elif inside and not entity["in_abstract"] and entity["type"] in ("mission", "project", "organisation"):
+            entity["role"] = "named in a committee member's office"
+        elif stated and entity["type"] == "committee" and entity["in_abstract"]:
+            entity["role"] = "named in the title; not the committee this order changes"
+    for r in relations:
+        if r["predicate"] == "integrated with":
+            for name, role in ((r["subject"], "primary scheme"), (r["object"], "integrated scheme")):
+                if _norm(name) in found:
+                    found[_norm(name)].setdefault("role", role)
+    if stated:
+        who = re.search(r"request\s+of\s+(?:the\s+)?(?P<who>[A-Z][^.]{5,90}?)\s+in\s+the\s+letter", stated["text"])
+        if who:
+            for key, entity in found.items():
+                if key in _norm(who.group("who")):
+                    entity["role"] = "its officer requested this change" + (" and is a committee member" if any(key in _norm(o) for o in offices) else "")
+            relations.append({"subject": _clean(who.group("who")), "predicate": "requested this change to", "object": stated["body"],
+                              "page": stated["page"], "text": stated["text"]})
+        relations.append({"subject": stated["subject"], "predicate": f"added as {stated['role']} of", "object": stated["body"],
+                          "page": stated["page"], "text": stated["text"]})
     unique = {(r["subject"], r["predicate"], r["object"]): r for r in relations}
     return sorted(found.values(), key=lambda e: (not e["in_abstract"], -e["mentions"])), list(unique.values())
 
@@ -381,12 +457,12 @@ def schedules(tables: list[dict], financials) -> list[dict]:
 
 
 def analyse(pages, structure, *, tables: list[dict], references, financials, department: str | None,
-            doc_is_amendment: bool) -> dict:
+            doc_is_amendment: bool, jurisdiction=None) -> dict:
     found = committees(tables)
     change = amendment(pages, structure, references, doc_is_amendment, found)
     tabled = schedules(tables, financials)
     F.mark_schedule(financials, tabled)
-    named, relations = entities(pages, structure)
+    named, relations = entities(pages, structure, [m["office"] for t in found for m in t["members"]], change)
     return {
         "revision": REVISION,
         "department": split_department(department) if department else None,
@@ -396,5 +472,6 @@ def analyse(pages, structure, *, tables: list[dict], references, financials, dep
         "entities": named[:25],
         "relationships": relations[:30],
         "committees": found,
+        "district_stages": district_stages(pages, structure, jurisdiction),
         "schedules": tabled,
     }

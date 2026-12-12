@@ -23,7 +23,7 @@ from ..config import OCR_DPI
 from ..db import utcnow
 from . import ocr as O
 
-DETECTOR_VERSION = "ruled-grid-1.0"
+DETECTOR_VERSION = "ruled-grid-1.1"
 _DARK = 170          # grey level below which a pixel counts as ink
 _MIN_H = 0.05        # shortest horizontal rule, as a share of page width
 _MIN_V_PX = 90       # shortest vertical rule at 300 dpi (taller than a glyph)
@@ -146,54 +146,135 @@ def detect_grids(gray) -> list[dict]:
 
 
 def _numericish(text: str) -> bool:
+    if "\n" in text.strip():
+        return False  # a figure with a note under it is read as words
     compact = re.sub(r"\s", "", text)
-    return len(compact) <= 4 or sum(ch.isdigit() for ch in compact) >= len(compact) * 0.6
+    if len(compact) <= 4:
+        return True
+    letters_and_digits = [ch for ch in compact if ch.isalnum()]
+    return bool(letters_and_digits) and sum(ch.isdigit() for ch in letters_and_digits) >= 0.8 * len(letters_and_digits)
 
 
-def _digits_only(image) -> tuple[str, float]:
-    """A second reading of a numbers-only cell: enlarged, digits and separators only."""
-    import pytesseract
-    from PIL import Image
-
-    big = image.resize((image.width * 2, image.height * 2), resample=Image.LANCZOS)
-    data = pytesseract.image_to_data(big, lang="eng", config="--psm 7 -c tessedit_char_whitelist=0123456789.,/-",
-                                     output_type=pytesseract.Output.DICT)
-    words = [(w, float(c) / 100) for w, c in zip(data["text"], data["conf"]) if w.strip() and float(c) >= 0]
-    return (" ".join(w for w, _ in words), sum(c for _, c in words) / len(words)) if words else ("", 0.0)
-
-
-def _cell_text(crop) -> tuple[str, float, str]:
-    """OCR one cell; English first, the Tamil model only when English is unsure."""
+def _tesseract(image, lang: str, psm: int) -> tuple[str, float]:
     import pytesseract
     from PIL import ImageOps
 
-    O._configure()
-    image = ImageOps.expand(crop, border=20, fill=255)
+    data = pytesseract.image_to_data(ImageOps.expand(image, border=20, fill=255), lang=lang, config=f"--psm {psm}",
+                                     output_type=pytesseract.Output.DICT)
+    lines: dict = {}
+    confs = []
+    for i, word in enumerate(data["text"]):
+        conf = float(data["conf"][i])
+        if word.strip() and conf >= 0:
+            lines.setdefault((data["block_num"][i], data["par_num"][i], data["line_num"][i]), []).append(word)
+            confs.append(conf / 100)
+    text = "\n".join(" ".join(w) for _, w in sorted(lines.items()))
+    return text, (sum(confs) / len(confs) if confs else 0.0)
+
+
+def _trim(crop, *, black_and_white: bool = True):
+    """The ink of a cell without what is left of its borders. Soft grey scan
+    edges, clipped comma tails and large blank areas around a short value
+    ("1.", "2.") were the causes of misread cells."""
+    import numpy as np
+    from PIL import Image
+
+    grey = np.array(crop)
+    height, width = grey.shape
+    dark = grey < _DARK
+    for y in np.flatnonzero(dark.mean(axis=1) > 0.6):
+        if y < 14 or y >= height - 14:
+            grey[max(0, y - 1): y + 2, :] = 255
+    for x in np.flatnonzero(dark.mean(axis=0) > 0.6):
+        if x < 14 or x >= width - 14:
+            grey[:, max(0, x - 1): x + 2] = 255
+    dark = grey < _DARK
+    rows, cols = np.flatnonzero(dark.sum(axis=1) >= 2), np.flatnonzero(dark.sum(axis=0) >= 2)
+    if not rows.size or not cols.size:
+        return Image.new("L", (8, 8), 255)
+    if black_and_white:
+        grey = np.where(grey < _DARK, 0, 255).astype(np.uint8)
+    return Image.fromarray(grey[max(0, rows[0] - 4): rows[-1] + 5, max(0, cols[0] - 4): cols[-1] + 5])
+
+
+_NUMBER = re.compile(r"(?:\d{1,3}(?:,\d{2})*,\d{3}|\d{1,3})\s*(?:/-|\.)?")
+
+
+def _digits(text: str) -> str:
+    return re.sub(r"\D", "", text)
+
+
+def _as_words(crop) -> tuple[str, float]:
+    """A cell of words: English first, the Tamil model only when English is unsure."""
     best = ("", 0.0)
     for lang, psm in (("eng", 6), ("eng+tam", 6), ("eng", 7)):
-        data = pytesseract.image_to_data(image, lang=lang, config=f"--psm {psm}", output_type=pytesseract.Output.DICT)
-        lines: dict = {}
-        confs = []
-        for i, word in enumerate(data["text"]):
-            conf = float(data["conf"][i])
-            if word.strip() and conf >= 0:
-                lines.setdefault((data["block_num"][i], data["par_num"][i], data["line_num"][i]), []).append(word)
-                confs.append(conf / 100)
-        text = "\n".join(" ".join(w) for _, w in sorted(lines.items()))
-        score = sum(confs) / len(confs) if confs else 0.0
-        if score > best[1]:
-            best = (text, score)
+        reading = _tesseract(crop, lang, psm)
+        if reading[1] > best[1]:
+            best = reading
         if best[1] >= 0.75:
             break
-    other = ""
-    if _numericish(best[0]):
-        again = _digits_only(image)
-        short = len(best[0].strip()) <= 4
-        if again[0] and (not best[0] or (short and again[1] > best[1])):
-            best = again
-        elif again[0] and not short and re.sub(r"\D", "", again[0]) != re.sub(r"\D", "", best[0]):
-            other = again[0]  # two readings of the same digits disagree: keep both
-    return best[0], best[1], other
+    return best
+
+
+def _figure(wide, inner, text: str, conf: float) -> dict | None:
+    """Read a cell of a number column from three preparations of the image and
+    keep the reading most of them share. Where they do not agree the cell is
+    marked uncertain and the other reading is kept. No sum or neighbouring
+    value takes part. None: not a figure after all, keep the words."""
+    prepared = [_trim(wide), _trim(inner), _trim(wide, black_and_white=False)]
+    readings = []
+    for image in prepared:
+        value, score = _tesseract(image, "eng", 7)
+        value = " ".join(line for line in value.splitlines() if any(ch.isalnum() for ch in line))  # rule remnants
+        if _digits(value) and _numericish(value):
+            readings.append((value, score))
+    if _numericish(text) and _digits(text):
+        readings.append((text, conf))
+    if not readings or readings == [(text, conf)] or max(len(_digits(t)) for t, _ in readings) < 0.8 * len(_digits(text)):
+        return None  # nothing to add to the first reading
+    votes: dict[str, list] = {}
+    for reading in readings:
+        votes.setdefault(_digits(reading[0]), []).append(reading)
+    ranked = sorted(votes.values(), key=lambda v: (len(v), any(_NUMBER.fullmatch(t.strip()) for t, _ in v), max(c for _, c in v)),
+                    reverse=True)
+    winner = ranked[0]
+    if len(winner) < 2 and any(ch.isalpha() for ch in text) and len(text.strip()) > 2:
+        return None  # one stray digit reading does not overturn words
+    best = max(winner, key=lambda r: (bool(_NUMBER.fullmatch(r[0].strip())), r[1]))
+    original = _digits(text)
+    changed = _digits(best[0]) != original
+    if changed and _NUMBER.fullmatch(text.strip()) and len(winner) < 3:
+        # the first reading was already a clean number: two others do not displace it
+        winner, best, changed = votes.get(original, [(text, conf)]), (text, conf), False
+        ranked = [winner] + [v for k, v in votes.items() if k != original]
+    value = best[0].strip()
+    if not changed and re.search(r"₹|\bRs\b", text):
+        value = text.strip()  # keep the currency mark the cell prints
+    out = {"text": value, "confidence": max(c for _, c in winner), "agreement": f"{len(winner)}/{len(readings)}"}
+    if changed and original and _NUMBER.fullmatch(text.strip()):
+        out["doubt"] = f"first read as {text.strip()}"
+        out["alternative"] = text.strip()
+        return out
+    if len(winner) < 2:
+        out["doubt"] = "only one preparation of the image gave this number" if len(ranked) == 1 else "no two readings of this number agree"
+    if len(ranked) > 1:
+        out["alternative"] = ranked[1][0][0].strip()
+    return out
+
+
+def _number_columns(found: list[dict]) -> set[int]:
+    """Columns that hold numbers (serials, amounts, counts): mostly numbers, or
+    only very short values of which at least one is a number."""
+    seen: dict[int, list[str]] = {}
+    for cell in found:
+        if cell["colspan"] == 1 and cell["inked"]:
+            seen.setdefault(cell["col"], []).append(cell["words"][0].replace("\n", " "))
+    out = set()
+    for col, texts in seen.items():
+        numbers = sum(bool(_digits(t)) and _numericish(t) for t in texts)
+        if numbers and (numbers >= 0.5 * len(texts) or all(len(re.sub(r"\s", "", t)) <= 4 for t in texts)):
+            out.add(col)
+    return out
 
 
 def _drop_blank_rows(cells: list[dict]) -> list[dict]:
@@ -231,23 +312,52 @@ def read_page(page_image, page_number: int, dpi: int = OCR_DPI) -> list[dict]:
         xs, ys = grid["xs"], grid["ys"]
         def read(spec):
             r, c, rowspan, colspan, rectangular = spec
-            box = (xs[c] + 6, ys[r] + 5, xs[c + colspan] - 6, ys[r + rowspan] - 4)
-            text, conf, other = "", 0.0, ""
-            inked = False
-            if box[2] - box[0] > 12 and box[3] - box[1] > 12:
-                crop = image.crop(box)
-                inked = int((np.asarray(crop) < _DARK).sum()) > 60
-                if inked:
-                    text, conf, other = _cell_text(crop)
-            return {"row": r, "col": c, "rowspan": rowspan, "colspan": colspan,
-                    "bbox": [round(v * scale, 1) for v in (xs[c], ys[r], xs[c + colspan], ys[r + rowspan])],
-                    "text": text, "confidence": round(conf, 3),
-                    "uncertain": bool(not rectangular or other or (inked and conf < LOW_CONFIDENCE)),
-                    **({"alternative": other} if other else {})}
+            left, top, right, bottom = xs[c], ys[r], xs[c + colspan], ys[r + rowspan]
+            out = {"row": r, "col": c, "rowspan": rowspan, "colspan": colspan, "rectangular": rectangular, "inked": False,
+                   "bbox": [round(v * scale, 1) for v in (left, top, right, bottom)], "words": ("", 0.0)}
+            if right - left > 24 and bottom - top > 21:
+                inner = image.crop((left + 6, top + 5, right - 6, bottom - 4))
+                out["inked"] = int((np.asarray(inner) < _DARK).sum()) > 60
+                if out["inked"]:
+                    out["words"] = _as_words(inner)
+                    # `wide` reaches just past the lower rule so the tails of commas survive
+                    out["images"] = (image.crop((left + 4, top + 3, right - 4, bottom + 2)), inner)
+            return out
 
-        # each cell is its own Tesseract process, so they can run side by side
+        def finish(cell):
+            text, conf = cell.pop("words")
+            found = {"text": text, "confidence": conf}
+            images = cell.pop("images", None)
+            compact = re.sub(r"\s", "", text)
+            long_figure = len(_digits(text)) >= 5 and _numericish(text) and "\n" not in text.strip()
+            in_column = cell["col"] in columns and (_numericish(text.replace("\n", " ")) or len(compact) <= 3
+                                                    or (conf < 0.6 and len(_digits(text)) >= 4))
+            if images and (long_figure or in_column):
+                found = _figure(*images, text, conf) or found
+            inked, rectangular = cell.pop("inked"), cell.pop("rectangular")
+            doubts = []
+            if not rectangular:
+                doubts.append("merged cell of irregular shape")
+            if found.get("doubt"):
+                doubts.append(found["doubt"])
+            if inked and found["confidence"] < LOW_CONFIDENCE:
+                doubts.append(f"low OCR confidence ({found['confidence']:.2f})")
+            if inked and not found["text"]:
+                doubts.append("ink present but nothing could be read")
+            cell.update(text=found["text"], confidence=round(found["confidence"], 3), uncertain=bool(doubts))
+            for key in ("agreement", "alternative"):
+                if found.get(key):
+                    cell[key] = found[key]
+            if doubts:
+                cell["doubt"] = "; ".join(doubts)
+            return cell
+
+        # each reading is its own Tesseract process, so cells can run side by side
+        O._configure()
         with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2)) as pool:
-            cells = list(pool.map(read, grid["cells"]))
+            first = list(pool.map(read, grid["cells"]))
+            columns = _number_columns(first)
+            cells = list(pool.map(finish, first))
         if sum(1 for cell in cells if cell["text"]) < 3:
             continue
         cells = _drop_blank_rows(cells)
@@ -297,6 +407,24 @@ def read_pdf(path: Path, page_numbers: list[int] | None = None) -> list[dict]:
             grey = Image.frombytes("RGB", (pix.width, pix.height), pix.samples).convert("L")
             tables += read_page(np.asarray(grey), n)
     return link_continuations(tables)
+
+
+def cell_image(pdf: bytes, table: dict, cell: dict) -> bytes:
+    """The cell as it appears on the page (same deskew as when it was read)."""
+    import io
+
+    import pymupdf
+    from PIL import Image
+
+    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+        pix = doc[table["page"] - 1].get_pixmap(dpi=OCR_DPI, alpha=False)
+    image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+    if table.get("deskew_degrees"):
+        image = image.rotate(table["deskew_degrees"], resample=Image.BICUBIC, fillcolor=(255, 255, 255))
+    x0, y0, x1, y1 = (round(v * OCR_DPI / 72) for v in cell["bbox"])
+    out = io.BytesIO()
+    image.crop((max(0, x0 - 8), max(0, y0 - 8), x1 + 8, y1 + 8)).save(out, format="PNG")
+    return out.getvalue()
 
 
 def store(conn: sqlite3.Connection, extraction_id: int, tables: list[dict]) -> None:

@@ -18,6 +18,7 @@ from typing import Callable, Iterable
 
 from .. import audit
 from ..db import utcnow
+from . import finance as FINANCE
 from . import patterns as P
 from . import reconcile as RECONCILE
 from . import schemes as SCHEMES
@@ -32,7 +33,7 @@ from .text import PageText, load_pages
 # into a second record; re-extraction must be an explicit, audited action.
 EXTRACTOR_VERSION = "rules-1.0"
 # Revision of the rules themselves, recorded in assessments and audit detail.
-EXTRACTOR_REVISION = "rules-1.4-bp05"
+EXTRACTOR_REVISION = "rules-1.5-bp05"
 
 CORE_FIELDS = ("go_number", "go_date", "department", "subject")
 OPTIONAL_FIELDS = ("budget", "district", "scheme_name", "programme_name")
@@ -618,6 +619,23 @@ def select_best(candidates: list[FieldCandidate]) -> FieldCandidate | None:
 _HEADER_ONLY_FIELDS = ("go_number", "go_date")
 
 
+def _add_accounting_components(financials: list, schedules: list[dict]) -> None:
+    """BP05: every head of account that makes up the sanction is its own entry,
+    traced to its table cell. Lines printed without "Rs." are otherwise lost."""
+    for part in FINANCE.accounting_components(schedules):
+        cell = part["cell"]
+        entry = next((e for e in financials if e.page == cell["page"] and e.amount_rupees == part["amount"] and not e.is_operative), None)
+        if entry is None:
+            entry = SEM.FinancialEntry(
+                amount_text=part["as_read"], amount_rupees=part["amount"], role="component", purpose=None, period=None, status=None,
+                is_operative=False, page=cell["page"], text=part["label"], region="operative", role_type="OTHER",
+                details={"sentence": f"{part['label']} : {part['as_read']}", "current_order": True})
+            financials.append(entry)
+        entry.role, entry.role_type, entry.status = "component", "OTHER", None
+        entry.details.update(stage=FINANCE.SCHEDULE, event=FINANCE.ACCOUNTING, table_cell=cell, accounting_head=part["label"],
+                             accounting={k: part[k] for k in ("position", "count", "schedule_total", "rows_add_up")})
+
+
 def extract_metadata(pages: list[PageText], tables: "list[dict] | None" = None) -> ExtractedMetadata:
     """Run every field extractor over the page text.
 
@@ -658,9 +676,10 @@ def extract_metadata(pages: list[PageText], tables: "list[dict] | None" = None) 
     # relationships between figures are recorded after it.
     department = result.fields.get("department")
     result.understanding = UNDERSTAND.analyse(
-        pages, structure, tables=tables or [], references=result.references, financials=financials,
+        pages, structure, tables=tables or [], references=result.references, financials=financials, jurisdiction=result.jurisdiction,
         department=department.value if department else None,
         doc_is_amendment=bool(re.search(r"\bamendment\b|\bamended\b|corrigendum", subject_text, re.I)))
+    _add_accounting_components(financials, result.understanding["schedules"])
     result.financials = RECONCILE.link(financials)
     # A garbled section code is held apart in understanding["department"]; the
     # field keeps the printed heading and its normalized value names only the

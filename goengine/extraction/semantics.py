@@ -371,7 +371,9 @@ def _details(text: str, start: int, end: int, role_type: str) -> dict:
 def extract_financials(pages, structure: S.DocumentStructure) -> list[FinancialEntry]:
     entries: list[FinancialEntry] = []
     previous_text = ""
-    for page in pages:
+    pages = list(pages)
+    listed = F.read_items(pages)
+    for number, page in enumerate(pages):
         text = page.text
         matches = list(P.MONEY_NUMERIC.finditer(text))
         carried, previous_text = F.carried_over(previous_text), text
@@ -411,7 +413,10 @@ def extract_financials(pages, structure: S.DocumentStructure) -> list[FinancialE
             details = _details(text, m.start(), m.end(), role_type)
             details.update(F.describe(text, m.start(), m.end(), matches[index - 1].end() if index else 0,
                                       matches[index + 1].start() if index + 1 < len(matches) else len(text), role_type, region,
-                                      carried))
+                                      carried, F.carried_on(pages[number + 1].text) if number + 1 < len(pages) else ""))
+            cited = re.search(r"(?:letter|Government Order) (\w+) read above", details.get("cited_instrument", ""))
+            if cited and cited.group(1) in listed:
+                details["cited_instrument_text"] = listed[cited.group(1)][:300]
             entries.append(FinancialEntry(
                 amount_text=m.group(0).strip(), amount_rupees=rupees, role=legacy, purpose=None,
                 period=period, status=_STATUS.get(role_type), is_operative=False, page=page.page_number,
@@ -454,6 +459,11 @@ def extract_financials(pages, structure: S.DocumentStructure) -> list[FinancialE
             e.role_type, e.status = refined, _STATUS.get(refined)
             if refined in (RELEASED, APPROVED, PROPOSED):
                 e.details["current_order"] = True
+    # an arrears year is not the period the money is implemented in
+    for e in entries:
+        arrears = e.details.get("arrears_year")
+        if arrears and e.period and e.period[:4] == arrears[:4]:
+            e.period = e.details.get("financial_year")
     F.set_transaction_scope(entries)
     return entries
 
