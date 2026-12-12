@@ -61,6 +61,32 @@ def _jurisdiction_conditions(conn: sqlite3.Connection, record_id: int) -> list:
     return json.loads(row["conditions"]) if row is not None and row["conditions"] else []
 
 
+def _financial_view(conn: sqlite3.Connection, record_id: int) -> dict:
+    """BP04: financial facts with their decoded details, and what each empty
+    optional field actually means (never a bare "not found")."""
+    facts = [dict(r) for r in conn.execute(
+        "SELECT * FROM go_financial_entries WHERE record_id = ? ORDER BY id", (record_id,)).fetchall()]
+    for f in facts:
+        f["details"] = json.loads(f["details"] or "{}")
+    operative = next((f for f in facts if f["is_operative"]), None)
+    label = {"APPROVED_ALLOCATION": "approved allocation", "SANCTIONED_AMOUNT": "sanctioned amount",
+             "PROPOSED_AMOUNT": "proposed amount"}.get(operative["role_type"] if operative else None, "operative amount")
+    jur = conn.execute("SELECT jurisdiction_type FROM go_jurisdiction WHERE record_id = ?", (record_id,)).fetchone()
+    jtype = jur["jurisdiction_type"] if jur is not None else None
+    own = [f for f in facts if f["details"].get("current_order", True)
+           and f["role_type"] in ("SANCTIONED_AMOUNT", "APPROVED_ALLOCATION", "PROPOSED_AMOUNT", "ESTIMATED_EXPENDITURE", "UNKNOWN")]
+    budget = ("AMBIGUOUS", "Several amounts compete; none is selected. See Financial entries.") if own else \
+             ("NOT_STATED", "The order states no allocation of its own.")
+    district = {
+        "MULTI_DISTRICT": ("NOT_APPLICABLE", "Several districts apply, so no single district field. See Jurisdiction."),
+        "STATEWIDE": ("NOT_APPLICABLE", "Statewide, so no single district field. See Jurisdiction."),
+    }.get(jtype, ("UNKNOWN", "The order does not establish which district applies."))
+    return {"facts": facts, "budget_label": label,
+            "empty_status": {"budget": budget, "district": district,
+                             "scheme_name": ("NOT_STATED", "No scheme is named."),
+                             "programme_name": ("NOT_STATED", "No specific programme is named.")}}
+
+
 def _record_error_redirect(record_id: int, message: str) -> RedirectResponse:
     """A rejected decision (missing core field, empty reason, etc.) is an
     expected, correctable outcome -- not a server error -- so it belongs
@@ -859,6 +885,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "assessment": assessment.current(conn, record_id),
                 "jurisdiction": conn.execute("SELECT * FROM go_jurisdiction WHERE record_id = ?", (record_id,)).fetchone(),
                 "jurisdiction_conditions": _jurisdiction_conditions(conn, record_id),
+                "finance": _financial_view(conn, record_id),
                 "jurisdiction_districts": conn.execute(
                     "SELECT jd.* FROM go_jurisdiction_districts jd JOIN go_jurisdiction j ON j.id = jd.jurisdiction_id "
                     "WHERE j.record_id = ? ORDER BY jd.district", (record_id,)).fetchall(),

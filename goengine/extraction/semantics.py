@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from . import conditions as C
 from . import patterns as P
 from . import structure as S
 
@@ -73,33 +74,6 @@ _IMPLEMENT_ACROSS = re.compile(r"\b(?:implement\w*|extend\w*|cover\w*)\b[^.]{0,1
 _CONDITION = re.compile(r"subject\s+to|without\s+additional|no\s+additional|ratification|condition\s+that|excluding|except|in\s+(?:the\s+)?(?:first|second)\s+phase|phased\s+manner", re.IGNORECASE)
 
 
-def _conditions(pages, structure, districts) -> list[dict]:
-    """Sentences in the order's own content that qualify the inclusion of a
-    named district (or of the named set)."""
-    names = {d.district for d in districts}
-    out, seen = [], set()
-    for page in pages:
-        flat = re.sub(r"\s+", " ", page.text)
-        offset = 0
-        for sentence in re.split(r"(?<=[a-z\)])\.\s+(?=[A-Z0-9])", flat):
-            start = flat.find(sentence, offset)
-            offset = start + len(sentence)
-            cues = [c for c in _CONDITION.finditer(sentence)
-                    # boilerplate of delegated financial powers is not a jurisdiction condition
-                    if not re.search(r"sanction\s+up\s?to|delegated", sentence[max(0, c.start() - 200): c.start()], re.I)]
-            if not cues:
-                continue
-            # the district must be named close to the qualifying words
-            near = " ".join(sentence[max(0, c.start() - 260): c.end() + 260] for c in cues)
-            mentioned = sorted({P.normalize_district(m.group(0)) for m in _NAME_RE.finditer(near)} - {None})
-            if not (set(mentioned) & names):
-                continue
-            key = re.sub(r"\W", "", sentence.lower())[:80]
-            if key in seen:
-                continue
-            seen.add(key)
-            out.append({"districts": [m for m in mentioned if m in names], "condition_text": sentence.strip()[:600], "page": page.page_number})
-    return out
 _STATEWIDE_CUE = re.compile(
     r"\b(?:all|every)\s+(?:the\s+)?(?:\d+\s+)?districts?\b|\bstate-?\s?wide\b", re.IGNORECASE,
 )
@@ -110,12 +84,30 @@ _STATEWIDE_ABSTRACT_CUE = re.compile(
 _OFFICIAL_BEFORE = re.compile(r"(?:Collector|Officer|Director|Commissioner|Dean|Superintendent|Branch|Secretary)\s*,?\s*$", re.IGNORECASE)
 
 
+def _conditions(pages, structure, districts) -> list[dict]:
+    return C.extract_conditions(C.sentences(pages, structure), [d.district for d in districts])
+
+
+def _cited_spans(text: str) -> list[tuple[int, int]]:
+    """Sentences that report what an earlier order did ("In G.O. ... dated ...,
+    orders were issued ..."); districts named there are not this order's."""
+    spans = []
+    for m in re.finditer(r"\b(?:In|As\s+per|Vide|Already\s+in|Earlier,?\s+in)\s+(?:the\s+)?(?:G\.?\s*[O0]\.?|Government\s+Order)[^\n]{0,20}?"
+                         r"[\s\S]{0,160}?\bdated\b", text):
+        end = re.search(r"(?<=[a-z\)])\.\s+(?=[A-Z0-9])|$", text[m.end():])
+        sentence_end = m.end() + (end.start() if end else 0)
+        if not re.search(r"hereby|after\s+careful", text[m.start():sentence_end], re.I):
+            spans.append((m.start(), sentence_end))
+    return spans
+
+
 def extract_jurisdiction(pages, structure: S.DocumentStructure) -> Jurisdiction:
     found: dict[str, DistrictMention] = {}
     suppressed: list[DistrictMention] = []
     for page in pages:
         text = page.text
         spans: list[tuple[int, int]] = []
+        cited = _cited_spans(text)
         for pat in (_LIST_THEN_DISTRICTS, _DISTRICTS_THEN_LIST):
             for m in pat.finditer(text):
                 region = structure.region(page.page_number, m.start())
@@ -123,6 +115,10 @@ def extract_jurisdiction(pages, structure: S.DocumentStructure) -> Jurisdiction:
                 if _OFFICIAL_BEFORE.search(text[max(0, m.start() - 30): m.start()]) or \
                         re.match(r"\s*(?:\||\d+[.\]]\s*\[)", text[line_start: m.start() + 1]):
                     region = S.ADDRESS  # "District Collector, Chennai District": an address/table row
+                if any(x <= m.start() < y for x, y in cited):
+                    region = S.REFERENCES  # what an earlier order did
+                elif re.search(r"(?:except|excluding|including|sanctioned\s+for)\s+(?:the\s+)?$", text[max(0, m.start() - 40): m.start()], re.I):
+                    region = "exception"  # names the subject of a condition, not a coverage list
                 for nm in _NAME_RE.finditer(m.group("list")):
                     canonical = P.normalize_district(nm.group(0))
                     if canonical is None:
@@ -154,6 +150,16 @@ def extract_jurisdiction(pages, structure: S.DocumentStructure) -> Jurisdiction:
                     DistrictMention(canonical, page.page_number, _snip(text, m.start(), m.end()),
                                     structure.region(page.page_number, m.start()))
                 )
+    excepted = [d for d in suppressed if d.region == "exception"]
+    if excepted and not found:
+        for page in pages:
+            m = next((m for m in _STATEWIDE_CUE.finditer(page.text)
+                      if structure.region(page.page_number, m.start()) in S.CONTENT_REGIONS), None)
+            if m:
+                names = list({d.district: d for d in excepted}.values())
+                return Jurisdiction(STATEWIDE, [], page.page_number, _snip(page.text, m.start(), m.end()),
+                                    structure.region(page.page_number, m.start()), 0.7, "STATEWIDE_WITH_DISTRICT_EXCEPTION",
+                                    suppressed, _conditions(pages, structure, names))
     if len(found) >= 2:
         first = next(iter(found.values()))
         return Jurisdiction(MULTI, list(found.values()), first.page, first.text, first.region, 0.9,
@@ -169,7 +175,7 @@ def extract_jurisdiction(pages, structure: S.DocumentStructure) -> Jurisdiction:
                 region = structure.region(page.page_number, m.start())
                 if region in S.CONTENT_REGIONS and (method != "STATEWIDE_CUE_ABSTRACT" or region == S.ABSTRACT):
                     return Jurisdiction(STATEWIDE, [], page.page_number, _snip(page.text, m.start(), m.end()),
-                                        region, 0.6, method, suppressed)
+                                        region, 0.6, method, suppressed, _conditions(pages, structure, []))
     # Nothing in the content regions establishes applicability. Never guess.
     return Jurisdiction(UNKNOWN, [], None, None, None, 0.0, "NO_JURISDICTION_EVIDENCE", suppressed)
 
@@ -216,6 +222,7 @@ class FinancialEntry:
     role_type: str = UNKNOWN_ROLE
     funding_source: str | None = None
     partial_period: bool = False
+    details: dict = field(default_factory=dict)  # BP04: unit basis, quantity, scope, context, sentence
 
 
 _REF_BEFORE = re.compile(
@@ -306,6 +313,53 @@ def _role(region: str, before: str, after: str, line: str) -> tuple[str, int]:
     return UNKNOWN_ROLE, 9
 
 
+_UNIT_BASIS = re.compile(r"per\s+(test|unit|institution|structure|month|beneficiary|patient|person|family|child|student|pack|bed|centre|center|annum)\b", re.I)
+_QUANTITY = re.compile(r"([0-9][0-9,]{0,12})\s+(women|men|persons|beneficiaries|patients|students|children|tests|units|families|posts|centres|blocks|places)\b", re.I)
+_PURPOSE = re.compile(r"(?:for\s+the\s+(?:implementation|establishment|procurement|engagement)\s+of|towards)\s+([^,.;]{4,110})", re.I)
+
+
+def _full_sentence(text: str, start: int, end: int) -> str:
+    """The complete sentence (or table line run) holding text[start:end]."""
+    bounds = [m.end() for m in _SENTENCE.finditer(text, max(0, start - 700), start)]
+    left = bounds[-1] if bounds else max(0, start - 300)
+    nxt = _SENTENCE.search(text, end, min(len(text), end + 700))
+    right = nxt.start() + 1 if nxt else min(len(text), end + 250)
+    return re.sub(r"\s+", " ", text[left:right]).strip()
+
+
+def _details(text: str, start: int, end: int, role_type: str) -> dict:
+    sentence = _full_sentence(text, start, end)
+    out: dict = {"sentence": sentence, "current_order": role_type not in (DELEGATED, REFERENCE)}
+    # a figure inside a quoted Tamil passage is the announcement being implemented, not this order's sanction
+    for q in re.finditer(r'["“][^"“”]{10,900}["”]', text):
+        if q.start() < start < q.end() and re.search(r"[\u0B80-\u0BFF]{4,}", q.group(0)):
+            out["contextual"] = "figure quoted in a Tamil announcement"
+            break
+    basis = _UNIT_BASIS.search(sentence)
+    if basis and role_type in (UNIT, PER_BENEFICIARY, SALARY, DELEGATED):
+        out["unit_basis"] = "per " + basis.group(1).lower()
+    elif role_type in (SANCTIONED, APPROVED, ESTIMATED, PROPOSED, RELEASED):
+        out["unit_basis"] = "lump sum"
+    quantities = [{"value": float(m.group(1).replace(",", "")), "of": m.group(2).lower()}
+                  for m in _QUANTITY.finditer(sentence) if m.group(1).replace(",", "").isdigit()]
+    if quantities:
+        out["quantities"] = quantities
+    scope = re.search(r"\b((?:two|three|four|five|six|seven|eight|nine|ten|all|[0-9]+)\s+(?:high[- ]burden\s+)?districts)\b", sentence, re.I)
+    if scope:
+        out["scope"] = scope.group(1)
+    purpose = _PURPOSE.search(sentence)
+    if purpose:
+        out["purpose"] = purpose.group(1).strip()
+    if role_type in (DELEGATED, REFERENCE):
+        go = P.GO_NUMBER_FULL.search(sentence)
+        if not go:
+            found = list(P.GO_NUMBER_FULL.finditer(text[max(0, start - 500):start]))
+            go = found[-1] if found else None
+        if go:
+            out["cited_go"] = go.group("number")
+    return out
+
+
 def extract_financials(pages, structure: S.DocumentStructure) -> list[FinancialEntry]:
     entries: list[FinancialEntry] = []
     for page in pages:
@@ -348,7 +402,23 @@ def extract_financials(pages, structure: S.DocumentStructure) -> list[FinancialE
                 period=period, status=_STATUS.get(role_type), is_operative=False, page=page.page_number,
                 text=_snip(text, m.start(), m.end()), region=region, tier=tier, role_type=role_type,
                 funding_source=source.group(0) if source else None,
-                partial_period=bool(re.search(r"for\s+(?:three|3|four|4|six|6|nine|9)\s+months", sentence, re.I))))
+                partial_period=bool(re.search(r"for\s+(?:three|3|four|4|six|6|nine|9)\s+months", sentence, re.I)),
+                details=_details(text, m.start(), m.end(), role_type)))
+        for m in P.TAMIL_AMOUNT.finditer(text):
+            rupees = float(m.group("a")) * P.UNIT_MULTIPLIERS[m.group("ua")]
+            if m.group("b"):
+                rupees += float(m.group("b")) * P.UNIT_MULTIPLIERS[m.group("ub")]
+            rupees = round(rupees, 2)
+            if any(x.page == page.page_number and abs(x.amount_rupees - rupees) < 1 for x in entries):
+                continue
+            region = structure.region(page.page_number, m.start())
+            role_type = ESTIMATED if "மதிப்பீட்டில்" in text[m.end(): m.end() + 60] else UNKNOWN_ROLE
+            details = _details(text, m.start(), m.end(), role_type)
+            details["contextual"] = "figure quoted in a Tamil announcement"
+            entries.append(FinancialEntry(
+                amount_text=re.sub(r"\s+", " ", m.group(0)), amount_rupees=rupees, role=LEGACY_ROLE[role_type],
+                purpose=None, period=None, status=_STATUS.get(role_type), is_operative=False, page=page.page_number,
+                text=_snip(text, m.start(), m.end()), region=region, role_type=role_type, details=details))
     _choose_operative(entries)
     return entries
 

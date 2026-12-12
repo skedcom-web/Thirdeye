@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Record #{{ record.record_id }} &middot; Thirdeye{% endblock %}
 {% block content %}
+{% macro page_link(n) -%}
+<a href="/documents/{{ record.document_id }}/pdf#page={{ n }}" target="pdfframe" onclick="document.getElementById('pdfframe').scrollIntoView({block:'start'})">page {{ n }} &#8599;</a>
+{%- endmacro %}
 
 {% if error %}
 <div class="panel" style="margin-bottom:16px; border-left: 5px solid var(--bad);">
@@ -38,7 +41,7 @@
   <!-- Original document -->
   <div class="panel">
     <h2>Original document</h2>
-    <iframe src="/documents/{{ record.document_id }}/pdf" title="Original PDF"></iframe>
+    <iframe name="pdfframe" id="pdfframe" src="/documents/{{ record.document_id }}/pdf" title="Original PDF"></iframe>
     <p class="muted" style="margin-bottom:0;">
       Served byte-for-byte from the repository.
       <a href="/documents/{{ record.document_id }}/pdf">Open in new tab</a>
@@ -54,7 +57,7 @@
       {% for name in names %}
       {% set f = record.fields.get(name) %}
       <tr>
-        <th style="width:120px;">{{ name }}</th>
+        <th style="width:120px;">{{ name }}{% if name == 'budget' %}<div class="muted" style="font-size:11px; font-weight:400;">{{ finance.budget_label }}</div>{% endif %}</th>
         <td>
           {% if f %}
             <div><strong>{{ f.normalized_value }}</strong>
@@ -62,12 +65,13 @@
             </div>
             <div style="margin-top:3px;">
               <span class="conf {{ 'high' if f.confidence >= 0.9 else ('mid' if f.confidence >= 0.7 else 'low') }}">{{ f.confidence|pct }}</span>
-              <span class="muted">&middot; page {{ f.source_page }} &middot; <span class="mono">{{ f.method }}</span></span>
+              <span class="muted">extraction score, not a probability &middot; {{ page_link(f.source_page) }} &middot; <span class="mono">{{ f.method }}</span></span>
             </div>
             <div class="evidence">&ldquo;{{ f.source_text }}&rdquo;</div>
           {% else %}
-            <span class="pill {{ 'bad' if name in core_fields else 'neutral' }}">not found</span>
-            <div class="muted" style="font-size:12px;">No evidence in the document &mdash; nothing is assumed.</div>
+            {% set empty = finance.empty_status.get(name, ('UNKNOWN', 'No evidence was found; nothing is assumed.')) %}
+            <span class="pill {{ 'bad' if name in core_fields else 'neutral' }}">{{ empty[0].replace('_', ' ') }}</span>
+            <div class="muted" style="font-size:12px;">{{ empty[1] }}</div>
           {% endif %}
 
           {% if candidates.get(name) %}
@@ -112,9 +116,11 @@
     <thead><tr><th>Severity</th><th>Code</th><th>Field</th><th>Page</th><th>Why (evidence)</th></tr></thead>
     <tbody>
     {% for r in assessment.reasons %}
-    <tr><td><span class="pill {{ 'warn' if r.severity == 'warn' else 'bad' }}">{{ r.severity }}</span></td>
-        <td class="mono">{{ r.code }}</td><td>{{ r.field or '—' }}</td><td>{{ r.page or '—' }}</td>
-        <td>{{ r.message }}{% if r.snippet %}<div class="mono muted" style="font-size:11px;">“{{ r.snippet[:200] }}”</div>{% endif %}</td></tr>
+    <tr><td><span class="pill {{ 'warn' if r.severity == 'warn' else ('neutral' if r.severity == 'info' else 'bad') }}">{{ r.severity }}</span></td>
+        <td class="mono">{{ r.code }}</td><td>{{ r.field or '—' }}</td><td>{% if r.page %}{{ page_link(r.page) }}{% else %}—{% endif %}</td>
+        <td>{{ r.message }}
+          {% if r.evidence %}{% for ev in r.evidence %}<div class="muted" style="font-size:12px; margin-top:4px;">{{ page_link(ev.page) }}: “{{ ev.text }}”</div>{% endfor %}
+          {% elif r.snippet %}<div class="mono muted" style="font-size:11px;">“{{ r.snippet }}”</div>{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -133,8 +139,19 @@
     {% if jurisdiction.evidence_text %}<p class="mono muted" style="font-size:11px;">p{{ jurisdiction.evidence_page }} · {{ jurisdiction.evidence_region }}: “{{ jurisdiction.evidence_text[:220] }}”</p>{% endif %}
     {% else %}<p class="muted">Not assessed (record predates BP02; run the backfill).</p>{% endif %}
     {% if jurisdiction_conditions %}
-    <p style="margin-bottom:4px;"><span class="pill warn">conditions attached</span></p>
-    <ul>{% for c in jurisdiction_conditions %}<li>{{ c.districts|join(', ') }} (page {{ c.page }}): <span class="muted" style="font-size:12px;">“{{ c.condition_text[:320] }}”</span></li>{% endfor %}</ul>
+    <h3 style="font-size:13px; margin:10px 0 4px;">Conditions</h3>
+    {% for c in jurisdiction_conditions %}
+    <div style="border-left:3px solid var(--warn); padding:4px 0 4px 10px; margin-bottom:10px;">
+      <div><strong>Applies to:</strong>
+        {% if c.scope_type == 'UNKNOWN' %}<span class="pill warn">UNKNOWN</span>
+        {% elif c.applies_to_names %}{{ c.applies_to_names|join(', ') }}{% if c.scope_type == 'ALL_LISTED_DISTRICTS' %} <span class="muted">(all listed districts)</span>{% endif %}
+        {% else %}{{ c.applies_to_type.replace('_', ' ') if c.applies_to_type else c.scope_type }}{% endif %}</div>
+      <div><strong>{{ (c.condition_type or 'condition').replace('_', ' ')|capitalize }}:</strong> {{ c.clause or c.condition_text }}</div>
+      {% if c.dependency %}<div><strong>Depends on:</strong> {{ c.dependency }}</div>{% endif %}
+      <div class="muted" style="font-size:12px;">{{ page_link(c.page) }} · {{ (c.stage or '').replace('_', ' ') }} stage{% if c.effective_phase %} · {{ c.effective_phase }}{% endif %}</div>
+      <div class="muted" style="font-size:12px;">“{{ c.condition_text }}”</div>
+    </div>
+    {% endfor %}
     {% endif %}
     <p class="muted" style="font-size:12px;">Addresses, institution names, tables and annexures are never used as jurisdiction.</p>
   </div>
@@ -151,15 +168,23 @@
 
 <div class="panel" id="finance-panel">
   <h2>Financial entries</h2>
-  {% if financial_entries %}
-  <table><thead><tr><th>Amount</th><th>Role</th><th>Operative?</th><th>Status</th><th>Page · region</th><th>Evidence</th></tr></thead><tbody>
-  {% for e in financial_entries %}
-  <tr><td class="mono">{{ e.amount_text }}</td><td>{{ (e.role_type or e.role).replace('_',' ')|lower }}</td>
-      <td>{% if e.is_operative %}<span class="pill ok">operative</span>{% else %}—{% endif %}</td><td>{{ e.status or '—' }}</td>
-      <td>{{ e.source_page }} · {{ e.region }}</td><td class="muted" style="font-size:11px;">{{ e.source_text[:160] }}</td></tr>
+  {% if finance.facts %}
+  <div style="overflow-x:auto;">
+  <table><thead><tr><th>#</th><th>Amount</th><th>Role</th><th>Operative?</th><th>Basis / scope / purpose</th><th>Related to</th><th>Source sentence</th></tr></thead><tbody>
+  {% for e in finance.facts %}
+  <tr><td class="mono">{{ e.details.fact_id }}</td>
+      <td class="mono">{{ e.amount_text }}<div class="muted" style="font-size:11px;">&#8377;{{ '{:,.0f}'.format(e.amount_rupees or 0) }}</div></td>
+      <td>{{ (e.role_type or e.role).replace('_',' ')|lower }}{% if e.status %}<div class="muted" style="font-size:11px;">status: {{ e.status }}</div>{% endif %}
+          {% if not e.details.get('current_order', True) %}<div class="pill neutral">not this order's money</div>{% endif %}
+          {% if e.details.contextual %}<div class="pill neutral">context only</div>{% endif %}</td>
+      <td>{% if e.is_operative %}<span class="pill ok">operative</span>{% else %}&mdash;{% endif %}</td>
+      <td style="font-size:12px;">{{ e.details.unit_basis or '' }}{% if e.details.scope %}<br>scope: {{ e.details.scope }}{% endif %}{% if e.details.purpose %}<br>{{ e.details.purpose }}{% endif %}{% if e.funding_source %}<br>source: {{ e.funding_source }}{% endif %}{% if e.period %}<br>period: {{ e.period }}{% endif %}{% if e.details.cited_go %}<br>cited G.O. {{ e.details.cited_go }}{% endif %}</td>
+      <td style="font-size:12px;">{% for r in e.details.relationships or [] %}<div>{{ r.type.replace('_',' ')|lower }}{% if r.other %} {{ r.other }}{% endif %}<div class="muted">{{ r.note }}</div></div>{% endfor %}</td>
+      <td class="muted" style="font-size:11px; min-width:260px;">{{ page_link(e.source_page) }}<br>{{ e.details.sentence or e.source_text }}</td></tr>
   {% endfor %}</tbody></table>
-  <p class="muted" style="font-size:12px;">Salaries, premiums, unit rates, fees, components and amounts from older GOs are never the scheme budget. An amount is operative only when the evidence supports exactly one reading.</p>
-  {% else %}<p class="muted">No financial amount found (not stated).</p>{% endif %}
+  </div>
+  <p class="muted" style="font-size:12px;">Each figure keeps its own role. Salaries, unit rates, delegated limits and amounts from older orders are never the budget, and differences between figures are shown, not corrected.</p>
+  {% else %}<p class="muted"><span class="pill neutral">NOT STATED</span> No financial amount in this document.</p>{% endif %}
 </div>
 
 {% if can_review and record.status in ('pending', 'approved') and pub_row.publication_status != 'published' %}

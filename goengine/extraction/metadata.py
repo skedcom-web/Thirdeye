@@ -19,6 +19,7 @@ from typing import Callable, Iterable
 from .. import audit
 from ..db import utcnow
 from . import patterns as P
+from . import reconcile as RECONCILE
 from . import schemes as SCHEMES
 from . import semantics as SEM
 from . import structure as STRUCT
@@ -29,7 +30,7 @@ from .text import PageText, load_pages
 # into a second record; re-extraction must be an explicit, audited action.
 EXTRACTOR_VERSION = "rules-1.0"
 # Revision of the rules themselves, recorded in assessments and audit detail.
-EXTRACTOR_REVISION = "rules-1.2-bp03"
+EXTRACTOR_REVISION = "rules-1.3-bp04"
 
 CORE_FIELDS = ("go_number", "go_date", "department", "subject")
 OPTIONAL_FIELDS = ("budget", "district", "scheme_name", "programme_name")
@@ -636,7 +637,7 @@ def extract_metadata(pages: list[PageText]) -> ExtractedMetadata:
             result.fields[field_name] = best
     structure = STRUCT.build(pages)
     result.jurisdiction = SEM.extract_jurisdiction(pages, structure)
-    result.financials = SEM.extract_financials(pages, structure)
+    result.financials = RECONCILE.link(SEM.extract_financials(pages, structure))
     subject = result.fields.get("subject")
     subject_text = subject.value if subject else ""
     own = result.fields.get("go_number")
@@ -818,11 +819,11 @@ def persist_structured(conn: sqlite3.Connection, record_id: int, metadata: Extra
             """
             INSERT INTO go_financial_entries
                 (record_id, amount_text, amount_rupees, currency, role, purpose, period, status,
-                 is_operative, source_page, source_text, region, created_at, role_type, funding_source)
-            VALUES (?, ?, ?, 'INR', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 is_operative, source_page, source_text, region, created_at, role_type, funding_source, details)
+            VALUES (?, ?, ?, 'INR', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (record_id, e.amount_text, e.amount_rupees, e.role, e.purpose, e.period, e.status,
-             bool(e.is_operative), e.page, e.text, e.region, now, e.role_type, e.funding_source),
+             bool(e.is_operative), e.page, e.text, e.region, now, e.role_type, e.funding_source, json.dumps(e.details, ensure_ascii=False)),
         )
     for r in metadata.references:
         conn.execute(

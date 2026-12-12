@@ -68,4 +68,8 @@ D = {
           [m(10350000, "SANCTIONED_AMOUNT", 1), m(1.03 * CR, "PROPOSED_AMOUNT", 1), m(7200000, "OTHER", 2), m(2400000, "OTHER", 2), m(750000, "OTHER", 2),
            m(20000, "SALARY_OR_REMUNERATION", 2), m(25000, "UNIT_RATE", 2)], 10350000, [], "Announcement"),
 }
+if len(sys.argv) > 2 and sys.argv[2] == "--bp04":
+    # BP04 additions only: two spelled-Tamil announcement figures that exist on page 1 and were not listed before.
+    D["9"]["money"].append(m(8 * CR + 70 * L, "ESTIMATED_EXPENDITURE", 1))
+    D["12"]["money"].append(m(2 * CR + 77 * L, "PROPOSED_AMOUNT", 1))
 json.dump({"status": "PROVISIONAL_pending_visual_verification", "documents": D}, open(sys.argv[1], "w", encoding="utf-8"), indent=1, ensure_ascii=False)

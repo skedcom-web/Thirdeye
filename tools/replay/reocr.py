@@ -30,6 +30,14 @@ def main(src, dst):
         stats.append({"doc": d["id"], "pages": len(texts), "ocr_pages": len(weak), "seconds": round(secs, 1), "heading_repairs": repairs})
     (dst / "corpus.json").write_text(json.dumps(docs, ensure_ascii=False), encoding="utf-8")
     (dst / "ocr_stats.json").write_text(json.dumps(stats, indent=1), encoding="utf-8")
+    import resource
+
+    child = resource.getrusage(resource.RUSAGE_CHILDREN)
+    own = resource.getrusage(resource.RUSAGE_SELF)
+    (dst / "ocr_resources.json").write_text(json.dumps({
+        "peak_tesseract_rss_mb": round(child.ru_maxrss / 1024, 1), "peak_python_rss_mb": round(own.ru_maxrss / 1024, 1),
+        "cpu_s": round(child.ru_utime + child.ru_stime + own.ru_utime + own.ru_stime, 1),
+        "wall_s": round(sum(s["seconds"] for s in stats), 1)}), encoding="utf-8")
     print("pages", sum(s["pages"] for s in stats), "ocr", sum(s["ocr_pages"] for s in stats),
           "s", round(sum(s["seconds"] for s in stats), 1), "repairs", sum(s["heading_repairs"] for s in stats))
 

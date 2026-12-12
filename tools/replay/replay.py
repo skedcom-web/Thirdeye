@@ -56,20 +56,30 @@ def main(corpus: str, out: str) -> None:
             t = time.perf_counter()
             rid = M.extract_and_store(conn, int(ex))
             ms = (time.perf_counter() - t) * 1000
-            entry = {"ms": round(ms, 1),
+            t = time.perf_counter()
+            assessed = assessment.current(conn, rid)
+            assess_ms = (time.perf_counter() - t) * 1000
+            entry = {"ms": round(ms, 1), "assess_ms": round(assess_ms, 1), "pages": len(d["pages"]),
                      "fields": rows(conn, "SELECT * FROM go_fields WHERE record_id = ? AND superseded_by IS NULL", rid),
                      "jurisdiction": rows(conn, "SELECT * FROM go_jurisdiction WHERE record_id = ?", rid),
                      "districts": rows(conn, "SELECT jd.* FROM go_jurisdiction_districts jd JOIN go_jurisdiction j ON j.id = jd.jurisdiction_id WHERE j.record_id = ? ORDER BY jd.id", rid),
                      "financial": rows(conn, "SELECT * FROM go_financial_entries WHERE record_id = ? ORDER BY id", rid),
                      "references": rows(conn, "SELECT * FROM go_references WHERE record_id = ? ORDER BY id", rid),
-                     "assessment": assessment.current(conn, rid)}
+                     "assessment": assessed}
             result[str(d["id"])] = entry
         conn.close()
     finally:
         with psycopg.connect(admin, autocommit=True) as c:
             c.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
     Path(out).write_text(json.dumps(result, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
-    print("replayed", len(result), "documents;", round(sum(v["ms"] for v in result.values()), 1), "ms")
+    import resource
+
+    usage = resource.getrusage(resource.RUSAGE_SELF)
+    stats = {"extract_persist_assess_ms": round(sum(v["ms"] for v in result.values()), 1),
+             "assess_only_ms": round(sum(v["assess_ms"] for v in result.values()), 1),
+             "peak_rss_mb": round(usage.ru_maxrss / 1024, 1), "cpu_s": round(usage.ru_utime + usage.ru_stime, 2)}
+    Path(out).with_suffix(".stats.json").write_text(json.dumps(stats), encoding="utf-8")
+    print("replayed", len(result), "documents;", stats)
 
 
 if __name__ == "__main__":

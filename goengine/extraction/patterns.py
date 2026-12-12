@@ -286,6 +286,12 @@ UNIT_MULTIPLIERS = {
 }
 
 
+# Spelled Tamil figures: "8 கோடியே 70 இலட்சம் ரூபாய்".
+TAMIL_AMOUNT = re.compile(
+    r"(?P<a>[0-9]+(?:\.[0-9]+)?)\s*(?P<ua>கோடி|இலட்சம்|லட்சம்)(?:யே)?[\u200c\u200d]?\s*"
+    r"(?:(?P<b>[0-9]+(?:\.[0-9]+)?)\s*(?P<ub>இலட்சம்|லட்சம்)[\u200c\u200d]?\s*)?ரூபாய்")
+
+
 def parse_amount(raw: str) -> float:
     """Numeric value of a MONEY_NUMERIC amount group."""
     return float(re.sub(r"\s\.(?=[0-9]{3}$)", "", raw).replace(",", ""))

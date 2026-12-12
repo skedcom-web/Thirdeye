@@ -19,9 +19,12 @@ import sqlite3
 from typing import Any
 
 from . import audit
+from .extraction import conditions as cond
+from .extraction import reconcile
+from .extraction.text import PageText
 from .db import utcnow
 
-ASSESSOR_VERSION = "assess-1.1-bp03"
+ASSESSOR_VERSION = "assess-1.2-bp04"
 
 READY = "READY_FOR_REVIEW"
 REVIEW_REQUIRED = "REVIEW_REQUIRED"
@@ -243,11 +246,31 @@ def assess_record(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
 
     # --- BP03: semantic completeness and evidence support ---------------------------------
     conditions = json.loads(jur["conditions"]) if jur is not None and jur["conditions"] else []
-    if conditions:
+    qualifying = [c for c in conditions
+                  if c.get("condition_type") not in ("expansion", "implementation_phase", "reporting", "time_limit")
+                  and c.get("applies_to_type", "district") == "district"]
+    other = [c for c in conditions if c.get("applies_to_type") in ("institution", "amount")]
+    if other:
+        reasons.append(_reason("ORDER_CONDITIONS", "info", "The order sets conditions on an institution or amount.",
+                               page=other[0]["page"], snippet=other[0]["condition_text"]))
+    if qualifying:
+        targets = sorted({d for c in qualifying for d in c.get("districts", [])})
         reasons.append(_reason(
             "CONDITIONAL_JURISDICTION", "warn",
-            "The order attaches a condition to the inclusion of a district; a district list alone is incomplete.",
-            field="district", page=conditions[0]["page"], snippet=conditions[0]["condition_text"]))
+            "The order attaches a condition" + (f" to {', '.join(targets)}" if targets else "")
+            + "; a district list alone is incomplete.",
+            field="district", page=qualifying[0]["page"], snippet=qualifying[0]["condition_text"]))
+    facts = [dict(e) for e in fin]
+    for e in facts:
+        e["details"] = json.loads(e["details"] or "{}")
+    statements = cond.district_statements(cond.sentences([PageText(p["page_number"], p["text"]) for p in pages])) if pages else []
+    findings = reconcile.findings(facts, conditions, {p["page_number"]: p["text"] for p in pages}, statements)
+    reasons.extend(findings)
+    heading = fields.get("department")
+    if heading is not None and re.search(r"[A-Z]{2,}[.\-](?:1|11|1I|I1)[.\-/]", heading["value"] or ""):
+        reasons.append(_reason("DEPARTMENT_CODE_SUSPECT", "warn",
+                               "The section code may have Roman numerals read as digits; check the heading.",
+                               field="department", page=int(heading["source_page"]), snippet=heading["source_text"]))
     if dist is not None and dist["origin"] == "extracted" and len(jdistricts) > 1:
         reasons.append(_reason(
             "DISTRICT_FIELD_INCOMPLETE", "block",
@@ -300,6 +323,11 @@ def assess_record(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
         "ambiguities": [r["code"] for r in reasons if r["severity"] == "warn"],
         "record_completeness": f"{core_present}/{len(CORE_FIELDS)}",
         "jurisdiction_conditions": len(conditions),
+        "condition_targets_resolved": f"{sum(1 for c in conditions if c.get('scope_type', 'UNKNOWN') != 'UNKNOWN')}/{len(conditions)}",
+        "relationship_confidence_min": min((c.get("relationship_confidence", 0) for c in conditions), default=None),
+        "financial_role_resolved": f"{sum(1 for e in fin if e['role_type'] and e['role_type'] != 'UNKNOWN')}/{len(fin)}",
+        "evidence_complete_amounts": f"{sum(1 for e in facts if e['details'].get('sentence'))}/{len(fin)}",
+        "cross_field_findings": [f["code"] for f in findings],
         "document_type_confidence": doc_conf,
         "ocr_mean_word_confidence": None if ocr_conf is None else round(ocr_conf, 3),
         "core_field_evidence_coverage": f"{covered}/{len(CORE_FIELDS)}",
