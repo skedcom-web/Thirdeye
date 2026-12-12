@@ -13,8 +13,10 @@ lines is not reported at all, never guessed.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ..config import OCR_DPI
@@ -209,10 +211,15 @@ def _drop_blank_rows(cells: list[dict]) -> list[dict]:
 def read_page(image_bytes: bytes, page_number: int, dpi: int = OCR_DPI) -> list[dict]:
     import io
 
+    os.environ.setdefault("OMP_THREAD_LIMIT", "1")  # one thread per cell process
+
     import numpy as np
     from PIL import Image
 
     image = Image.open(io.BytesIO(image_bytes)).convert("L")
+    # most pages carry no rule at all: skip the deskew and grid work for them
+    if len(_segments((np.asarray(image) < _DARK).T, _MIN_V_PX // 2)) < 2:
+        return []
     angle = _deskew_angle(np.asarray(image))
     if angle:
         image = image.rotate(angle, resample=Image.BICUBIC, fillcolor=255)
@@ -221,8 +228,8 @@ def read_page(image_bytes: bytes, page_number: int, dpi: int = OCR_DPI) -> list[
     tables = []
     for index, grid in enumerate(detect_grids(gray)):
         xs, ys = grid["xs"], grid["ys"]
-        cells = []
-        for r, c, rowspan, colspan, rectangular in grid["cells"]:
+        def read(spec):
+            r, c, rowspan, colspan, rectangular = spec
             box = (xs[c] + 6, ys[r] + 5, xs[c + colspan] - 6, ys[r + rowspan] - 4)
             text, conf, other = "", 0.0, ""
             inked = False
@@ -231,11 +238,15 @@ def read_page(image_bytes: bytes, page_number: int, dpi: int = OCR_DPI) -> list[
                 inked = int((np.asarray(crop) < _DARK).sum()) > 60
                 if inked:
                     text, conf, other = _cell_text(crop)
-            cells.append({"row": r, "col": c, "rowspan": rowspan, "colspan": colspan,
-                          "bbox": [round(v * scale, 1) for v in (xs[c], ys[r], xs[c + colspan], ys[r + rowspan])],
-                          "text": text, "confidence": round(conf, 3),
-                          "uncertain": bool(not rectangular or other or (inked and conf < LOW_CONFIDENCE)),
-                          **({"alternative": other} if other else {})})
+            return {"row": r, "col": c, "rowspan": rowspan, "colspan": colspan,
+                    "bbox": [round(v * scale, 1) for v in (xs[c], ys[r], xs[c + colspan], ys[r + rowspan])],
+                    "text": text, "confidence": round(conf, 3),
+                    "uncertain": bool(not rectangular or other or (inked and conf < LOW_CONFIDENCE)),
+                    **({"alternative": other} if other else {})}
+
+        # each cell is its own Tesseract process, so they can run side by side
+        with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2)) as pool:
+            cells = list(pool.map(read, grid["cells"]))
         if sum(1 for cell in cells if cell["text"]) < 3:
             continue
         cells = _drop_blank_rows(cells)

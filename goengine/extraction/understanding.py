@@ -67,7 +67,7 @@ def committees(tables: list[dict]) -> list[dict]:
             cells = sorted(cells, key=lambda c: c["col"])
             if len(cells) < 2 or not _ROLE.match(_clean(cells[-1]["text"])):
                 continue
-            serial = re.match(r"(\d{1,2})\b", _clean(cells[0]["text"])) if len(cells) > 2 else None
+            serial = re.match(r"(\d{1,2})\b", _clean(cells[0]["text"])) if len(cells) > 2 and not cells[0]["uncertain"] else None
             body = cells[1:-1] if len(cells) > 2 else cells[:-1]
             members.append({"serial": int(serial.group(1)) if serial else None,
                             "office": _clean(" ".join(c["text"] for c in body)),
@@ -357,7 +357,8 @@ def operative_action(pages, structure, change: dict | None, financial_years: dic
     body = re.sub(r"\s+[a-z]\.$", "", body)
     if re.match(r"(?:have|has|accord|hereby|order|permit|decided)\b", body, re.I):
         body = "The Government " + body
-    verbs = [v for v in _VERBS if re.search(rf"\b{v}\w*", body, re.I)]
+    main = re.split(r"\bsubject\s+to\b|\bprovided\s+that\b", body, maxsplit=1, flags=re.I)[0]
+    verbs = [v for v in _VERBS if re.search(rf"\b{v}\w*", main, re.I)]
     return {"text": _clean(body)[:600], "actions": verbs, "authority": F.STATE, "page": s.page, "evidence": s.text[:900],
             **financial_years}
 
