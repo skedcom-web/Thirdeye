@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from .. import repository
 from ..config import Settings
 from ..extraction.metadata import ALL_FIELDS, CORE_FIELDS, OPTIONAL_FIELDS
+from ..review import published_where
 
 _RECENT_WINDOW_DAYS = 30
 
@@ -463,7 +464,7 @@ def review_corrections(conn: sqlite3.Connection) -> dict:
 
 def department_coverage(conn: sqlite3.Connection) -> dict:
     """% of configured departments (sources.department, now up to 38 after
-    the Next Phase Blueprint's expansion) with at least one approved
+    the Next Phase Blueprint's expansion) with at least one published
     go_records row. Deliberately separate from operations/publication.py's
     publication_coverage(), which counts an unrelated, much smaller
     `departments` master table -- not touched here."""
@@ -471,11 +472,11 @@ def department_coverage(conn: sqlite3.Connection) -> dict:
         "SELECT COUNT(DISTINCT department) AS n FROM sources WHERE active = 1"
     ).fetchone()["n"]
     covered = conn.execute(
-        """
+        f"""
         SELECT COUNT(DISTINCT s.department) AS n
           FROM sources s
           JOIN go_records r ON r.source_id = s.id
-         WHERE s.active = 1 AND r.status = 'approved'
+         WHERE s.active = 1 AND {published_where('r')}
         """
     ).fetchone()["n"]
     return {"total": total, "covered": covered, "rate": _pct(covered, total)}
@@ -705,12 +706,24 @@ def department_certification(conn: sqlite3.Connection, settings: Settings) -> li
         ).fetchall()
     }
 
+    records_published_by_department = {
+        r["department"]: int(r["n"]) for r in conn.execute(
+            f"""
+            SELECT s.department AS department, COUNT(*) AS n FROM go_records r
+              JOIN sources s ON s.id = r.source_id
+             WHERE {published_where('r')}
+             GROUP BY s.department
+            """
+        ).fetchall()
+    }
+
     result = []
     for department in registry.list_departments(conn):
         source_row = source_rows.get(department)
         documents_found = documents_found_by_department.get(department, 0)
         documents_downloaded = documents_downloaded_by_department.get(department, 0)
         records_approved = records_approved_by_department.get(department, 0)
+        records_published = records_published_by_department.get(department, 0)
         records_parsed = health_by_department.get(department, {}).get("total_gos", 0)
         readiness_status = readiness_by_department.get(department, STATUS_NEEDS_ATTENTION)
 
@@ -730,7 +743,7 @@ def department_certification(conn: sqlite3.Connection, settings: Settings) -> li
         # distinct from success_rate_pct above (parsed/downloaded): yield
         # measures how much of what was downloaded actually made it all the
         # way to citizen-visible, not just how much parsed cleanly.
-        publication_yield_pct = min(_pct(records_approved, documents_downloaded), 100.0)
+        publication_yield_pct = min(_pct(records_published, documents_downloaded), 100.0)
 
         result.append({
             "department": department,
@@ -740,7 +753,7 @@ def department_certification(conn: sqlite3.Connection, settings: Settings) -> li
             "documents_downloaded": documents_downloaded,
             "records_parsed": records_parsed,
             "records_approved": records_approved,
-            "records_published": records_approved,
+            "records_published": records_published,
             # Capped at 100: reprocess_record() can create more than one
             # go_record from the same downloaded document (a fresh pending
             # record per re-parse attempt), so the raw ratio can otherwise
@@ -863,6 +876,11 @@ def extraction_funnel(conn: sqlite3.Connection, *, department: str | None = None
     ).fetchall()
     by_status = {row["status"]: int(row["n"]) for row in status_rows}
     records_parsed = sum(by_status.values())
+    published_count = int(conn.execute(
+        f"SELECT COUNT(*) AS n FROM go_records r JOIN sources s ON s.id = r.source_id "
+        f"WHERE {published_where('r')}{dept_clause}",
+        dept_params,
+    ).fetchone()["n"])
 
     # Real-department variant of dedup.py's duplicate detection (which keys
     # by categorize.py's coarse content bucket, not a real department name)
@@ -889,7 +907,7 @@ def extraction_funnel(conn: sqlite3.Connection, *, department: str | None = None
         "records_parsed": records_parsed,
         "pending_review": by_status.get("pending", 0),
         "approved": by_status.get("approved", 0),
-        "published": by_status.get("approved", 0),
+        "published": published_count,
         "rejected": by_status.get("rejected", 0),
         "duplicate": duplicate_count,
         "ocr_failed": ocr_failed,

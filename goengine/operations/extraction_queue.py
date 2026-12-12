@@ -22,6 +22,7 @@ import sqlite3
 from datetime import datetime
 
 from .. import audit
+from ..review import published_where
 from ..db import utcnow
 from . import jobs as ops_jobs
 
@@ -457,7 +458,7 @@ def run_history_row(conn: sqlite3.Connection, request_row: sqlite3.Row) -> dict:
                 f"""
                 SELECT COUNT(*) AS n FROM go_records r
                   JOIN documents d ON d.id = r.document_id
-                 WHERE r.status = 'approved' AND d.source_id IN ({placeholders})
+                 WHERE {published_where('r')} AND d.source_id IN ({placeholders})
                    AND d.downloaded_at >= ? AND d.downloaded_at <= ?
                 """,
                 [*source_ids, started_at, finished_at],

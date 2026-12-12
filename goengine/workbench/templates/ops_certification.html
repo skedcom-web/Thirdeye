@@ -78,10 +78,9 @@
 
 <h2 style="margin-bottom:8px;">Department Certification Matrix</h2>
 <p class="muted" style="margin-bottom:12px;">
-  Levels are ordered -- a department only reaches a level once every lower one also holds. "Records
-  Approved" and "Records Published" are the same signal today (public search only ever returns approved
-  records), so this table reports one honest number, not two invented ones. Expand a row for its
-  historical year coverage.
+  Levels are ordered -- a department only reaches a level once every lower one also holds. Approval does
+  not publish: "Approved" counts review decisions, "Published" counts records visible to citizens, and
+  Yield is published records over downloaded documents. Expand a row for its historical year coverage.
 </p>
 <div class="panel">
   <div style="overflow-x:auto;">
@@ -109,7 +108,7 @@
         <td>{{ row.documents_found }}</td>
         <td>{{ row.documents_downloaded }}</td>
         <td>{{ row.records_parsed }}</td>
-        <td>{{ row.records_approved }}</td>
+        <td>{{ row.records_approved }} / {{ row.records_published }}</td>
         <td><span class="pill {{ 'ok' if row.yield_status == 'Green' else ('warn' if row.yield_status == 'Amber' else 'bad') }}">{{ row.publication_yield_pct }}%</span></td>
         <td>{{ row.success_rate_pct }}%</td>
         <td>{{ row.failure_rate_pct }}%</td>

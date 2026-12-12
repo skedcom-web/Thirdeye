@@ -19,6 +19,14 @@ from .extraction.metadata import ALL_FIELDS, CORE_FIELDS
 
 STATUS_PENDING = "pending"
 STATUS_APPROVED = "approved"
+
+
+def published_where(alias: str = "r") -> str:
+    """The one definition of "published", shared by the Published GOs register
+    and every published count: approved AND published at record level.
+    Approved-but-unpublished, withdrawn, rejected and pending never match."""
+    prefix = f"{alias}." if alias else ""
+    return f"{prefix}status = 'approved' AND {prefix}publication_status = 'published'"
 STATUS_REJECTED = "rejected"
 
 # Phase 4.1 Refinement 7 -- Bulk Reject's expanded reason list (12, up from

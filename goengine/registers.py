@@ -8,6 +8,7 @@ import sqlite3
 from typing import Any
 
 from . import assessment
+from .review import published_where
 
 KINDS: dict[str, dict[str, str]] = {
     "pending": {"title": "Pending Review", "where": "r.status = 'pending'",
@@ -16,7 +17,7 @@ KINDS: dict[str, dict[str, str]] = {
                  "blurb": "Every approved record. Approved is NOT published: the publication column shows what citizens can see."},
     "rejected": {"title": "Rejected GOs", "where": "r.status = 'rejected'",
                  "blurb": "Rejected records with reason, reviewer and date. Staff only; never public."},
-    "published": {"title": "Published GOs", "where": "r.status = 'approved' AND r.publication_status = 'published'",
+    "published": {"title": "Published GOs", "where": published_where("r"),
                   "blurb": "Records currently visible to citizens."},
     "queue": {"title": "Publication Queue", "where": "r.status = 'approved' AND r.publication_status IN ('unpublished', 'withdrawn')",
               "blurb": "Approved records not yet published. Eligibility is re-checked when you publish."},

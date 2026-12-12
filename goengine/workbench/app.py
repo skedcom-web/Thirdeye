@@ -1066,7 +1066,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # server error, so it belongs back on the record page as a
             # readable banner the reviewer can act on, not a raw JSON 400.
             return _record_error_redirect(record_id, str(exc))
-        return RedirectResponse("/workbench", status_code=303)
+        # Back to the same record with its Publication panel in view. Nothing
+        # is published and no confirmation is opened.
+        return RedirectResponse(f"/records/{record_id}#publication-panel", status_code=303)
 
     @app.post("/records/bulk-approve", response_class=HTMLResponse)
     def post_bulk_approve(
