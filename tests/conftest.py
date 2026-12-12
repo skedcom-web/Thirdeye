@@ -175,3 +175,14 @@ def parsed_documents(conn: sqlite3.Connection, settings: Settings, fetcher: Offl
     pipeline.run_all(conn, settings, fetcher, only_due=False)
     rows = conn.execute("SELECT id FROM documents ORDER BY id").fetchall()
     return [int(r["id"]) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# BP02: approval no longer publishes. Tests that exercise citizen-facing
+# pages approve AND publish through the real two-step workflow.
+# ---------------------------------------------------------------------------
+def approve_and_publish(conn, record_id, *, reviewer="tester", publisher=None, **kwargs):
+    from goengine import record_publication, review
+
+    review.approve(conn, record_id, reviewer=reviewer, **kwargs)
+    record_publication.publish(conn, record_id, publisher=publisher or reviewer, note="test", confirmed=True)

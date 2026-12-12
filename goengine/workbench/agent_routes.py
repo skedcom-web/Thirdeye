@@ -56,6 +56,7 @@ def register(app: FastAPI) -> None:
                 engine="tesseract",
                 engine_version=str(meta.get("ocr_engine_version") or "unknown"),
                 languages=str(meta.get("ocr_languages") or ""),
+                log=[f"dpi={meta['ocr_dpi']}"] if meta.get("ocr_dpi") else [],
                 pages=[
                     ocrengine.OcrPageResult(
                         page_number=int(p["page_number"]),

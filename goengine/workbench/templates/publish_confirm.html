@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Confirm publication · Record #{{ record.record_id }}{% endblock %}
+{% block content %}
+<div class="panel">
+  <h2>Publish record #{{ record.record_id }}?</h2>
+  <p class="muted">Publishing makes this GO <strong>and its PDF</strong> visible to every citizen. It is a separate decision from approval and is recorded as <span class="mono">record.published</span>.</p>
+  <table>
+    <tr><th style="width:160px;">GO number</th><td>{{ record.fields.go_number.value if record.fields.go_number else '—' }}</td></tr>
+    <tr><th>Date</th><td>{{ record.fields.go_date.normalized_value if record.fields.go_date else '—' }}</td></tr>
+    <tr><th>Department</th><td>{{ record.fields.department.normalized_value if record.fields.department else '—' }}</td></tr>
+    <tr><th>Subject</th><td>{{ record.fields.subject.value if record.fields.subject else '—' }}</td></tr>
+    <tr><th>Document type</th><td>{{ elig.document_type }}</td></tr>
+    <tr><th>Approved by</th><td>{{ record.reviewed_by }} · {{ record.reviewed_at }}</td></tr>
+  </table>
+  {% if elig.blockers %}
+  <h3>Blockers — cannot publish</h3>
+  <ul>{% for b in elig.blockers %}<li><span class="pill bad">{{ b.code }}</span> {{ b.message }}{% if b.page %} (page {{ b.page }}){% endif %}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if elig.warnings %}
+  <h3>Remaining warnings (non-blocking — you acknowledge these)</h3>
+  <ul>{% for w in elig.warnings %}<li><span class="pill warn">{{ w.code }}</span> {{ w.message }}</li>{% endfor %}</ul>
+  {% endif %}
+  <form method="post" action="/records/{{ record.record_id }}/publish">
+    <input type="text" name="note" placeholder="publication note (optional)">
+    <label style="display:block; margin:10px 0;"><input type="checkbox" name="confirm" value="1" required> I have reviewed this summary and authorise public publication.</label>
+    <button type="submit" {{ 'disabled' if not elig.eligible }}>Publish to citizens</button>
+    <a class="btn ghost" href="/records/{{ record.record_id }}">Cancel</a>
+  </form>
+</div>
+{% endblock %}

@@ -100,13 +100,89 @@
   </div>
 </div>
 
+<!-- BP02: automated review assessment -->
+<div class="panel" id="assessment-panel">
+  <h2>Automated review assessment</h2>
+  <p>
+    <span class="pill {{ 'ok' if assessment.recommendation == 'READY_FOR_REVIEW' else ('warn' if assessment.recommendation == 'REVIEW_REQUIRED' else 'bad') }}" id="recommendation-pill">{{ assessment.recommendation }}</span>
+    <span class="muted">Document type: <strong>{{ assessment.document_type }}</strong>. This is a queue recommendation, not an approval decision, and not a probability of correctness.</span>
+  </p>
+  {% if assessment.reasons %}
+  <table>
+    <thead><tr><th>Severity</th><th>Code</th><th>Field</th><th>Page</th><th>Why (evidence)</th></tr></thead>
+    <tbody>
+    {% for r in assessment.reasons %}
+    <tr><td><span class="pill {{ 'warn' if r.severity == 'warn' else 'bad' }}">{{ r.severity }}</span></td>
+        <td class="mono">{{ r.code }}</td><td>{{ r.field or '—' }}</td><td>{{ r.page or '—' }}</td>
+        <td>{{ r.message }}{% if r.snippet %}<div class="mono muted" style="font-size:11px;">“{{ r.snippet[:200] }}”</div>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No warnings or contradictions found.</p>{% endif %}
+  <details style="margin-top:8px;"><summary class="muted">Separate quality signals</summary>
+    <pre class="mono" style="white-space:pre-wrap; font-size:11px;">{{ assessment.signals|tojson(indent=1) }}</pre></details>
+</div>
+
+<div class="split">
+  <div class="panel" id="jurisdiction-panel">
+    <h2>Jurisdiction</h2>
+    {% if jurisdiction %}
+    <p><span class="pill {{ 'warn' if jurisdiction.jurisdiction_type == 'UNKNOWN' else 'ok' }}">{{ jurisdiction.jurisdiction_type }}</span>
+       <span class="muted">{{ jurisdiction.method }}</span></p>
+    {% if jurisdiction_districts %}<p>Districts: <strong>{% for d in jurisdiction_districts %}{{ d.district }}{{ ', ' if not loop.last }}{% endfor %}</strong></p>{% endif %}
+    {% if jurisdiction.evidence_text %}<p class="mono muted" style="font-size:11px;">p{{ jurisdiction.evidence_page }} · {{ jurisdiction.evidence_region }}: “{{ jurisdiction.evidence_text[:220] }}”</p>{% endif %}
+    {% else %}<p class="muted">Not assessed (record predates BP02; run the backfill).</p>{% endif %}
+    <p class="muted" style="font-size:12px;">Addresses, institution names, tables and annexures are never used as jurisdiction.</p>
+  </div>
+  <div class="panel" id="references-panel">
+    <h2>Cited / parent GOs</h2>
+    {% if go_references %}
+    <table><thead><tr><th>GO</th><th>Relation</th><th>Date</th><th>Page</th></tr></thead><tbody>
+    {% for r in go_references %}<tr><td>{{ r.ref_series or '' }} No.{{ r.ref_number }}{% if r.ref_department %}<div class="muted" style="font-size:11px;">{{ r.ref_department }}</div>{% endif %}</td>
+      <td><span class="pill {{ 'ok' if r.relation_type in ('amends','corrects','supersedes') else 'warn' }}">{{ r.relation_type }}</span></td><td>{{ r.ref_date or '—' }}</td><td>{{ r.source_page }}</td></tr>{% endfor %}
+    </tbody></table>
+    {% else %}<p class="muted">No cited GOs found.</p>{% endif %}
+  </div>
+</div>
+
+<div class="panel" id="finance-panel">
+  <h2>Financial entries</h2>
+  {% if financial_entries %}
+  <table><thead><tr><th>Amount</th><th>Role</th><th>Operative?</th><th>Status</th><th>Page · region</th><th>Evidence</th></tr></thead><tbody>
+  {% for e in financial_entries %}
+  <tr><td class="mono">{{ e.amount_text }}</td><td>{{ e.role.replace('_',' ') }}</td>
+      <td>{% if e.is_operative %}<span class="pill ok">operative</span>{% else %}—{% endif %}</td><td>{{ e.status or '—' }}</td>
+      <td>{{ e.source_page }} · {{ e.region }}</td><td class="muted" style="font-size:11px;">{{ e.source_text[:160] }}</td></tr>
+  {% endfor %}</tbody></table>
+  <p class="muted" style="font-size:12px;">Salaries, premiums, unit rates, fees, components and amounts from older GOs are never the scheme budget. An amount is operative only when the evidence supports exactly one reading.</p>
+  {% else %}<p class="muted">No financial amount found (not stated).</p>{% endif %}
+</div>
+
+{% if can_review and record.status == 'pending' %}
+<div class="panel" id="field-actions-panel">
+  <h2>Field review actions</h2>
+  <p class="muted">Accept confirms the current value with its evidence; the status buttons mark a field not stated / not applicable / ambiguous. The original extraction and candidates are always preserved.</p>
+  <table><tbody>
+  {% for name in ('district','budget','scheme_name') %}
+  <tr><td>{{ name }}</td><td class="mono">{{ record.fields[name].normalized_value if name in record.fields else '(none)' }}</td>
+    <td style="display:flex; gap:6px;">
+      {% if name in record.fields %}<form method="post" action="/records/{{ record.record_id }}/fields/{{ name }}/accept"><button type="submit" class="ghost">Accept</button></form>{% endif %}
+      {% for st in field_status_values %}
+      <form method="post" action="/records/{{ record.record_id }}/fields/{{ name }}/status"><input type="hidden" name="status" value="{{ st }}"><button type="submit" class="ghost">{{ st.replace('_',' ').title() }}</button></form>
+      {% endfor %}
+    </td></tr>
+  {% endfor %}
+  </tbody></table>
+</div>
+{% endif %}
+
 <!-- Decision -->
 <div class="panel">
   <h2>Decision</h2>
   {% if can_review %}
   <div class="split">
     <form method="post" action="/records/{{ record.record_id }}/approve">
-      <p class="muted">Approving moves this record into the Verified GO Database, as <strong>{{ current_user.username }}</strong>.</p>
+      <p class="muted">Approving records your review decision as <strong>{{ current_user.username }}</strong>. <strong>It does not publish the GO</strong> &mdash; publication is a separate step below.</p>
       <div style="display:flex; gap:8px; align-items:center;">
         <input type="text" name="note" placeholder="note (optional)">
         <button type="submit">Approve</button>
@@ -157,6 +233,35 @@
   </table>
   {% endif %}
 </div>
+
+{% if record.status == 'approved' %}
+<div class="panel" id="publication-panel" style="border-left:5px solid {{ 'var(--ok)' if pub_row.publication_status == 'published' else 'var(--warn)' }};">
+  <h2>Publication</h2>
+  {% if pub_row.publication_status == 'published' %}
+  <p><span class="pill ok">PUBLISHED</span> by {{ pub_row.published_by }} on {{ pub_row.published_at }}. Visible to citizens.</p>
+  {% if can_publish %}
+  <form method="post" action="/records/{{ record.record_id }}/withdraw" style="display:flex; gap:8px;">
+    <input type="text" name="reason" placeholder="withdrawal reason (required)" required><button class="danger" type="submit">Withdraw from public</button></form>
+  {% endif %}
+  {% else %}
+  <p><span class="pill warn">{{ 'WITHDRAWN' if pub_row.publication_status == 'withdrawn' else 'APPROVED · NOT PUBLISHED' }}</span>
+     <span class="muted">Not visible to citizens, and its PDF is not served publicly.</span></p>
+  {% if pub_row.publication_status == 'withdrawn' %}<p class="muted">Withdrawn by {{ pub_row.withdrawn_by }} on {{ pub_row.withdrawn_at }}: {{ pub_row.withdrawn_reason }}</p>{% endif %}
+  {% if publication.blockers %}
+  <p><strong>Publication blockers</strong></p>
+  <ul>{% for b in publication.blockers %}<li><span class="pill bad">{{ b.code }}</span> {{ b.message }}</li>{% endfor %}</ul>
+  {% else %}<p><span class="pill ok">eligible for publication</span>{% if publication.warnings %} with {{ publication.warnings|length }} warning(s){% endif %}</p>{% endif %}
+  {% if can_publish %}<a class="btn {{ '' if publication.eligible else 'ghost' }}" href="/records/{{ record.record_id }}/publish">Review &amp; publish…</a>
+  {% else %}<p class="muted">Your role cannot publish records.</p>{% endif %}
+  {% endif %}
+</div>
+{% elif record.status == 'rejected' and can_publish %}
+<div class="panel" id="reopen-panel"><h2>Rejected record</h2>
+  <p class="muted">Rejected by {{ record.reviewed_by }} on {{ record.reviewed_at }}: {{ record.review_note }}</p>
+  <form method="post" action="/records/{{ record.record_id }}/reopen" style="display:flex; gap:8px;">
+    <input type="text" name="reason" placeholder="reason for re-opening (required)" required><button type="submit" class="ghost">Re-open for review</button></form>
+</div>
+{% endif %}
 
 {% if record.status == 'approved' %}
 <!-- Republishing (Phase 3.9 Initiatives 6 & 7) -->

@@ -89,6 +89,7 @@ def _load_fields(conn: sqlite3.Connection, record_id: int) -> dict[str, dict]:
             "source_text": r["source_text"],
         }
         for r in rows
+        if r["normalized_value"] not in ("NOT_STATED", "NOT_APPLICABLE", "AMBIGUOUS_REQUIRES_REVIEW")
     }
 
 
@@ -123,7 +124,7 @@ def _filters(
     """Returns (extra_joins, where_sql, params) shared by search()'s count
     and page queries, so the two can never drift out of sync with each
     other."""
-    where = ["r.status = ?"]
+    where = ["r.status = ?", "r.publication_status = 'published'"]
     params: list = [STATUS_APPROVED]
     joins = ""
     if department_bucket:
@@ -132,9 +133,12 @@ def _filters(
         params.append(department_bucket)
     if district:
         where.append(
-            "EXISTS (SELECT 1 FROM go_fields f WHERE f.record_id = r.id "
-            "AND f.field_name = 'district' AND f.superseded_by IS NULL AND f.normalized_value = ?)"
+            "(EXISTS (SELECT 1 FROM go_fields f WHERE f.record_id = r.id "
+            "AND f.field_name = 'district' AND f.superseded_by IS NULL AND f.normalized_value = ?) "
+            "OR EXISTS (SELECT 1 FROM go_jurisdiction j JOIN go_jurisdiction_districts jd ON jd.jurisdiction_id = j.id "
+            "WHERE j.record_id = r.id AND jd.district = ?))"
         )
+        params.append(district)
         params.append(district)
     if q:
         q_stripped = q.strip()
@@ -232,7 +236,7 @@ def get(conn: sqlite3.Connection, record_id: int) -> PublicRecord | None:
           FROM go_records r
           JOIN documents d ON d.id = r.document_id
           JOIN extractions e ON e.id = r.extraction_id
-         WHERE r.id = ? AND r.status = ?
+         WHERE r.id = ? AND r.status = ? AND r.publication_status = 'published'
         """,
         (record_id, STATUS_APPROVED),
     ).fetchone()
@@ -251,7 +255,7 @@ def get_by_slug(conn: sqlite3.Connection, slug: str) -> PublicRecord | None:
           FROM go_records r
           JOIN documents d ON d.id = r.document_id
           JOIN extractions e ON e.id = r.extraction_id
-         WHERE r.go_url_slug = ? AND r.status = ?
+         WHERE r.go_url_slug = ? AND r.status = ? AND r.publication_status = 'published'
         """,
         (slug, STATUS_APPROVED),
     ).fetchone()
@@ -265,7 +269,7 @@ def get_full_text(conn: sqlite3.Connection, record_id: int) -> str | None:
     joined -- backs the citizen "download OCR text" format. Same approved-only
     gating as get()."""
     row = conn.execute(
-        "SELECT extraction_id FROM go_records WHERE id = ? AND status = ?",
+        "SELECT extraction_id FROM go_records WHERE id = ? AND status = ? AND publication_status = 'published'",
         (record_id, STATUS_APPROVED),
     ).fetchone()
     if row is None:
@@ -286,7 +290,7 @@ def document_id_for(conn: sqlite3.Connection, record_id: int) -> tuple[int, str]
         """
         SELECT d.id AS document_id, d.file_name
           FROM go_records r JOIN documents d ON d.id = r.document_id
-         WHERE r.id = ? AND r.status = ?
+         WHERE r.id = ? AND r.status = ? AND r.publication_status = 'published'
         """,
         (record_id, STATUS_APPROVED),
     ).fetchone()
@@ -304,23 +308,28 @@ def filter_options(conn: sqlite3.Connection) -> dict:
           FROM go_records r
           JOIN documents d ON d.id = r.document_id
           JOIN document_categories dc ON dc.document_id = d.id
-         WHERE r.status = ? AND dc.department_bucket IS NOT NULL
+         WHERE r.status = ? AND r.publication_status = 'published' AND dc.department_bucket IS NOT NULL
          ORDER BY bucket
         """,
         (STATUS_APPROVED,),
     ).fetchall()
     districts = conn.execute(
         """
-        SELECT DISTINCT f.normalized_value AS district
-          FROM go_records r
-          JOIN go_fields f ON f.record_id = r.id
-         WHERE r.status = ? AND f.field_name = 'district' AND f.superseded_by IS NULL
-         ORDER BY district
+        SELECT district FROM (
+            SELECT f.normalized_value AS district
+              FROM go_records r JOIN go_fields f ON f.record_id = r.id
+             WHERE r.status = ? AND r.publication_status = 'published' AND f.field_name = 'district' AND f.superseded_by IS NULL
+            UNION
+            SELECT jd.district AS district
+              FROM go_records r JOIN go_jurisdiction j ON j.record_id = r.id
+              JOIN go_jurisdiction_districts jd ON jd.jurisdiction_id = j.id
+             WHERE r.status = ? AND r.publication_status = 'published'
+        ) u ORDER BY district
         """,
-        (STATUS_APPROVED,),
+        (STATUS_APPROVED, STATUS_APPROVED),
     ).fetchall()
     years = conn.execute(
-        "SELECT DISTINCT go_year FROM go_records WHERE status = ? AND go_year IS NOT NULL ORDER BY go_year DESC",
+        "SELECT DISTINCT go_year FROM go_records WHERE status = ? AND publication_status = 'published' AND go_year IS NOT NULL ORDER BY go_year DESC",
         (STATUS_APPROVED,),
     ).fetchall()
     return {

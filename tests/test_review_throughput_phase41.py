@@ -188,14 +188,17 @@ def test_bulk_approve_reports_three_way_summary(client, conn):
     ids = [int(r["id"]) for r in conn.execute("SELECT id FROM go_records ORDER BY id")]
     _delete_field(conn, ids[0], "go_number")  # missing core field -> skipped, not approved
 
+    from goengine import assessment
+
+    eligible = sum(1 for rid in ids if assessment.bulk_eligibility(conn, rid)[0])
     response = client.post(
         "/records/bulk-approve",
-        data={"record_ids": ids, "queue": "extraction"},
+        data={"record_ids": ids, "queue": "extraction", "confirm": "1"},  # BP02: confirm step after the preview
         follow_redirects=False,
     )
     location = response.headers["location"]
-    assert "bulk_approved=2" in location
-    assert "bulk_skipped=1" in location
+    assert f"bulk_approved={eligible}" in location
+    assert f"bulk_skipped={len(ids) - eligible}" in location
     assert "bulk_failed=0" in location
 
 

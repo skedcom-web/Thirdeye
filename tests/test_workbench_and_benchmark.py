@@ -156,52 +156,61 @@ def test_approve_with_missing_core_field_shows_friendly_error(client, conn):
     assert "cannot approve with missing core fields: go_number" in followed.text
 
 
-def test_bulk_approve_via_http_approves_all_selected(client, conn):
+def _bulk_expected(conn, ids):
+    """BP02: bulk approval is gated by fresh per-record eligibility, not by
+    confidence or mere core-field presence."""
+    from goengine import assessment
+
+    return {rid: assessment.bulk_eligibility(conn, rid)[0] for rid in ids}
+
+
+def test_bulk_approve_preview_changes_nothing_then_confirm_approves_only_eligible(client, conn):
     record_ids = [int(r["id"]) for r in conn.execute("SELECT id FROM go_records ORDER BY id").fetchall()]
     assert len(record_ids) >= 2  # the sample fixture ships 3 GOs
+    expected = _bulk_expected(conn, record_ids)
+
+    preview = client.post("/records/bulk-approve", data={"record_ids": record_ids, "queue": "extraction"},
+                          follow_redirects=False)
+    assert preview.status_code == 200
+    assert "Bulk approval preview" in preview.text
+    for record_id in record_ids:
+        assert review.get_summary(conn, record_id).status == "pending"  # preview approves nothing
 
     response = client.post(
         "/records/bulk-approve",
-        data={"record_ids": record_ids, "queue": "extraction"},
+        data={"record_ids": record_ids, "queue": "extraction", "confirm": "1"},
         follow_redirects=False,
     )
     assert response.status_code == 303
-    assert "bulk_approved=" + str(len(record_ids)) in response.headers["location"]
-
+    eligible = [r for r, ok in expected.items() if ok]
+    assert "bulk_approved=" + str(len(eligible)) in response.headers["location"]
     for record_id in record_ids:
-        assert review.get_summary(conn, record_id).status == "approved"
-
-    published_ids = {r["record_id"] for r in client.get("/api/verified").json()}
-    assert published_ids == set(record_ids)
+        assert (review.get_summary(conn, record_id).status == "approved") == expected[record_id]
+    # approval never publishes
+    assert conn.execute("SELECT COUNT(*) AS n FROM go_records WHERE publication_status = 'published'").fetchone()["n"] == 0
 
 
 def test_bulk_approve_skips_record_with_missing_core_field(client, conn):
     ids = [int(r["id"]) for r in conn.execute("SELECT id FROM go_records ORDER BY id").fetchall()]
     good_id, broken_id = ids[0], ids[1]
-
-    # Simulate a record with no go_number left standing -- exactly what
-    # review.approve() refuses without an explicit override.
-    conn.execute(
-        "DELETE FROM go_fields WHERE record_id = ? AND field_name = 'go_number'",
-        (broken_id,),
-    )
+    conn.execute("DELETE FROM go_fields WHERE record_id = ? AND field_name = 'go_number'", (broken_id,))
+    expected = _bulk_expected(conn, [good_id, broken_id])
+    assert expected[broken_id] is False
 
     response = client.post(
         "/records/bulk-approve",
-        data={"record_ids": [good_id, broken_id], "queue": "extraction"},
+        data={"record_ids": [good_id, broken_id], "queue": "extraction", "confirm": "1"},
         follow_redirects=False,
     )
     assert response.status_code == 303
-    assert "bulk_approved=1" in response.headers["location"]
-    assert "bulk_skipped=1" in response.headers["location"]
-
-    assert review.get_summary(conn, good_id).status == "approved"
+    assert "bulk_approved=" + str(int(expected[good_id])) in response.headers["location"]
+    assert "bulk_skipped=" + str(1 + int(not expected[good_id])) in response.headers["location"]
     assert review.get_summary(conn, broken_id).status == "pending"
 
 
 def test_bulk_approve_with_no_selection_is_a_noop(client, conn):
     response = client.post(
-        "/records/bulk-approve", data={"queue": "extraction"}, follow_redirects=False,
+        "/records/bulk-approve", data={"queue": "extraction", "confirm": "1"}, follow_redirects=False,
     )
     assert response.status_code == 303
     assert "bulk_approved=0" in response.headers["location"]

@@ -5,6 +5,7 @@ completeness is fully controlled, rather than assumed."""
 
 from __future__ import annotations
 
+from conftest import approve_and_publish  # noqa: E402
 import pytest
 from fastapi.testclient import TestClient
 
@@ -392,7 +393,7 @@ def test_department_readiness_partially_ready_before_anything_is_approved(conn, 
 
 
 def test_department_readiness_ready_once_something_is_approved_and_searchable(conn, settings, records):
-    review.approve(conn, records[0], reviewer="admin")
+    approve_and_publish(conn, records[0], reviewer="admin")  # BP02: searchable means published
     readiness = {row["department"]: row for row in quality.department_readiness(conn, settings)}
     row = readiness["All Departments"]
     assert row["checklist"]["searchable"] is True
@@ -577,7 +578,7 @@ def test_certification_level_4_publishable_once_approved_but_not_yet_searchable_
 
 
 def test_certification_level_5_matches_department_readiness_ready(conn, settings, records):
-    review.approve(conn, records[0], reviewer="admin")
+    approve_and_publish(conn, records[0], reviewer="admin")  # BP02: searchable means published
     readiness = {r["department"]: r["status"] for r in quality.department_readiness(conn, settings)}
     rows = {r["department"]: r for r in quality.department_certification(conn, settings)}
     row = rows["All Departments"]

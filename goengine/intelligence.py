@@ -68,7 +68,7 @@ def _approved_where(district: str | None) -> tuple[str, list]:
     """Mirrors public.py::_filters -- the one WHERE clause every aggregate
     in this module shares, so a pending/rejected record or an
     out-of-scope district can never leak into a count or a sum."""
-    where = ["r.status = ?"]
+    where = ["r.status = ?", "r.publication_status = 'published'"]
     params: list = [STATUS_APPROVED]
     if district:
         where.append(
@@ -348,7 +348,7 @@ def district_ranking(conn: sqlite3.Connection, *, sort: str = "funds") -> list[d
           FROM go_records r
           JOIN go_fields f ON f.record_id = r.id AND f.field_name = 'district' AND f.superseded_by IS NULL
           LEFT JOIN go_fields budget ON budget.record_id = r.id AND budget.field_name = 'budget' AND budget.superseded_by IS NULL
-         WHERE r.status = ?
+         WHERE r.status = ? AND r.publication_status = 'published'
          GROUP BY f.normalized_value
          ORDER BY {order_column} DESC
         """,

@@ -206,9 +206,17 @@ def correct_field(
         )
 
     page = source_page if source_page is not None else int(current["source_page"])
-    evidence = source_text or (
-        f"Corrected by {reviewer}" if current is None else current["source_text"]
-    )
+    if source_text:
+        evidence = source_text
+    elif current is None:
+        evidence = f"Corrected by {reviewer}"
+    else:
+        # BP02: never present the superseded value's snippet as evidence for
+        # the new value; keep it, clearly labelled, for navigation only.
+        evidence = (
+            f"[Human correction; no new evidence snippet supplied. "
+            f"Superseded value's evidence on page {int(current['source_page'])}:] {current['source_text']}"
+        )
     before = current["normalized_value"] if current is not None else None
 
     if before == new_value:
@@ -401,3 +409,79 @@ def counts_by_status(conn: sqlite3.Connection) -> dict[str, int]:
     for row in rows:
         counts[row["status"]] = int(row["n"])
     return counts
+
+
+NON_VALUE_STATUSES = ("NOT_STATED", "NOT_APPLICABLE", "AMBIGUOUS_REQUIRES_REVIEW")
+
+
+def accept_field(conn: sqlite3.Connection, record_id: int, field_name: str, *, reviewer: str,
+                 note: str | None = None) -> int:
+    """One-click "accept": the reviewer confirms the current extracted value
+    after seeing its evidence. Writes a superseding human row with the same
+    value and the same evidence page/snippet (which is correct, since the
+    value is unchanged); the original extracted row is preserved."""
+    _require_record(conn, record_id)
+    if not reviewer:
+        raise ReviewError("a reviewer identity is required")
+    current = conn.execute(
+        "SELECT * FROM go_fields WHERE record_id = ? AND field_name = ? AND superseded_by IS NULL",
+        (record_id, field_name),
+    ).fetchone()
+    if current is None:
+        raise ReviewError(f"{field_name} has no current value to accept")
+    if current["origin"] == "corrected":
+        return int(current["id"])  # idempotent
+    cur = conn.execute(
+        """
+        INSERT INTO go_fields
+            (record_id, field_name, value, normalized_value, source_page, source_text,
+             char_start, char_end, confidence, method, origin, created_at, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1.0, 'human_accepted', 'corrected', ?, ?)
+        """,
+        (record_id, field_name, current["value"], current["normalized_value"], current["source_page"],
+         current["source_text"], current["char_start"], current["char_end"], utcnow(), reviewer),
+    )
+    new_id = int(cur.lastrowid)
+    conn.execute("UPDATE go_fields SET superseded_by = ? WHERE id = ?", (new_id, int(current["id"])))
+    audit.record(conn, action="field.accepted", entity_type="go_record", entity_id=record_id, actor=reviewer,
+                 field_name=field_name, before_value=current["normalized_value"], after_value=current["normalized_value"],
+                 detail={"superseded_field_id": int(current["id"]), "new_field_id": new_id, "note": note,
+                         "source_page": int(current["source_page"])})
+    return new_id
+
+
+def mark_field_status(conn: sqlite3.Connection, record_id: int, field_name: str, status: str, *,
+                      reviewer: str, note: str | None = None) -> int:
+    """One-click not-stated / not-applicable / ambiguous. Recorded as a human
+    row so the original extracted value, candidates and evidence stay intact."""
+    status = status.upper()
+    if status not in NON_VALUE_STATUSES:
+        raise ReviewError(f"status must be one of {NON_VALUE_STATUSES}")
+    if field_name in CORE_FIELDS:
+        raise ReviewError(f"{field_name} is a core field; it cannot be marked {status.lower()}")
+    _require_record(conn, record_id)
+    if not reviewer:
+        raise ReviewError("a reviewer identity is required")
+    current = conn.execute(
+        "SELECT * FROM go_fields WHERE record_id = ? AND field_name = ? AND superseded_by IS NULL",
+        (record_id, field_name),
+    ).fetchone()
+    page = int(current["source_page"]) if current is not None else 1
+    evidence = f"Marked {status} by {reviewer}" + (f": {note}" if note else "")
+    cur = conn.execute(
+        """
+        INSERT INTO go_fields
+            (record_id, field_name, value, normalized_value, source_page, source_text,
+             char_start, char_end, confidence, method, origin, created_at, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 1.0, 'human_status', 'corrected', ?, ?)
+        """,
+        (record_id, field_name, status, status, page, evidence, utcnow(), reviewer),
+    )
+    new_id = int(cur.lastrowid)
+    if current is not None:
+        conn.execute("UPDATE go_fields SET superseded_by = ? WHERE id = ?", (new_id, int(current["id"])))
+    audit.record(conn, action="field.status_set", entity_type="go_record", entity_id=record_id, actor=reviewer,
+                 field_name=field_name, before_value=current["normalized_value"] if current is not None else None,
+                 after_value=status, detail={"note": note, "new_field_id": new_id,
+                                             "superseded_field_id": int(current["id"]) if current is not None else None})
+    return new_id

@@ -5,6 +5,7 @@ rejected record must never be visible or fetchable here."""
 
 from __future__ import annotations
 
+from conftest import approve_and_publish  # noqa: E402
 import sqlite3
 
 import pytest
@@ -67,7 +68,7 @@ def test_empty_state_when_nothing_approved(public_client):
 
 def test_approved_record_appears_and_renders(public_client, conn):
     record_id = _record_ids(conn)[0]
-    review.approve(conn, record_id, reviewer="admin")
+    approve_and_publish(conn, record_id, reviewer="admin")
     slug = conn.execute("SELECT go_url_slug FROM go_records WHERE id = ?", (record_id,)).fetchone()["go_url_slug"]
 
     listing = public_client.get("/orders")
@@ -111,7 +112,7 @@ def test_nonexistent_record_404s_identically_to_unapproved(public_client, conn):
 def test_pdf_gated_on_approval(public_client, conn):
     ids = _record_ids(conn)
     approved_id, pending_id = ids[0], ids[1]
-    review.approve(conn, approved_id, reviewer="admin")
+    approve_and_publish(conn, approved_id, reviewer="admin")
 
     ok = public_client.get(f"/orders/{approved_id}/pdf")
     assert ok.status_code == 200
@@ -124,7 +125,7 @@ def test_pdf_gated_on_approval(public_client, conn):
 def test_department_and_district_filters_narrow_results(public_client, conn):
     ids = _record_ids(conn)
     for record_id in ids:
-        review.approve(conn, record_id, reviewer="admin")
+        approve_and_publish(conn, record_id, reviewer="admin")
 
     opts = public_client.get("/orders").text
     assert "orders-filter-bar" in opts  # filter bar renders at all
@@ -152,7 +153,7 @@ def test_taluks_and_villages_are_public_placeholders(public_client):
 
 def test_search_query_matches_go_number(public_client, conn):
     record_id = _record_ids(conn)[0]
-    review.approve(conn, record_id, reviewer="admin")
+    approve_and_publish(conn, record_id, reviewer="admin")
 
     response = public_client.get("/orders", params={"q": "123"})
     assert response.status_code == 200
@@ -165,7 +166,7 @@ def test_search_query_matches_go_number(public_client, conn):
 def test_search_query_matches_the_new_canonical_identifier_format(public_client, conn):
     # sampledata's first sample is "G.O.(Ms) No.123" dated 2026-03-15.
     record_id = _record_ids(conn)[0]
-    review.approve(conn, record_id, reviewer="admin")
+    approve_and_publish(conn, record_id, reviewer="admin")
 
     for query in ("GO123/2026", "go123/2026", "GO123"):
         response = public_client.get("/orders", params={"q": query})
@@ -178,7 +179,7 @@ def test_search_query_matches_the_new_canonical_identifier_format(public_client,
 
 def test_orders_list_and_detail_show_the_citizen_facing_identifier(public_client, conn):
     record_id = _record_ids(conn)[0]
-    review.approve(conn, record_id, reviewer="admin")
+    approve_and_publish(conn, record_id, reviewer="admin")
 
     listing = public_client.get("/orders")
     assert "GO123/2026" in listing.text
@@ -189,7 +190,7 @@ def test_orders_list_and_detail_show_the_citizen_facing_identifier(public_client
 
 def test_permanent_go_url_renders_the_same_record_as_the_id_based_url(public_client, conn):
     record_id = _record_ids(conn)[0]
-    review.approve(conn, record_id, reviewer="admin")
+    approve_and_publish(conn, record_id, reviewer="admin")
     slug = conn.execute("SELECT go_url_slug FROM go_records WHERE id = ?", (record_id,)).fetchone()["go_url_slug"]
     assert slug is not None
 
@@ -211,7 +212,7 @@ def test_permanent_go_url_404s_for_an_unapproved_or_nonexistent_slug(public_clie
 
 def test_orders_list_links_to_the_permanent_url_when_available(public_client, conn):
     record_id = _record_ids(conn)[0]
-    review.approve(conn, record_id, reviewer="admin")
+    approve_and_publish(conn, record_id, reviewer="admin")
     slug = conn.execute("SELECT go_url_slug FROM go_records WHERE id = ?", (record_id,)).fetchone()["go_url_slug"]
 
     listing = public_client.get("/orders")
@@ -223,7 +224,7 @@ def test_pagination_math(public_client, conn):
     ids = _record_ids(conn)
     assert len(ids) >= 2, "sampledata must produce more than one record for pagination to be testable"
     for record_id in ids:
-        review.approve(conn, record_id, reviewer="admin")
+        approve_and_publish(conn, record_id, reviewer="admin")
 
     page1 = public_client.get("/orders", params={"page": 1})
     assert page1.status_code == 200
@@ -233,7 +234,7 @@ def test_pagination_math(public_client, conn):
 
 def test_detail_page_hides_reviewer_internals(public_client, conn):
     record_id = _record_ids(conn)[0]
-    review.approve(conn, record_id, reviewer="admin")
+    approve_and_publish(conn, record_id, reviewer="admin")
 
     detail = public_client.get(f"/orders/{record_id}").text
     # Internal-only jargon that record.html shows to reviewers must never
@@ -278,6 +279,10 @@ def _approved_record_under(conn: sqlite3.Connection, *, department: str, go_numb
         "VALUES (?, 'pymupdf', 1, 100, 0.9, ?)",
         (document_id, now),
     ).lastrowid
+    conn.execute(  # BP02: a publishable record needs extracted page text
+        "INSERT INTO extraction_pages (extraction_id, page_number, text, char_count) VALUES (?, 1, ?, 100)",
+        (extraction_id, f"ABSTRACT\nTest subject - Orders - Issued.\n{department} DEPARTMENT\n{go_number} Dated {go_date}"),
+    )
     record_id = conn.execute(
         "INSERT INTO go_records (extraction_id, document_id, source_id, extractor_version, created_at) "
         "VALUES (?, ?, ?, 'test-1.0', ?)",
@@ -290,7 +295,7 @@ def _approved_record_under(conn: sqlite3.Connection, *, department: str, go_numb
             (record_id, field_name, value, value, now),
         )
     go_identity.compute_identity(conn, int(record_id))
-    review.approve(conn, int(record_id), reviewer="admin")
+    approve_and_publish(conn, int(record_id), reviewer="admin")
     return int(record_id)
 
 
@@ -396,7 +401,7 @@ def test_existing_search_patterns_still_work_alongside_the_new_ones(conn, settin
 # ---------------------------------------------------------------------------
 def test_landing_page_shows_real_repository_statistics(public_client, conn):
     record_id = _record_ids(conn)[0]
-    review.approve(conn, record_id, reviewer="admin")
+    approve_and_publish(conn, record_id, reviewer="admin")
 
     response = public_client.get("/")
     assert response.status_code == 200
@@ -428,7 +433,7 @@ def test_timeline_requires_no_login(public_client):
 
 def test_timeline_groups_by_year_by_default(public_client, conn):
     for record_id in _record_ids(conn):
-        review.approve(conn, record_id, reviewer="admin")
+        approve_and_publish(conn, record_id, reviewer="admin")
 
     response = public_client.get("/timeline")
     assert response.status_code == 200
@@ -437,7 +442,7 @@ def test_timeline_groups_by_year_by_default(public_client, conn):
 
 def test_timeline_groups_by_department_view(public_client, conn):
     for record_id in _record_ids(conn):
-        review.approve(conn, record_id, reviewer="admin")
+        approve_and_publish(conn, record_id, reviewer="admin")
 
     response = public_client.get("/timeline", params={"view": "department"})
     assert response.status_code == 200
@@ -449,7 +454,7 @@ def test_timeline_groups_by_department_view(public_client, conn):
 
 def test_timeline_groups_by_go_type_view(public_client, conn):
     for record_id in _record_ids(conn):
-        review.approve(conn, record_id, reviewer="admin")
+        approve_and_publish(conn, record_id, reviewer="admin")
 
     response = public_client.get("/timeline", params={"view": "go_type"})
     assert response.status_code == 200
@@ -458,7 +463,7 @@ def test_timeline_groups_by_go_type_view(public_client, conn):
 
 
 def test_timeline_invalid_view_falls_back_to_year(public_client, conn):
-    review.approve(conn, _record_ids(conn)[0], reviewer="admin")
+    approve_and_publish(conn, _record_ids(conn)[0], reviewer="admin")
     response = public_client.get("/timeline", params={"view": "not-a-real-view"})
     assert response.status_code == 200
     assert "2026" in response.text
@@ -467,7 +472,7 @@ def test_timeline_invalid_view_falls_back_to_year(public_client, conn):
 def test_timeline_honors_district_and_search_filters(public_client, conn):
     ids = _record_ids(conn)
     for record_id in ids:
-        review.approve(conn, record_id, reviewer="admin")
+        approve_and_publish(conn, record_id, reviewer="admin")
 
     # Madurai is sample #1's district only.
     filtered = public_client.get("/timeline", params={"district": "Madurai"})
@@ -492,7 +497,7 @@ def test_order_detail_shows_a_confidence_label_with_no_leaked_score(public_clien
     from goengine.operations import quality as ops_quality
 
     record_id = _record_ids(conn)[0]
-    review.approve(conn, record_id, reviewer="admin")
+    approve_and_publish(conn, record_id, reviewer="admin")
 
     detail = public_client.get(f"/orders/{record_id}").text
     assert any(label in detail for label in ("High Confidence", "Medium Confidence", "Review Recommended"))
@@ -507,7 +512,7 @@ def test_order_detail_shows_a_confidence_label_with_no_leaked_score(public_clien
 # ---------------------------------------------------------------------------
 def test_order_detail_shows_no_update_line_before_any_republish(public_client, conn):
     record_id = _record_ids(conn)[0]
-    review.approve(conn, record_id, reviewer="admin")
+    approve_and_publish(conn, record_id, reviewer="admin")
 
     detail = public_client.get(f"/orders/{record_id}").text
     assert "Updated on" not in detail
@@ -518,7 +523,7 @@ def test_order_detail_shows_update_line_after_a_republish(public_client, conn, s
     from goengine.operations import republish
 
     record_id = _record_ids(conn)[0]
-    review.approve(conn, record_id, reviewer="admin")
+    approve_and_publish(conn, record_id, reviewer="admin")
     revision_id = republish.request_revision(
         conn, record_id, editor="alex", changes={"subject": "Citizen-visible correction"}, reason="typo fix",
     )

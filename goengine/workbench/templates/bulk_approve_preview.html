@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Bulk approval preview{% endblock %}
+{% block content %}
+<div class="panel">
+  <h2>Bulk approval preview</h2>
+  <p class="muted">Eligibility is assessed record by record from evidence, contradictions, jurisdiction, finance and document type, not from confidence. Approval does <strong>not</strong> publish anything.</p>
+  <p><span class="pill ok">{{ eligible_count }} eligible</span> <span class="pill bad">{{ blocked_count }} blocked</span></p>
+  <table>
+    <thead><tr><th>Record</th><th>Result</th><th>Reasons</th></tr></thead>
+    <tbody>
+    {% for d in decisions %}
+    <tr><td><a href="/records/{{ d.record_id }}">#{{ d.record_id }}</a></td>
+        <td>{% if d.eligible %}<span class="pill ok">eligible</span>{% else %}<span class="pill bad">blocked</span>{% endif %}</td>
+        <td>{{ d.reasons|join('; ') }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <form method="post" action="/records/bulk-approve" style="margin-top:12px;">
+    {% for d in decisions %}<input type="hidden" name="record_ids" value="{{ d.record_id }}">{% endfor %}
+    <input type="hidden" name="queue" value="{{ queue }}">
+    {% if department %}<input type="hidden" name="department" value="{{ department }}">{% endif %}
+    <input type="hidden" name="confirm" value="1">
+    <button type="submit" {{ 'disabled' if not eligible_count }}>Approve {{ eligible_count }} eligible record{{ '' if eligible_count == 1 else 's' }}</button>
+    <a class="btn ghost" href="/ops/review?queue={{ queue }}">Cancel</a>
+  </form>
+</div>
+{% endblock %}

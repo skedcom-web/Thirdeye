@@ -383,7 +383,18 @@ def _sync_documents(
             (document_id,),
         ).fetchone()
         ocr_pages_payload: list[dict] = []
+        ocr_languages = ""
+        ocr_engine_version = ""
+        ocr_dpi = ""
         if extraction is not None:
+            run = conn.execute(
+                "SELECT languages, engine_version, log FROM ocr_runs WHERE extraction_id = ? AND source = 'server' "
+                "ORDER BY id DESC LIMIT 1", (extraction["id"],),
+            ).fetchone()
+            if run is not None:
+                ocr_languages = run["languages"] or ""
+                ocr_engine_version = run["engine_version"] or ""
+                ocr_dpi = next((ln.split("=", 1)[1] for ln in (run["log"] or "").splitlines() if ln.startswith("dpi=")), "")
             ocr_rows = conn.execute(
                 """
                 SELECT op.page_number, op.text, op.mean_word_confidence
@@ -412,6 +423,10 @@ def _sync_documents(
             "source_url": row["source_url"],
             "file_name": row["file_name"],
             "ocr_pages": ocr_pages_payload,
+            # BP02: OCR provenance must survive the agent -> app hop.
+            "ocr_languages": ocr_languages,
+            "ocr_engine_version": ocr_engine_version,
+            "ocr_dpi": ocr_dpi,
         }
         file_path = repository.absolute_path(settings, row["stored_path"])
         failed = False
@@ -1112,6 +1127,19 @@ def cmd_agent_daemon(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_backfill_bp02(args: argparse.Namespace) -> int:
+    from . import backfill_bp02
+
+    settings = _settings(args)
+    with session(settings) as conn:
+        result = backfill_bp02.backfill(conn, dry_run=args.dry_run)
+    print(f"backfill-bp02 ({'dry run' if args.dry_run else 'applied'}): "
+          f"{len(result['processed'])} processed, {len(result['skipped'])} skipped")
+    for rid, why in result["skipped"]:
+        print(f"  skipped record {rid}: {why}")
+    return 0
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     settings = _settings(args)
     with session(settings) as conn:
@@ -1754,6 +1782,10 @@ def build_parser() -> argparse.ArgumentParser:
                         "instead of running forever (default: 3). Pass 0 to disable and poll forever until "
                         "Ctrl+C, like a persistent watcher.")
     p.set_defaults(func=cmd_agent_daemon)
+
+    p = sub.add_parser("backfill-bp02", help="BP02: add structured jurisdiction/finance/references and an assessment to records extracted earlier (additive; no review or publication state is touched)")
+    p.add_argument("--dry-run", action="store_true")
+    p.set_defaults(func=cmd_backfill_bp02)
 
     # review
     p = sub.add_parser("status", help="pipeline counts")

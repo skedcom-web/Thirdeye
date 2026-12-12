@@ -18,7 +18,7 @@ from fastapi import FastAPI, Form, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from .. import audit, intelligence, pipeline, public, registry, repository, review
+from .. import assessment, audit, intelligence, pipeline, public, record_publication, registers, registry, repository, review
 from ..certification import calibration as calib
 from ..certification import categorize
 from ..certification import failures as failure_intel
@@ -45,6 +45,7 @@ from .deps import (
     RequireCertify,
     RequireCitizen,
     RequireEscalate,
+    RequirePublish,
     RequireReview,
     SESSION_COOKIE,
     STATIC_DIR,
@@ -849,8 +850,123 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # Phase 3.9 Initiatives 6 & 7 -- only meaningful once published.
                 "revision_editable_fields": ops_republish.EDITABLE_FIELDS,
                 "revisions": ops_republish.revision_history(conn, record_id),
+                # BP02
+                "assessment": assessment.current(conn, record_id),
+                "jurisdiction": conn.execute("SELECT * FROM go_jurisdiction WHERE record_id = ?", (record_id,)).fetchone(),
+                "jurisdiction_districts": conn.execute(
+                    "SELECT jd.* FROM go_jurisdiction_districts jd JOIN go_jurisdiction j ON j.id = jd.jurisdiction_id "
+                    "WHERE j.record_id = ? ORDER BY jd.district", (record_id,)).fetchall(),
+                "financial_entries": conn.execute(
+                    "SELECT * FROM go_financial_entries WHERE record_id = ? ORDER BY is_operative DESC, id", (record_id,)).fetchall(),
+                "go_references": conn.execute("SELECT * FROM go_references WHERE record_id = ? ORDER BY id", (record_id,)).fetchall(),
+                "publication": record_publication.eligibility(conn, record_id),
+                "pub_row": conn.execute(
+                    "SELECT publication_status, published_at, published_by, withdrawn_at, withdrawn_by, withdrawn_reason "
+                    "FROM go_records WHERE id = ?", (record_id,)).fetchone(),
+                "can_publish": current_user.has_permission(auth.PERM_PUBLISH),
+                "field_status_values": review.NON_VALUE_STATUSES,
             },
         )
+
+    # -----------------------------------------------------------------------
+    # BP02: publication lifecycle (approval never publishes)
+    # -----------------------------------------------------------------------
+    @app.get("/records/{record_id}/publish", response_class=HTMLResponse)
+    def publish_confirm_page(request: Request, record_id: int, conn: Conn, current_user: RequirePublish):
+        try:
+            summary = review.get_summary(conn, record_id)
+            elig = record_publication.eligibility(conn, record_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return templates.TemplateResponse(request, "publish_confirm.html", {
+            "record": summary, "elig": elig, "current_user": current_user,
+            "refs": conn.execute("SELECT * FROM go_references WHERE record_id = ?", (record_id,)).fetchall(),
+        })
+
+    @app.post("/records/{record_id}/publish")
+    def post_publish(record_id: int, conn: Conn, current_user: RequirePublish,
+                     note: Annotated[str | None, Form()] = None, confirm: Annotated[str | None, Form()] = None):
+        try:
+            record_publication.publish(conn, record_id, publisher=current_user.username, note=note,
+                                       confirmed=bool(confirm))
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except record_publication.PublicationError as exc:
+            return _record_error_redirect(record_id, str(exc))
+        return RedirectResponse(f"/records/{record_id}", status_code=303)
+
+    @app.post("/records/{record_id}/withdraw")
+    def post_withdraw(record_id: int, conn: Conn, current_user: RequirePublish, reason: Annotated[str, Form()] = ""):
+        try:
+            record_publication.withdraw(conn, record_id, actor=current_user.username, reason=reason)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except record_publication.PublicationError as exc:
+            return _record_error_redirect(record_id, str(exc))
+        return RedirectResponse(f"/records/{record_id}", status_code=303)
+
+    @app.post("/records/{record_id}/reopen")
+    def post_reopen(record_id: int, conn: Conn, current_user: RequirePublish, reason: Annotated[str, Form()] = ""):
+        try:
+            record_publication.reopen_rejected(conn, record_id, actor=current_user.username, reason=reason)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except record_publication.PublicationError as exc:
+            return _record_error_redirect(record_id, str(exc))
+        return RedirectResponse(f"/records/{record_id}", status_code=303)
+
+    @app.post("/records/{record_id}/fields/{field_name}/accept")
+    def post_accept_field(record_id: int, field_name: str, conn: Conn, current_user: RequireReview):
+        try:
+            review.accept_field(conn, record_id, field_name, reviewer=current_user.username)
+            assessment.assess_and_store(conn, record_id, actor=current_user.username)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except review.ReviewError as exc:
+            return _record_error_redirect(record_id, str(exc))
+        return RedirectResponse(f"/records/{record_id}", status_code=303)
+
+    @app.post("/records/{record_id}/fields/{field_name}/status")
+    def post_field_status(record_id: int, field_name: str, conn: Conn, current_user: RequireReview,
+                          status: Annotated[str, Form()], note: Annotated[str | None, Form()] = None):
+        try:
+            review.mark_field_status(conn, record_id, field_name, status, reviewer=current_user.username, note=note)
+            assessment.assess_and_store(conn, record_id, actor=current_user.username)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except review.ReviewError as exc:
+            return _record_error_redirect(record_id, str(exc))
+        return RedirectResponse(f"/records/{record_id}", status_code=303)
+
+    # -----------------------------------------------------------------------
+    # BP02: GO registers (staff only)
+    # -----------------------------------------------------------------------
+    @app.get("/ops/registers", response_class=HTMLResponse)
+    def go_registers(
+        request: Request, conn: Conn, current_user: LoggedIn, kind: str = "pending", q: str = "",
+        department: str = "", doc_type: str = "", jurisdiction: str = "", date_from: str = "", date_to: str = "",
+        status: str = "", publication: str = "", sort: str = "id", direction: str = "desc", page: int = 1,
+        page_size: int = 25,
+    ):
+        if kind not in registers.KINDS:
+            raise HTTPException(status_code=404, detail="no such register")
+        page_size = page_size if page_size in (10, 25, 50, 100) else 25
+        rows, total = registers.search(
+            conn, kind, q=q or None, department=department or None, doc_type=doc_type or None,
+            jurisdiction=jurisdiction or None, date_from=date_from or None, date_to=date_to or None,
+            status=status or None, publication=publication or None, sort=sort, desc=(direction != "asc"),
+            page=page, page_size=page_size, with_eligibility=(kind == "queue"),
+        )
+        return templates.TemplateResponse(request, "registers.html", {
+            "kinds": registers.KINDS, "kind": kind, "meta": registers.KINDS[kind], "counts": registers.counts(conn),
+            "rows": rows, "total": total, "page": max(1, page), "page_size": page_size,
+            "pages": max(1, (total + page_size - 1) // page_size), "options": registers.filter_options(conn),
+            "f": {"q": q, "department": department, "doc_type": doc_type, "jurisdiction": jurisdiction,
+                  "date_from": date_from, "date_to": date_to, "status": status, "publication": publication,
+                  "sort": sort, "direction": direction},
+            "current_user": current_user, "can_publish": current_user.has_permission(auth.PERM_PUBLISH),
+            "can_review": current_user.has_permission(auth.PERM_REVIEW_RECORDS),
+        })
 
     # -----------------------------------------------------------------------
     # The original PDF, served from the repository
@@ -915,9 +1031,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         go_records row rather than mutating the old one, per the write-once
         pattern the rest of this schema follows. The old record is left
         exactly as it was; the reviewer lands on the new one."""
-        row = conn.execute("SELECT document_id FROM go_records WHERE id = ?", (record_id,)).fetchone()
+        row = conn.execute("SELECT document_id, status FROM go_records WHERE id = ?", (record_id,)).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="no such record")
+        # Reprocessing is non-destructive by design: it creates a NEW pending
+        # record and leaves this one (and any human corrections) untouched.
+        # BP02 makes the explicit request auditable.
+        audit.record(conn, action="record.reprocess_requested", entity_type="go_record", entity_id=record_id,
+                     actor=current_user.username, detail={"status": row["status"]})
         new_record_id = pipeline.parse_document(
             conn, config, int(row["document_id"]), actor=current_user.username,
         )
@@ -946,35 +1067,49 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return _record_error_redirect(record_id, str(exc))
         return RedirectResponse("/workbench", status_code=303)
 
-    @app.post("/records/bulk-approve")
+    @app.post("/records/bulk-approve", response_class=HTMLResponse)
     def post_bulk_approve(
+        request: Request,
         conn: Conn,
         current_user: RequireReview,
         record_ids: Annotated[list[int], Form()] = [],
         queue: Annotated[str, Form()] = "extraction",
         department: Annotated[str | None, Form()] = None,
+        confirm: Annotated[str | None, Form()] = None,
     ):
-        """Approves several selected records from the Review Center table in
-        one action. Each record still goes through the exact same
-        review.approve() check as a single approval -- a record missing a
-        core field is skipped, not silently force-approved, since that
-        safeguard is the entire point of Phase 1's review gate. Skipped
-        records stay pending for individual attention; nothing here bypasses
-        that override. Refinement 8: processed item-by-item, one record's
-        outcome never stops the batch, and the three-way Processed/Skipped/
-        Failed split distinguishes "ineligible" from "unexpected error"."""
+        """BP02: eligibility-gated bulk approval.
+
+        Step 1 (no `confirm`): a PREVIEW listing every selected record as
+        eligible or blocked with its exact reasons; nothing changes.
+        Step 2 (`confirm=1`): approves only records that are eligible at that
+        moment (re-assessed), one per-record audit event each, never
+        publishing anything. Already-decided records are skipped, so a
+        retry is idempotent. Confidence is not consulted; eligibility is the
+        record's fresh READY_FOR_REVIEW assessment."""
+        decisions = []
+        for rid in dict.fromkeys(record_ids):
+            ok, why = assessment.bulk_eligibility(conn, rid)
+            decisions.append({"record_id": rid, "eligible": ok, "reasons": why})
+        if not confirm:
+            return templates.TemplateResponse(request, "bulk_approve_preview.html", {
+                "decisions": decisions, "queue": queue, "department": department, "current_user": current_user,
+                "eligible_count": sum(1 for d in decisions if d["eligible"]),
+                "blocked_count": sum(1 for d in decisions if not d["eligible"]),
+            })
         processed = 0
         skipped: list[tuple[int, str]] = []
         failed: list[tuple[int, str]] = []
-        for record_id in record_ids:
+        for d in decisions:
+            if not d["eligible"]:
+                skipped.append((d["record_id"], "; ".join(d["reasons"])))
+                continue
             try:
-                review.approve(conn, record_id, reviewer=current_user.username)
+                review.approve(conn, d["record_id"], reviewer=current_user.username, note="bulk approval (eligibility-checked)")
                 processed += 1
             except (review.ReviewError, LookupError) as exc:
-                skipped.append((record_id, str(exc)))
+                skipped.append((d["record_id"], str(exc)))
             except Exception as exc:  # one bad record must never abort the batch
-                failed.append((record_id, str(exc)))
-
+                failed.append((d["record_id"], str(exc)))
         qs = f"queue={queue}"
         if department:
             qs += f"&department={department}"

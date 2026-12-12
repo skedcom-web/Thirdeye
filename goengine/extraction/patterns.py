@@ -81,7 +81,7 @@ import re
 #    immediately before "G" are a 19xx/20xx year. 2 header-region matches.
 GO_NUMBER_FULL = re.compile(
     r"""
-    (?:\bG|(?<=(?:19|20)[0-9]{2})G)\s*\.?\s*[O0]\.?\s*,?\s*  # G.O. (or G.0. / G .0. / G.O, -- OCR O/0 confusion, misplaced space,
+    (?:(?<![A-Za-z0-9])G|(?<=(?:19|20)[0-9]{2})G)\s*\.?\s*[O0]\.?\s*,?\s*  # G.O. (or G.0. / G .0. / G.O, -- OCR O/0 confusion, misplaced space,
                                                               # stray comma), plus the boundary carve-out for a date-glued header
     (?:[({]\s*[({]?\s*(?P<series>Ms|MS|Rt|RT|D|P|2D|3D|4D)\s*\.?\s*[)}]|(?P<series2>Ms|MS|Rt|RT|D|P)\s*[.,])?  # (Ms) / {(Ms) / {Ms.) / Ms. / Ms, / (3D) / (4D)
     [\s.,]*(?:No\.?|Number)?[\s:]*
@@ -188,8 +188,12 @@ DATE_TEXTUAL_BARE = re.compile(
 # replacement characters ("(IMi�2)" for what should read "(IM I-2)"),
 # which the tighter class couldn't match at all -- and since the code itself
 # is never captured or used, being permissive here carries no real risk.
+# BP02: the section code may be round "(EAP.II/1)", square "[IM 2-2]" or an
+# OCR-mangled, unbalanced form such as "டதா யா)" (Latin code misread as Tamil
+# glyphs). The code is never used as the department name, only preserved raw.
 DEPARTMENT_HEADING = re.compile(
-    r"^(?P<name>[A-Z][A-Z&.,'()\-/ ]{3,80}?)\s*(?:\([^()\n]{1,20}\)\s*)?DEPARTMENT\s*$",
+    r"^[ \t_|]*(?P<name>[A-Z][A-Z&.,'()\-/ ]{3,80}?)\s*"
+    r"(?P<code>\([^()\n]{1,20}\)|\[[^\[\]\n]{1,20}\]|[^\n()\[\]]{1,20}\))?\s*DEPARTMENT[ \t]*$",
     re.MULTILINE,
 )
 
@@ -256,7 +260,7 @@ KNOWN_DEPARTMENTS: tuple[str, ...] = (
 # Title-Case abstract text like "...Welfare Department - Upgradation...".
 ABSTRACT_BLOCK = re.compile(
     r"^\s*ABSTRACT\s*\n(?P<body>.+?)"
-    r"(?=\n\s*(?:-{4,}|_{4,}|={4,}|(?-i:[A-Z][A-Z0-9&.,'()\-/ ]{3,80}?DEPARTMENT)\s*$|G\.?\s*[O0]\.?[\s.(]|READ\b|Read\b))",
+    r"(?=\n\s*(?:-{4,}|_{4,}|={4,}|(?-i:[A-Z][A-Z0-9&.,'()\[\]\-/ \u0B80-\u0BFF]{3,90}?DEPARTMENT)\s*$|G\.?\s*[O0]\.?[\s.(]|READ\b|Read\b))",
     re.IGNORECASE | re.DOTALL | re.MULTILINE,
 )
 # Fallback: the abstract usually closes with some form of "Orders issued".

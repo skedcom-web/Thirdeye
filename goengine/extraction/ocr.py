@@ -186,6 +186,7 @@ def ocr_pdf(
         )
 
     output = OcrOutput(engine=ENGINE_NAME, engine_version=engine_version(), languages=languages)
+    output.log.append(f"dpi={dpi}")
     for page_number in page_numbers:
         try:
             image_bytes = _render_page(path, page_number, dpi)
@@ -318,7 +319,8 @@ def _merge_ocr_output(
             conn.execute(
                 """
                 UPDATE extraction_pages
-                   SET text = ?, char_count = ?, source = 'ocr'
+                   SET digital_text = COALESCE(digital_text, CASE WHEN source = 'digital' THEN text END),
+                       text = ?, char_count = ?, source = 'ocr'
                  WHERE extraction_id = ? AND page_number = ?
                 """,
                 (page_result.text, page_result.char_count, extraction_id, page_result.page_number),

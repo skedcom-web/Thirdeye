@@ -98,6 +98,9 @@ def delete_record_and_its_extraction(conn: sqlite3.Connection, record_id: int) -
     conn.execute("DELETE FROM escalations WHERE record_id = ?", (record_id,))
     conn.execute("DELETE FROM go_field_candidates WHERE record_id = ?", (record_id,))
     conn.execute("DELETE FROM go_fields WHERE record_id = ?", (record_id,))
+    for table in ("record_assessments", "go_references", "go_financial_entries"):
+        conn.execute(f"DELETE FROM {table} WHERE record_id = ?", (record_id,))
+    conn.execute("DELETE FROM go_jurisdiction WHERE record_id = ?", (record_id,))  # districts cascade
     conn.execute("DELETE FROM go_records WHERE id = ?", (record_id,))
 
     # Only remove the extraction (and its OCR/page data) if nothing else
