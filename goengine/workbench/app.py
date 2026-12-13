@@ -117,6 +117,13 @@ def _understanding_view(conn: sqlite3.Connection, record_id: int) -> dict:
     return {"data": data, "tables": grids}
 
 
+# What the record page lists as its decision history.
+_DECISION_ACTIONS = frozenset({
+    "record.approved", "record.rejected", "record.reopened", "record.published", "record.withdrawn",
+    "record.republished", "field.corrected", "field.status_set", "jurisdiction.decided",
+})
+
+
 def _record_error_redirect(record_id: int, message: str) -> RedirectResponse:
     """A rejected decision (missing core field, empty reason, etc.) is an
     expected, correctable outcome -- not a server error -- so it belongs
@@ -999,6 +1006,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # BP02
                 "readiness": (ready := assessment.readiness(conn, record_id)),
                 "assessment": ready["assessment"],
+                "decisions": [e for e in reversed(audit.trail(conn, entity_type="go_record", entity_id=record_id,
+                                                             limit=1000)) if e.action in _DECISION_ACTIONS],
                 "jurisdiction": conn.execute("SELECT * FROM go_jurisdiction WHERE record_id = ?", (record_id,)).fetchone(),
                 "jurisdiction_conditions": _jurisdiction_conditions(conn, record_id),
                 "all_districts": TN_DISTRICTS,

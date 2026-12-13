@@ -65,6 +65,10 @@
   <!-- Extracted fields -->
   <div class="panel">
     <h2>Extracted metadata</h2>
+    {% if record.status != 'pending' and not locked %}
+    <p id="values-locked" class="muted"><span class="pill warn">{{ record.status }} &middot; read-only</span>
+      To change a value, {% if can_publish %}<a href="#{{ 'reopen-approved' if record.status == 'approved' else 'reopen-panel' }}">re-open this record</a>{% else %}someone who can publish must re-open this record{% endif %}; it is then approved again.</p>
+    {% endif %}
     {% for group, names in [('Core fields', core_fields), ('Optional fields', optional_fields)] %}
     <h3 style="font-size:13px; color:var(--muted); margin:14px 0 6px;">{{ group }}</h3>
     <table>
@@ -101,7 +105,7 @@
           </details>
           {% endif %}
 
-          {% if can_review and not locked %}
+          {% if can_review and record.status == 'pending' %}
           <form class="inline" method="post" action="/records/{{ record.record_id }}/correct" style="margin-top:6px;">
             <input type="hidden" name="field_name" value="{{ name }}">
             <input type="text" name="new_value" placeholder="Correct {{ name }}&hellip;" required>
@@ -307,7 +311,7 @@
 </div>
 {% endif %}
 
-{% if can_review and record.status in ('pending', 'approved') and pub_row.publication_status != 'published' %}
+{% if can_review and record.status == 'pending' %}
 <div class="panel" id="jurisdiction-decision">
   <h2>Where this order applies</h2>
   <p class="muted">Your decision from the document. Public pages show an order as statewide only after it is confirmed here. The software's earlier reading stays in the audit trail.
@@ -340,7 +344,7 @@
   <table><tbody>
   {% for name in ('district','budget','scheme_name') %}
   <tr><td>{{ name }}</td><td class="mono">{{ record.fields[name].normalized_value if name in record.fields else '(none)' }}</td>
-    <td style="display:flex; gap:6px;">
+    <td style="display:flex; gap:6px; flex-wrap:wrap;">
       {% if name in record.fields %}<form method="post" action="/records/{{ record.record_id }}/fields/{{ name }}/accept"><button type="submit" class="ghost">Accept</button></form>{% endif %}
       {% for st in field_status_values %}
       <form method="post" action="/records/{{ record.record_id }}/fields/{{ name }}/status"><input type="hidden" name="status" value="{{ st }}"><button type="submit" class="ghost">{{ st.replace('_',' ').title() }}</button></form>
@@ -348,6 +352,15 @@
     </td></tr>
   {% endfor %}
   </tbody></table>
+</div>
+{% endif %}
+{% if can_review and record.status != 'pending' and not locked %}
+<div class="panel" id="field-accept-panel">
+  <h2>Field review actions</h2>
+  <p class="muted">Accept confirms an unchanged value with its evidence; it does not change the decision.</p>
+  {% for name in ('district','budget','scheme_name') if name in record.fields %}
+  <form method="post" action="/records/{{ record.record_id }}/fields/{{ name }}/accept" style="display:inline;"><button type="submit" class="ghost">Accept {{ name }}</button></form>
+  {% endfor %}
 </div>
 {% endif %}
 
@@ -441,6 +454,7 @@
   {% if publication.blockers %}
   <p><strong>Publication blockers</strong></p>
   <ul>{% for b in publication.blockers %}<li><span class="pill bad">{{ b.code }}</span> {{ b.message }}</li>{% endfor %}</ul>
+  <p class="muted">To correct these, {% if can_publish %}re-open the record below{% else %}ask someone who can publish to re-open it{% endif %}; it is then approved again.</p>
   {% else %}<p><span class="pill ok">eligible for publication</span>{% if publication.warnings %} with {{ publication.warnings|length }} warning(s){% endif %}</p>{% endif %}
   {% if can_publish %}<a class="btn {{ '' if publication.eligible else 'ghost' }}" href="/records/{{ record.record_id }}/publish">Review &amp; publish…</a>
   {% else %}<p class="muted">Your role cannot publish records.</p>{% endif %}
@@ -458,7 +472,7 @@
 </div>
 {% endif %}
 
-{% if record.status == 'approved' %}
+{% if record.status == 'approved' and pub_row.publication_status in ('published', 'withdrawn') %}
 <!-- Republishing (Phase 3.9 Initiatives 6 & 7) -->
 <div class="panel">
   <h2>Republishing</h2>
@@ -551,6 +565,37 @@
     <pre class="pagetext">{{ page.text }}</pre>
   </details>
   {% endfor %}
+</div>
+
+<!-- BP10 D: decisions, with the values each approval covered -->
+<div class="panel" id="decision-history">
+  <h2>Decision history</h2>
+  {% if decisions %}
+  <table>
+    <tr><th>When</th><th>Who</th><th>What</th><th>Detail</th></tr>
+    {% for e in decisions %}
+    {% set d = e.detail or {} %}
+    <tr>
+      <td class="mono">{{ e.ts }}</td>
+      <td>{{ e.actor }}</td>
+      <td>{{ e.action.split('.')[1].replace('_', ' ') }}{% if e.field_name and e.action.startswith('field.') %} &middot; {{ e.field_name }}{% endif %}</td>
+      <td>
+        {% if e.action.startswith('field.') %}{{ (e.before_value or '—')[:80] }} &rarr; {{ (e.after_value or '—')[:80] }}{% endif %}
+        {% if e.action == 'jurisdiction.decided' %}{{ e.before_value or '—' }} &rarr; {{ e.after_value }}{% if d.districts %}: {{ d.districts|join(', ') }}{% endif %}{% endif %}
+        {% if d.reason %}<div>Reason: {{ d.reason }}</div>{% endif %}
+        {% if d.note and d.note != d.reason %}<div>Note: {{ d.note }}</div>{% endif %}
+        {% if d.warnings_acknowledged %}<div class="muted">Warnings checked: {{ d.warnings_acknowledged|join(', ') }}</div>{% endif %}
+        {% if d.fields %}
+        <details><summary class="muted">Values covered ({{ d.fields|length }})</summary>
+          {% for name, f in d.fields.items() %}<div class="mono" style="font-size:12px;">{{ name }} #{{ f.id }}: {{ (f.value or '')[:120] }}</div>{% endfor %}
+          {% if d.jurisdiction %}<div class="mono" style="font-size:12px;">jurisdiction #{{ d.jurisdiction.id }}: {{ d.jurisdiction.type }} {{ d.jurisdiction.districts|map(attribute='district')|join(', ') }}</div>{% endif %}
+        </details>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">No decision has been made on this record.</p>{% endif %}
 </div>
 
 <!-- Provenance -->

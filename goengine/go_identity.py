@@ -145,7 +145,8 @@ def compute_identity(conn: sqlite3.Connection, record_id: int) -> None:
         SELECT
             gn.normalized_value AS go_number_raw,
             gd.normalized_value AS go_date_raw,
-            s.department AS department
+            s.department AS department,
+            r.published_at, r.go_url_slug AS held_slug
           FROM go_records r
           JOIN sources s ON s.id = r.source_id
           LEFT JOIN go_fields gn ON gn.record_id = r.id AND gn.field_name = 'go_number' AND gn.superseded_by IS NULL
@@ -159,16 +160,19 @@ def compute_identity(conn: sqlite3.Connection, record_id: int) -> None:
 
     parsed = parse_go_number_text(row["go_number_raw"])
     year = _parse_year(row["go_date_raw"])
+    # BP10 D: once an order has been public, its address never changes, whatever
+    # is corrected afterwards. The other identity columns still follow the facts.
+    fixed_slug = row["held_slug"] if row["published_at"] else None
 
     if parsed is None or year is None:
         conn.execute(
             """
             UPDATE go_records
                SET go_number_raw = ?, go_number_numeric = NULL, go_year = NULL,
-                   go_identifier = NULL, canonical_go_id = NULL, go_url_slug = NULL
+                   go_identifier = NULL, canonical_go_id = NULL, go_url_slug = ?
              WHERE id = ?
             """,
-            (row["go_number_raw"], record_id),
+            (row["go_number_raw"], fixed_slug, record_id),
         )
         return
 
@@ -181,9 +185,10 @@ def compute_identity(conn: sqlite3.Connection, record_id: int) -> None:
     # the formatting scheme -- SQLite can't add a UNIQUE constraint via
     # ALTER TABLE without a table rebuild, so this is the actual guarantee
     # behind the blueprint's "internal IDs remain unique" success criterion.
+    # An address another record holds on to counts as taken too.
     collision = conn.execute(
-        "SELECT id FROM go_records WHERE canonical_go_id = ? AND id != ?",
-        (canonical, record_id),
+        "SELECT id FROM go_records WHERE (canonical_go_id = ? OR go_url_slug = ?) AND id != ?",
+        (canonical, canonical.replace("/", "-"), record_id),
     ).fetchone()
     if collision is not None:
         canonical = f"{canonical}-R{record_id}"
@@ -192,7 +197,7 @@ def compute_identity(conn: sqlite3.Connection, record_id: int) -> None:
     # guaranteed unique above, so deriving the slug from it (rather than
     # building a second, separately-unique value) means the URL inherits
     # that same guarantee for free, collision suffix included.
-    url_slug = canonical.replace("/", "-")
+    url_slug = fixed_slug or canonical.replace("/", "-")
 
     conn.execute(
         """

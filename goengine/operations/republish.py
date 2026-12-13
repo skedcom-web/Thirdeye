@@ -66,8 +66,8 @@ def request_revision(
     record = conn.execute("SELECT * FROM go_records WHERE id = ?", (record_id,)).fetchone()
     if record is None:
         raise LookupError(f"no GO record with id {record_id}")
-    if record["status"] != review.STATUS_APPROVED:
-        raise RepublishError("only a published (approved) record can be revised")
+    if record["status"] != review.STATUS_APPROVED or record["publication_status"] not in ("published", "withdrawn"):
+        raise RepublishError("only a published or withdrawn order can be revised; re-open any other record instead")
     if not editor:
         raise RepublishError("an editor identity is required")
     if not reason:
@@ -148,6 +148,8 @@ def approve_revision(
         raise LookupError(f"no GO record with id {record_id}")
     if record["status"] != review.STATUS_APPROVED:
         raise RepublishError("this record was re-opened; approve it again before applying a revision")
+    if record["publication_status"] not in ("published", "withdrawn"):
+        raise RepublishError("only a published or withdrawn order can be revised; re-open this record instead")
     # A withdrawn order has been public once, so it counts as published here.
     if record["publication_status"] in ("published", "withdrawn") and not can_publish:
         raise RepublishPermissionError("approving a revision of a published order needs publish permission")
@@ -188,7 +190,8 @@ def approve_revision(
     )
     audit.record(
         conn, action="record.republished", entity_type="go_record", entity_id=record_id,
-        actor=reviewer, detail={"revision_id": revision_id, "version": int(revision["version"]), "changes": changes},
+        actor=reviewer, detail={"revision_id": revision_id, "version": int(revision["version"]), "changes": changes,
+                                **review.decided_values(conn, record_id)},
     )
 
 

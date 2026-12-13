@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from conftest import approve_and_publish
 from goengine import repository, review
 from goengine.operations import republish
 from goengine.pipeline import run_all
@@ -17,7 +18,7 @@ def records(conn, settings, fetcher, source_id):
 
 @pytest.fixture
 def approved_record(conn, records):
-    review.approve(conn, records[0], reviewer="admin", acknowledged=True, reason="checked in test")
+    approve_and_publish(conn, records[0], reviewer="admin")  # only published orders are revised (BP10 D)
     return records[0]
 
 
@@ -66,14 +67,14 @@ def test_approve_revision_requires_a_different_reviewer_than_requester(conn, set
         conn, approved_record, editor="alex", changes={"subject": "New subject"}, reason="typo",
     )
     with pytest.raises(republish.RepublishError, match="cannot approve their own"):
-        republish.approve_revision(conn, revision_id, settings, reviewer="alex")
+        republish.approve_revision(conn, revision_id, settings, reviewer="alex", can_publish=True)
 
 
 def test_approve_revision_applies_the_change_and_bumps_version(conn, settings, approved_record):
     revision_id = republish.request_revision(
         conn, approved_record, editor="alex", changes={"subject": "Corrected subject"}, reason="typo fix",
     )
-    republish.approve_revision(conn, revision_id, settings, reviewer="admin")
+    republish.approve_revision(conn, revision_id, settings, reviewer="admin", can_publish=True)
 
     live_value = conn.execute(
         "SELECT normalized_value FROM go_fields WHERE record_id = ? AND field_name = 'subject' AND superseded_by IS NULL",
@@ -100,7 +101,7 @@ def test_approve_revision_never_changes_the_permanent_url(conn, settings, approv
     revision_id = republish.request_revision(
         conn, approved_record, editor="alex", changes={"subject": "A completely different subject"}, reason="fix",
     )
-    republish.approve_revision(conn, revision_id, settings, reviewer="admin")
+    republish.approve_revision(conn, revision_id, settings, reviewer="admin", can_publish=True)
 
     after = conn.execute(
         "SELECT go_url_slug, canonical_go_id FROM go_records WHERE id = ?", (approved_record,)
@@ -123,7 +124,7 @@ def test_approve_revision_fails_when_source_pdf_is_missing(conn, settings, appro
         conn, approved_record, editor="alex", changes={"subject": "New subject"}, reason="typo",
     )
     with pytest.raises(republish.RepublishError, match="source PDF"):
-        republish.approve_revision(conn, revision_id, settings, reviewer="admin")
+        republish.approve_revision(conn, revision_id, settings, reviewer="admin", can_publish=True)
 
 
 def test_reject_revision_leaves_live_data_untouched(conn, settings, approved_record):
@@ -154,7 +155,7 @@ def test_revision_history_orders_newest_first(conn, settings, approved_record):
     rev1 = republish.request_revision(
         conn, approved_record, editor="alex", changes={"subject": "First edit"}, reason="a",
     )
-    republish.approve_revision(conn, rev1, settings, reviewer="admin")
+    republish.approve_revision(conn, rev1, settings, reviewer="admin", can_publish=True)
     rev2 = republish.request_revision(
         conn, approved_record, editor="alex", changes={"subject": "Second edit"}, reason="b",
     )
@@ -174,7 +175,7 @@ def test_republish_status_after_a_republish(conn, settings, approved_record):
     revision_id = republish.request_revision(
         conn, approved_record, editor="alex", changes={"subject": "Updated"}, reason="fix",
     )
-    republish.approve_revision(conn, revision_id, settings, reviewer="admin")
+    republish.approve_revision(conn, revision_id, settings, reviewer="admin", can_publish=True)
     status = republish.republish_status(conn, approved_record)
     assert status["current_version"] == 2
     assert status["has_history"] is True

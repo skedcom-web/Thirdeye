@@ -94,13 +94,17 @@ def test_the_record_page_offers_no_direct_change_once_published(client, conn, pu
     assert f'action="/records/{published}/withdraw"' in page and f'action="/records/{published}/revisions"' in page
 
 
-def test_withdrawing_opens_the_order_for_correction_again(client, conn, published):
+def test_a_withdrawn_order_is_reopened_corrected_and_approved_again(client, conn, published):
     response = client.post(f"/records/{published}/withdraw", data={"reason": "wrong amount"}, follow_redirects=False)
     assert response.status_code == 303 and public.get(conn, published) is None
-    response = client.post(f"/records/{published}/correct", data={"field_name": "budget", "new_value": "12345", "source_page": "1"},
-                           follow_redirects=False)
+    change = {"field_name": "budget", "new_value": "12345", "source_page": "1"}
+    response = client.post(f"/records/{published}/correct", data=change, follow_redirects=False)
+    assert "error=" in response.headers["location"]  # withdrawn is still approved (BP10 D)
+    client.post(f"/records/{published}/reopen", data={"reason": "wrong amount"})
+    response = client.post(f"/records/{published}/correct", data=change, follow_redirects=False)
     assert response.headers["location"] == f"/records/{published}"
     assert 'id="published-lock"' not in client.get(f"/records/{published}").text
+    review.approve(conn, published, reviewer="tester", acknowledged=True, reason="checked in test")
     record_publication.publish(conn, published, publisher="tester", confirmed=True)
     assert public.get(conn, published).amount == 12345.0
 
@@ -116,16 +120,15 @@ def test_an_approved_revision_still_changes_a_published_order(client, conn, publ
     assert public.get(conn, published).amount == 12345.0
 
 
-def test_an_unpublished_order_is_corrected_as_before(client, conn):
+def test_only_a_pending_order_is_corrected_directly(client, conn):
     record_id = int(conn.execute("SELECT id FROM go_records ORDER BY id LIMIT 1").fetchone()["id"])
     login_as(client, conn)
-    for status in ("pending", "approved"):
-        if status == "approved":
-            review.approve(conn, record_id, reviewer="tester", acknowledged=True, reason="checked in test")
-        response = client.post(f"/records/{record_id}/correct",
-                               data={"field_name": "budget", "new_value": "100" if status == "pending" else "200", "source_page": "1"},
-                               follow_redirects=False)
-        assert response.headers["location"] == f"/records/{record_id}"
+    change = {"field_name": "budget", "new_value": "100", "source_page": "1"}
+    response = client.post(f"/records/{record_id}/correct", data=change, follow_redirects=False)
+    assert response.headers["location"] == f"/records/{record_id}"
+    review.approve(conn, record_id, reviewer="tester", acknowledged=True, reason="checked in test")
+    response = client.post(f"/records/{record_id}/correct", data={**change, "new_value": "200"}, follow_redirects=False)
+    assert "error=" in response.headers["location"]
 
 
 @pytest.mark.parametrize("role", [auth.ROLE_AUDITOR, auth.ROLE_READ_ONLY])

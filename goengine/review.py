@@ -199,6 +199,17 @@ _NOT_PENDING = {
 }
 
 
+DECIDED_LOCKED = ("This record is {status}, so its values cannot be changed. A publisher must re-open it, "
+                  "with a reason, and it is then approved again.")
+
+
+def _refuse_if_decided(row: sqlite3.Row) -> None:
+    """An approval or rejection is about the values as they stood (BP10 D):
+    changing one needs the record re-opened first."""
+    if row["status"] != STATUS_PENDING:
+        raise ReviewError(DECIDED_LOCKED.format(status=row["status"]))
+
+
 def _require_pending(row: sqlite3.Row, action: str) -> None:
     if row["status"] != STATUS_PENDING:
         raise ReviewError(_NOT_PENDING.get((row["status"], action), f"only a pending record can be decided, not a {row['status']} one"))
@@ -225,6 +236,7 @@ def correct_field(
     row = _require_record(conn, record_id)
     if not from_revision:  # only republish.approve_revision passes True
         _refuse_if_published(row)
+        _refuse_if_decided(row)
     if field_name not in ALL_FIELDS:
         raise ReviewError(f"unknown field {field_name!r}; expected one of {ALL_FIELDS}")
     if not reviewer:
@@ -300,6 +312,23 @@ def correct_field(
     return new_id
 
 
+def decided_values(conn: sqlite3.Connection, record_id: int) -> dict:
+    """Exactly which values and which jurisdiction decision an approval is
+    about: the row ids, with the values so they can be read back directly."""
+    fields = {r["field_name"]: {"id": int(r["id"]), "value": r["normalized_value"]} for r in conn.execute(
+        "SELECT id, field_name, normalized_value FROM go_fields WHERE record_id = ? AND superseded_by IS NULL "
+        "ORDER BY field_name, id", (record_id,)).fetchall()}
+    row = conn.execute("SELECT id, jurisdiction_type, origin FROM go_jurisdiction WHERE record_id = ?",
+                       (record_id,)).fetchone()
+    jurisdiction = None
+    if row is not None:
+        districts = conn.execute("SELECT id, district FROM go_jurisdiction_districts WHERE jurisdiction_id = ? "
+                                 "ORDER BY id", (row["id"],)).fetchall()
+        jurisdiction = {"id": int(row["id"]), "type": row["jurisdiction_type"], "origin": row["origin"],
+                        "districts": [{"id": int(d["id"]), "district": d["district"]} for d in districts]}
+    return {"fields": fields, "jurisdiction": jurisdiction}
+
+
 def approve(
     conn: sqlite3.Connection,
     record_id: int,
@@ -361,6 +390,7 @@ def approve(
             "warnings_acknowledged": warning_codes or None,
             "reason": reason if warning_codes else None,
             "assessor_version": assessment.ASSESSOR_VERSION,
+            **decided_values(conn, record_id),
         },
     )
 
@@ -513,7 +543,9 @@ def mark_field_status(conn: sqlite3.Connection, record_id: int, field_name: str,
         raise ReviewError(f"status must be one of {NON_VALUE_STATUSES}")
     if field_name in CORE_FIELDS:
         raise ReviewError(f"{field_name} is a core field; it cannot be marked {status.lower()}")
-    _refuse_if_published(_require_record(conn, record_id))
+    row = _require_record(conn, record_id)
+    _refuse_if_published(row)
+    _refuse_if_decided(row)
     if not reviewer:
         raise ReviewError("a reviewer identity is required")
     current = conn.execute(
@@ -565,6 +597,7 @@ def decide_jurisdiction(conn: sqlite3.Connection, record_id: int, scope: str, *,
         raise ReviewError("a rejected record has no jurisdiction to decide")
     if row["publication_status"] == "published":
         raise ReviewError("withdraw the record before changing where it applies")
+    _refuse_if_decided(row)
     if scope not in ("statewide", "districts", "not_stated"):
         raise ReviewError("choose statewide, named districts or not stated")
     names = sorted({canonical(d) or "" for d in districts}) if scope == "districts" else []

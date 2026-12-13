@@ -51,8 +51,8 @@ def exists(conn, record_id):
 def test_a_reopened_corrected_record_survives(conn, pair):
     older, _ = pair
     review.approve(conn, older, reviewer="rita", acknowledged=True, reason="checked in test")
-    review.correct_field(conn, older, "subject", "Corrected by a person", reviewer="rita")
     record_publication.reopen_record(conn, older, actor="pria", reason="check again")
+    review.correct_field(conn, older, "subject", "Corrected by a person", reviewer="rita")
     before = snapshot(conn, older)
 
     ops_dedup.run_cleanup(conn, actor="admin")
@@ -64,8 +64,9 @@ def test_a_reopened_corrected_record_survives(conn, pair):
 
 def test_a_record_with_a_revision_keeps_every_row(conn, pair):
     older, _ = pair
-    review.approve(conn, older, reviewer="rita", acknowledged=True, reason="checked in test")
+    approve_and_publish(conn, older, reviewer="rita")
     republish.request_revision(conn, older, editor="rita", changes={"subject": "x"}, reason="typo")
+    record_publication.withdraw(conn, older, actor="pria", reason="check again")
     record_publication.reopen_record(conn, older, actor="pria", reason="check again")
     before = snapshot(conn, older)
     assert before["go_fields"] and before["go_record_revisions"]

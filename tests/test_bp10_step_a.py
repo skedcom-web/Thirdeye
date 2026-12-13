@@ -226,13 +226,14 @@ def test_withdrawn_and_unpublished_orders(conn, ids, settings):
     with pytest.raises(republish.RepublishPermissionError):
         republish.approve_revision(conn, _request_revision(conn, withdrawn, "a"), settings, reviewer="b")
     _approve(conn, unpublished)
-    republish.approve_revision(conn, _request_revision(conn, unpublished, "a"), settings, reviewer="b")
-    assert _subject(conn, unpublished) == "Corrected"
+    with pytest.raises(republish.RepublishError, match="published or withdrawn"):
+        _request_revision(conn, unpublished, "a")
 
 
 def test_a_revision_cannot_change_a_reopened_record(conn, ids, settings):
-    _approve(conn, ids[0])
+    approve_and_publish(conn, ids[0])
     revision = _request_revision(conn, ids[0], "a")
+    record_publication.withdraw(conn, ids[0], actor="admin", reason="x")
     record_publication.reopen_record(conn, ids[0], actor="admin", reason="x")
     with pytest.raises(republish.RepublishError, match="re-opened"):
         republish.approve_revision(conn, revision, settings, reviewer="b", can_publish=True)

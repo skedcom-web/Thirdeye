@@ -10,7 +10,7 @@ from goengine.operations import auth as ops_auth
 from goengine.operations import republish
 from goengine.pipeline import run_all
 from goengine.workbench.app import create_app
-from tests.conftest import login_as
+from tests.conftest import approve_and_publish, login_as
 
 
 @pytest.fixture
@@ -25,7 +25,7 @@ def client(conn, settings, fetcher, source_id):
 @pytest.fixture
 def approved_record_id(conn):
     record_id = int(conn.execute("SELECT MIN(id) AS id FROM go_records").fetchone()["id"])
-    review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
+    approve_and_publish(conn, record_id, reviewer="admin")  # only published orders are revised (BP10 D)
     return record_id
 
 
@@ -91,13 +91,13 @@ def test_approve_by_a_different_reviewer_republishes(conn, settings, fetcher, so
     client = TestClient(create_app(settings))
     login_as(client, conn, username="alex", role=ops_auth.ROLE_REVIEWER)
     record_id = int(conn.execute("SELECT MIN(id) AS id FROM go_records").fetchone()["id"])
-    review.approve(conn, record_id, reviewer="alex", acknowledged=True, reason="checked in test")
+    approve_and_publish(conn, record_id, reviewer="alex")
 
     client.post(f"/records/{record_id}/revisions", data=_revision_form(subject="Reviewed by someone else"))
     revision_id = republish.revision_history(conn, record_id)[0]["id"]
 
     reviewer_client = TestClient(create_app(settings))
-    login_as(reviewer_client, conn, username="morgan", role=ops_auth.ROLE_REVIEWER)
+    login_as(reviewer_client, conn, username="morgan")  # changing a public order needs publish permission
 
     approve = reviewer_client.post(
         f"/records/{record_id}/revisions/{revision_id}/approve", follow_redirects=False,

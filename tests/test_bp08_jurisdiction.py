@@ -100,6 +100,9 @@ def test_published_and_rejected_records_are_locked(conn, ids):
     with pytest.raises(review.ReviewError, match="withdraw"):
         review.decide_jurisdiction(conn, ids[0], "not_stated", reviewer="a")
     record_publication.withdraw(conn, ids[0], actor="a", reason="fix")
+    with pytest.raises(review.ReviewError, match="re-open"):  # still approved (BP10 D)
+        review.decide_jurisdiction(conn, ids[0], "not_stated", reviewer="a")
+    record_publication.reopen_record(conn, ids[0], actor="a", reason="fix")
     review.decide_jurisdiction(conn, ids[0], "not_stated", reviewer="a")
     review.reject(conn, ids[1], reviewer="a", reason="x")
     with pytest.raises(review.ReviewError, match="rejected"):
