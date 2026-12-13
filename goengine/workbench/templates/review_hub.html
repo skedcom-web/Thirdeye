@@ -52,6 +52,7 @@
   <div class="qf-group" role="group" aria-label="By next step">
     <span class="qf-label">By next step</span>
     {{ chip('ready_for_approval', 'Ready for Approval', 'review-queue-ready-btn') }}
+    {{ chip('needs_judgement', 'Needs Judgement', 'review-queue-needs-judgement-btn') }}
     {{ chip('needs_correction', 'Needs Correction', 'review-queue-needs-correction-btn') }}
     {{ chip('likely_non_go', 'Likely Non-GO', 'review-queue-likely-non-go-btn') }}
     {{ chip('ocr_issues', 'OCR Issues', 'review-queue-ocr-issues-btn') }}
@@ -65,7 +66,9 @@
   <p class="muted qf-note">
     "By next step" filters leave out records missing most core fields; those are on
     <a href="/ops/failures">Extraction Failures</a>.
-    {% if selected_queue == 'ready_for_approval' %}Bulk approval re-checks each record and may refuse some of these.{% endif %}
+    {% if selected_queue == 'ready_for_approval' %}No warnings or blockers: these can be approved together.
+    {% elif selected_queue == 'needs_judgement' %}Warnings only: open each one to check and give a reason.
+    {% elif selected_queue == 'needs_correction' %}Blocked: correct or reject.{% endif %}
   </p>
 </nav>
 
@@ -96,6 +99,7 @@
       {% elif selected_queue == 'metadata' %}📊 Metadata Review Queue
       {% elif selected_queue == 'failure' %}⚠ Failed Documents
       {% elif selected_queue == 'ready_for_approval' %}✅ Ready For Approval Workbench
+      {% elif selected_queue == 'needs_judgement' %}⚖️ Needs Judgement Queue
       {% elif selected_queue == 'needs_correction' %}✏️ Needs Correction Queue
       {% elif selected_queue == 'likely_non_go' %}🚫 Likely Non-GO Queue
       {% elif selected_queue == 'ocr_issues' %}🔬 OCR Issues Queue
@@ -127,7 +131,7 @@
       </button>
       {% endif %}
       <span class="muted" style="font-size:12px;" id="bulk-approve-hint">
-        Ineligible records (e.g. missing a required field) are skipped automatically and stay pending for individual review.
+        Only records with no warnings or blockers are approved; the rest are skipped and stay pending.
       </span>
       <span id="bulk-approve-status" style="display:none; font-size:13px; font-weight:600; color:var(--accent);">
         <span class="spinner" aria-hidden="true"></span> <span id="bulk-approve-status-text"></span>

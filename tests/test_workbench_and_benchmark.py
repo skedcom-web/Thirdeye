@@ -93,7 +93,7 @@ def test_approve_via_http_publishes(client, conn):
     record_id = int(conn.execute("SELECT MIN(id) AS id FROM go_records").fetchone()["id"])
     response = client.post(
         f"/records/{record_id}/approve",
-        data={"note": "ok"},
+        data={"note": "ok", "acknowledge": "1", "reason": "checked in test"},
         follow_redirects=False,
     )
     assert response.status_code == 303
@@ -145,15 +145,15 @@ def test_approve_with_missing_core_field_shows_friendly_error(client, conn):
     record_id = int(conn.execute("SELECT MIN(id) AS id FROM go_records").fetchone()["id"])
     conn.execute("DELETE FROM go_fields WHERE record_id = ? AND field_name = 'go_number'", (record_id,))
 
-    response = client.post(f"/records/{record_id}/approve", follow_redirects=False)
+    response = client.post(f"/records/{record_id}/approve", data={"acknowledge": "1", "reason": "checked in test"}, follow_redirects=False)
     assert response.status_code == 303
-    assert response.headers["location"] == f"/records/{record_id}?error=cannot%20approve%20with%20missing%20core%20fields%3A%20go_number%20--%20correct%20them%20first%2C%20or%20approve%20with%20the%20override"
+    assert response.headers["location"].startswith(f"/records/{record_id}?error=This%20record%20cannot%20be%20approved")
     assert review.get_summary(conn, record_id).status == "pending"
 
     followed = client.get(response.headers["location"])
     assert followed.status_code == 200
     assert "could not save" in followed.text
-    assert "cannot approve with missing core fields: go_number" in followed.text
+    assert "MISSING_CRITICAL_FIELD (go_number)" in followed.text
 
 
 def _bulk_expected(conn, ids):

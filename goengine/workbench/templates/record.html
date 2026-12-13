@@ -360,18 +360,29 @@
   <p class="muted" id="decided-note">This record is already {{ record.status }}. To change that decision it must first be re-opened, with a reason, by someone who can publish.</p>
   {% elif can_review %}
   <div class="split">
-    <form method="post" action="/records/{{ record.record_id }}/approve">
+    {% if readiness.level == 'blocked' %}
+    <div id="approval-blocked">
+      <p><span class="pill bad">Blocked</span> This record cannot be approved until these are corrected:</p>
+      <ul>{% for b in readiness.blockers %}<li><span class="mono">{{ b.code }}</span> {{ b.message }}{% if b.page %} ({{ page_link(b.page) }}){% endif %}</li>{% endfor %}</ul>
+      <p class="muted">Correct the fields with the page that supports them, or reject the record.</p>
+    </div>
+    {% else %}
+    <form method="post" action="/records/{{ record.record_id }}/approve" id="approve-form">
       <p class="muted">Approving records your review decision as <strong>{{ current_user.username }}</strong>. <strong>It does not publish the GO</strong> &mdash; publication is a separate step below.</p>
-      <div style="display:flex; gap:8px; align-items:center;">
-        <input type="text" name="note" placeholder="note (optional)">
+      {% if readiness.level == 'judgement' %}
+      <p><span class="pill warn">Needs judgement</span> {{ readiness.warnings|length }} warning{{ '' if readiness.warnings|length == 1 else 's' }}:</p>
+      <ul>{% for w in readiness.warnings %}<li><span class="mono">{{ w.code }}</span> {{ w.message }}{% if w.page %} ({{ page_link(w.page) }}){% endif %}</li>{% endfor %}</ul>
+      <label style="display:block; margin-bottom:8px;"><input type="checkbox" name="acknowledge" value="1" required> I have checked these warnings against the document</label>
+      <input type="text" name="reason" placeholder="why it can be approved (required)" aria-label="Reason for approving with warnings" required style="width:100%; max-width:420px; margin-bottom:8px;">
+      {% else %}
+      <p><span class="pill ok">Ready</span> No warnings or blockers.</p>
+      {% endif %}
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <input type="text" name="note" placeholder="note (optional)" aria-label="Note">
         <button type="submit">Approve</button>
       </div>
-      {% if record.missing_core_fields %}
-      <label class="muted" style="display:block; margin-top:8px; font-size:12px;">
-        <input type="checkbox" name="override" value="1"> Approve despite missing core fields (recorded in the audit trail)
-      </label>
-      {% endif %}
     </form>
+    {% endif %}
 
     <form method="post" action="/records/{{ record.record_id }}/reject">
       <p class="muted">Rejecting keeps the document and the trail; it just never publishes.</p>

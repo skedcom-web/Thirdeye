@@ -79,7 +79,7 @@ def _reject(conn, record_id):
 
 
 def _approve(conn, record_id):
-    review.approve(conn, record_id, reviewer="first", allow_missing_fields=True)
+    review.approve(conn, record_id, reviewer="first", acknowledged=True, reason="checked in test")
 
 
 def test_a_rejected_record_cannot_be_approved_by_any_route(app, conn, ids, settings, monkeypatch, capsys):
@@ -88,11 +88,11 @@ def test_a_rejected_record_cannot_be_approved_by_any_route(app, conn, ids, setti
     client = _client(app, conn, auth.ROLE_PLATFORM_ADMIN)
     with pytest.raises(review.ReviewError, match="Re-open it"):
         _approve(conn, record_id)
-    response = client.post(f"/records/{record_id}/approve", data={"override": "1"}, follow_redirects=False)
+    response = client.post(f"/records/{record_id}/approve", data={"acknowledge": "1", "reason": "checked in test"}, follow_redirects=False)
     assert response.status_code == 303 and response.headers["location"].startswith(f"/records/{record_id}?error=")
     client.post("/records/bulk-approve", data={"record_ids": record_id, "confirm": "1"})
     monkeypatch.setattr(cli, "_settings", lambda args: settings)
-    args = argparse.Namespace(record_id=record_id, reviewer="cli", note=None, allow_missing=True)
+    args = argparse.Namespace(record_id=record_id, reviewer="cli", note=None, acknowledge_warnings=True, reason="x")
     assert cli.cmd_approve(args) == 2 and "rejected" in capsys.readouterr().err
     assert _status(conn, record_id) == "rejected"
     assert not [a for a, _ in _actions(conn, record_id) if a == "record.approved"]
@@ -132,7 +132,7 @@ def test_reopen_then_decide_again(app, conn, ids, first, then, final):
     assert "error=" in publisher.post(url, data={"reason": "  "}, follow_redirects=False).headers["location"]
     publisher.post(url, data={"reason": "decided in error"}, follow_redirects=False)
     assert _status(conn, record_id) == "pending"
-    form = {"override": "1"} if then == "approve" else {"reason": "duplicate"}
+    form = {"acknowledge": "1", "reason": "checked"} if then == "approve" else {"reason": "duplicate"}
     reviewer.post(f"/records/{record_id}/{then}", data=form, follow_redirects=False)
     assert _status(conn, record_id) == final
     actions = _actions(conn, record_id)
@@ -145,8 +145,8 @@ def test_reapproval_is_still_subject_to_the_missing_field_check(conn, ids):
     _reject(conn, record_id)
     record_publication.reopen_record(conn, record_id, actor="admin", reason="x")
     conn.execute("DELETE FROM go_fields WHERE record_id = ? AND field_name = 'subject'", (record_id,))
-    with pytest.raises(review.ReviewError, match="missing core fields"):
-        review.approve(conn, record_id, reviewer="x")
+    with pytest.raises(review.ReviewError, match="MISSING_CRITICAL_FIELD"):
+        review.approve(conn, record_id, reviewer="x", acknowledged=True, reason="checked in test")
 
 
 def test_a_published_or_pending_record_cannot_be_reopened(conn, ids):
@@ -278,7 +278,8 @@ def test_viewers_see_no_action_and_the_server_refuses_each(app, conn, work, role
 def test_reviewers_and_publishers_keep_their_actions(app, conn, work):
     reviewer = _client(app, conn, auth.ROLE_REVIEWER)
     assert "/records/bulk-approve" in _posts(reviewer, "/ops/review")
-    assert f"/records/{work[1]}/approve" in _posts(reviewer, "/ops/metadata-workbench")
+    workbench = _posts(reviewer, "/ops/metadata-workbench")  # a record missing a field is blocked
+    assert f"/records/{work[1]}/reprocess" in workbench and f"/records/{work[1]}/approve" not in workbench
     assert "/records/bulk-reprocess" in _posts(reviewer, "/ops/failures")
     assert f"/records/{work[0]}/reject" in _posts(reviewer, "/ops/review/dashboard")
     assert not [p for p in _posts(reviewer, "/ops/review/dashboard") if "campaign" in p]

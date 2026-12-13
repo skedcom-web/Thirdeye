@@ -17,7 +17,7 @@ from urllib.parse import urlencode
 from fastapi import FastAPI, Form, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from .. import audit, district_rules, registry, repository
+from .. import assessment, audit, district_rules, registry, repository
 from ..extraction.patterns import TN_DISTRICTS
 from ..db import utcnow
 from ..certification.sources import certification_history
@@ -36,6 +36,7 @@ from ..operations import publication as ops_publication
 from ..operations import analytics as ops_analytics
 from ..operations import backlog_campaigns as ops_campaigns
 from ..operations import ocr_recovery as ops_ocr_recovery
+from ..operations import triage as ops_triage
 from ..operations import quality as ops_quality
 from ..operations import reset as ops_reset
 from ..operations import review as ops_review
@@ -563,7 +564,7 @@ def _register_review(app: FastAPI) -> None:
     # isn't go_records-keyed the same way; see /ops/failures instead).
     BULK_REJECT_QUEUES = (
         ops_review.QUEUE_EXTRACTION, ops_review.QUEUE_OCR, ops_review.QUEUE_METADATA,
-        ops_review.QUEUE_LIKELY_NON_GO, ops_review.QUEUE_NEEDS_CORRECTION,
+        ops_review.QUEUE_LIKELY_NON_GO, ops_review.QUEUE_NEEDS_CORRECTION, ops_review.QUEUE_NEEDS_JUDGEMENT,
     )
 
     @app.get("/ops/review", response_class=HTMLResponse)
@@ -581,7 +582,8 @@ def _register_review(app: FastAPI) -> None:
         if department is not None and department not in all_departments:
             raise HTTPException(status_code=400, detail="unknown department")
 
-        counts = ops_review.queue_counts(conn, department=department)
+        segments = ops_triage.segment_pending(conn, department=department)
+        counts = ops_review.queue_counts(conn, department=department, segments=segments)
         total = counts[queue]
         total_pages = max((total + page_size - 1) // page_size, 1)
         page = min(max(page, 1), total_pages)
@@ -599,7 +601,7 @@ def _register_review(app: FastAPI) -> None:
                 "departments": all_departments,
                 "records": ops_review.queue_by_type(
                     conn, queue, department=department, limit=page_size,
-                    offset=(page - 1) * page_size,
+                    offset=(page - 1) * page_size, segments=segments,
                 ),
                 "page": page,
                 "total_pages": total_pages,
@@ -898,10 +900,13 @@ def _register_dashboard(app: FastAPI) -> None:
     def metadata_workbench(
         request: Request, conn: Conn, config: Config, current_user: LoggedIn, department: str | None = None,
     ):
+        rows = ops_quality.missing_metadata_queue(conn, config, department=department or None)
+        for row in rows:
+            row["level"] = assessment.readiness(conn, row["record_id"])["level"]
         return templates.TemplateResponse(
             request, "ops_metadata_workbench.html",
             {
-                "queue": ops_quality.missing_metadata_queue(conn, config, department=department or None),
+                "queue": rows,
                 "departments": registry.list_departments(conn),
                 "selected_department": department or "",
                 "current_user": current_user,

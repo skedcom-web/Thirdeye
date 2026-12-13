@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 import sqlite3
 
+from .. import assessment
 from ..config import OCR_MIN_CONFIDENCE
 from ..extraction.metadata import CORE_FIELDS
 
@@ -28,11 +29,13 @@ QUEUE_OCR_ISSUES = "ocr_issues"
 QUEUE_LIKELY_NON_GO = "likely_non_go"
 QUEUE_NEEDS_CORRECTION = "needs_correction"
 QUEUE_READY_FOR_APPROVAL = "ready_for_approval"
+QUEUE_NEEDS_JUDGEMENT = "needs_judgement"
 
 # The 4 queues a reviewer works from in the Review Center. Critical
 # Extraction Failure is deliberately excluded -- Refinement 2 routes it to
 # the existing /ops/failures workbench instead.
-REVIEWER_QUEUES = (QUEUE_OCR_ISSUES, QUEUE_LIKELY_NON_GO, QUEUE_NEEDS_CORRECTION, QUEUE_READY_FOR_APPROVAL)
+REVIEWER_QUEUES = (QUEUE_OCR_ISSUES, QUEUE_LIKELY_NON_GO, QUEUE_NEEDS_CORRECTION, QUEUE_NEEDS_JUDGEMENT,
+                   QUEUE_READY_FOR_APPROVAL)
 ALL_QUEUES = (QUEUE_CRITICAL,) + REVIEWER_QUEUES
 
 # Missing this many (or more) of the 4 core fields means extraction itself
@@ -63,6 +66,12 @@ def classify_document_type(subject: str | None, page1_text: str | None, go_numbe
         if pattern.search(combined):
             return label
     return "Unknown"
+
+
+def segment_pending(conn: sqlite3.Connection, *, department: str | None = None) -> list[dict]:
+    """Every pending record with its queue and readiness. A page that needs
+    several views of this computes it once and passes it on."""
+    return _segment_pending_records(conn, department=department)
 
 
 def _segment_pending_records(conn: sqlite3.Connection, *, department: str | None = None) -> list[dict]:
@@ -129,24 +138,27 @@ def _segment_pending_records(conn: sqlite3.Connection, *, department: str | None
         missing_field_names = [name for name in CORE_FIELDS if name not in fields]
         missing = len(missing_field_names)
         suggested_reject_reason = None
+        ready = assessment.readiness(conn, record_id)
+        level = ready["level"]
 
         if missing >= CRITICAL_MISSING_THRESHOLD:
             queue = QUEUE_CRITICAL
+        elif level == assessment.LEVEL_READY:
+            queue = QUEUE_READY_FOR_APPROVAL
         else:
             ocr_confidence = ocr_confidence_by_extraction.get(extraction_id)
             if ocr_confidence is not None and ocr_confidence < OCR_MIN_CONFIDENCE:
                 queue = QUEUE_OCR_ISSUES
-            else:
+            elif level == assessment.LEVEL_JUDGEMENT:
+                queue = QUEUE_NEEDS_JUDGEMENT
+            elif ready["assessment"]["document_type"] not in assessment.GO_FAMILY:
+                queue = QUEUE_LIKELY_NON_GO
                 doc_type = classify_document_type(
                     fields.get("subject"), page1_by_extraction.get(extraction_id, ""), "go_number" in fields,
                 )
-                if doc_type != "GO":
-                    queue = QUEUE_LIKELY_NON_GO
-                    suggested_reject_reason = doc_type
-                elif missing >= 1:
-                    queue = QUEUE_NEEDS_CORRECTION
-                else:
-                    queue = QUEUE_READY_FOR_APPROVAL
+                suggested_reject_reason = None if doc_type == "GO" else doc_type
+            else:
+                queue = QUEUE_NEEDS_CORRECTION
 
         results.append(
             {
@@ -156,6 +168,8 @@ def _segment_pending_records(conn: sqlite3.Connection, *, department: str | None
                 "file_name": r["file_name"],
                 "extraction_confidence": r["extraction_confidence"],
                 "queue": queue,
+                "level": level,
+                "blocker_codes": [b["code"] for b in ready["blockers"]],
                 "missing_core_fields": missing,
                 "missing_field_names": missing_field_names,
                 "suggested_reject_reason": suggested_reject_reason,
@@ -164,41 +178,47 @@ def _segment_pending_records(conn: sqlite3.Connection, *, department: str | None
     return results
 
 
-def review_segment_counts(conn: sqlite3.Connection, *, department: str | None = None) -> dict[str, int]:
-    """Exact, non-overlapping counts for all 5 queues. Always sums to the
+def review_segment_counts(conn: sqlite3.Connection, *, department: str | None = None,
+                          rows: list[dict] | None = None) -> dict[str, int]:
+    """Exact, non-overlapping counts for every queue. Always sums to the
     total pending count for the same department scope (Refinement 4: no
     double counting, dashboard totals reconcile)."""
     counts = {q: 0 for q in ALL_QUEUES}
-    for row in _segment_pending_records(conn, department=department):
+    for row in _segment_pending_records(conn, department=department) if rows is None else rows:
         counts[row["queue"]] += 1
     return counts
 
 
 def records_in_queue(
-    conn: sqlite3.Connection, queue: str, *, department: str | None = None, limit: int = 100, offset: int = 0
+    conn: sqlite3.Connection, queue: str, *, department: str | None = None, limit: int = 100, offset: int = 0,
+    rows: list[dict] | None = None,
 ) -> list[dict]:
     if queue not in ALL_QUEUES:
         raise ValueError(f"unknown queue {queue!r}; expected one of {ALL_QUEUES}")
-    rows = [r for r in _segment_pending_records(conn, department=department) if r["queue"] == queue]
+    if rows is None:
+        rows = _segment_pending_records(conn, department=department)
+    rows = [r for r in rows if r["queue"] == queue]
     return rows[offset : offset + limit]
 
 
-def department_blocker_counts(conn: sqlite3.Connection, *, limit: int = 5) -> list[dict]:
+def department_blocker_counts(conn: sqlite3.Connection, *, limit: int = 5, rows: list[dict] | None = None) -> list[dict]:
     """Top departments by live review-failure count (everything except
     Ready For Approval) -- the same composite signal the Phase 4.0 report
     used, now computed live instead of as a one-off script."""
     counts: dict[str, int] = {}
-    for r in _segment_pending_records(conn):
+    for r in _segment_pending_records(conn) if rows is None else rows:
         if r["queue"] != QUEUE_READY_FOR_APPROVAL:
             counts[r["department"]] = counts.get(r["department"], 0) + 1
     ranked = sorted(counts.items(), key=lambda kv: -kv[1])[:limit]
     return [{"department": d, "needs_attention": n} for d, n in ranked]
 
 
-def top_blockers(conn: sqlite3.Connection, *, limit: int = 20) -> list[dict]:
+def top_blockers(conn: sqlite3.Connection, *, limit: int = 20, rows: list[dict] | None = None) -> list[dict]:
     """The worst records standing between the backlog and publication --
     most missing core fields first, then lowest extraction confidence.
-    Ready-For-Approval records are never blockers by definition."""
-    blockers = [r for r in _segment_pending_records(conn) if r["queue"] != QUEUE_READY_FOR_APPROVAL]
+    Only blocked records: warnings do not stop approval."""
+    if rows is None:
+        rows = _segment_pending_records(conn)
+    blockers = [r for r in rows if r["level"] == assessment.LEVEL_BLOCKED or r["queue"] == QUEUE_CRITICAL]
     blockers.sort(key=lambda r: (-r["missing_core_fields"], r["extraction_confidence"] or 0.0))
     return blockers[:limit]

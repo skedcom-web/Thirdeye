@@ -184,5 +184,5 @@ def parsed_documents(conn: sqlite3.Connection, settings: Settings, fetcher: Offl
 def approve_and_publish(conn, record_id, *, reviewer="tester", publisher=None, **kwargs):
     from goengine import record_publication, review
 
-    review.approve(conn, record_id, reviewer=reviewer, **kwargs)
+    review.approve(conn, record_id, reviewer=reviewer, acknowledged=True, reason="checked in test", **kwargs)
     record_publication.publish(conn, record_id, publisher=publisher or reviewer, note="test", confirmed=True)

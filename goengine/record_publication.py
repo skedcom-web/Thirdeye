@@ -42,13 +42,8 @@ def eligibility(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
         blockers.append({"code": "NOT_APPROVED", "message": f"record is {row['status']}, not approved"})
         return {"eligible": False, "blockers": blockers, "warnings": warnings, "publication_status": row["publication_status"]}
     a = assessment.current(conn, record_id)
-    if a["document_type"] not in assessment.GO_FAMILY:
-        blockers.append({"code": "DOCUMENT_TYPE", "message": f"document type is {a['document_type']}"})
-    for r in a["reasons"]:
-        if r["severity"] in ("block", "missing", "duplicate"):
-            blockers.append({"code": r["code"], "message": r["message"], "field": r.get("field"), "page": r.get("page")})
-        elif r["severity"] == "warn":
-            warnings.append({"code": r["code"], "message": r["message"], "field": r.get("field"), "page": r.get("page")})
+    blockers += assessment.blockers_in(a)
+    warnings += assessment.warnings_in(a)
     return {"eligible": not blockers, "blockers": blockers, "warnings": warnings,
             "publication_status": row["publication_status"], "document_type": a["document_type"],
             "recommendation": a["recommendation"]}

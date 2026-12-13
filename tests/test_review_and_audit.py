@@ -26,7 +26,7 @@ def test_pipeline_produces_pending_records(conn, records, sample_pdfs):
 def test_only_approved_records_are_published(conn, records):
     assert review.verified_records(conn) == []
 
-    review.approve(conn, records[0], reviewer="alex")
+    review.approve(conn, records[0], reviewer="alex", acknowledged=True, reason="checked in test")
     published = review.verified_records(conn)
 
     assert [r["record_id"] for r in published] == [records[0]]
@@ -35,7 +35,7 @@ def test_only_approved_records_are_published(conn, records):
 
 
 def test_approval_updates_the_discovery_status(conn, records):
-    review.approve(conn, records[0], reviewer="alex")
+    review.approve(conn, records[0], reviewer="alex", acknowledged=True, reason="checked in test")
     status = conn.execute(
         """
         SELECT dd.status FROM go_records r
@@ -50,7 +50,7 @@ def test_approval_updates_the_discovery_status(conn, records):
 
 def test_approval_requires_a_reviewer(conn, records):
     with pytest.raises(review.ReviewError):
-        review.approve(conn, records[0], reviewer="")
+        review.approve(conn, records[0], reviewer="", acknowledged=True, reason="checked in test")
 
 
 def test_rejection_requires_a_reason(conn, records):
@@ -62,15 +62,11 @@ def test_cannot_approve_with_a_missing_core_field(conn, records):
     conn.execute(
         "DELETE FROM go_fields WHERE record_id = ? AND field_name = 'go_number'", (records[0],)
     )
-    with pytest.raises(review.ReviewError, match="missing core fields"):
-        review.approve(conn, records[0], reviewer="alex")
-
-    # The override exists, but it is recorded.
-    review.approve(conn, records[0], reviewer="alex", allow_missing_fields=True)
-    entry = [e for e in audit.trail(conn, entity_type="go_record", entity_id=records[0])
-             if e.action == "record.approved"][0]
-    assert entry.detail["override_used"] is True
-    assert entry.detail["missing_core_fields"] == ["go_number"]
+    with pytest.raises(review.ReviewError, match="MISSING_CRITICAL_FIELD"):
+        review.approve(conn, records[0], reviewer="alex", acknowledged=True, reason="checked in test")
+    # There is no override (BP10 C): nothing was approved and nothing recorded.
+    assert not [e for e in audit.trail(conn, entity_type="go_record", entity_id=records[0])
+                if e.action == "record.approved"]
 
 
 def test_correction_supersedes_without_destroying_the_original(conn, records):
@@ -143,7 +139,7 @@ def test_audit_log_is_append_only(conn, records):
 def test_provenance_covers_discovery_through_decision(conn, records):
     record_id = records[0]
     review.correct_field(conn, record_id, "department", "Finance", reviewer="alex")
-    review.approve(conn, record_id, reviewer="alex", note="verified against the portal")
+    review.approve(conn, record_id, reviewer="alex", note="verified against the portal", acknowledged=True, reason="checked in test")
 
     document_id = review.get_summary(conn, record_id).document_id
     actions = [e.action for e in audit.document_provenance(conn, document_id)]
@@ -160,7 +156,7 @@ def test_provenance_covers_discovery_through_decision(conn, records):
 
 
 def test_every_published_field_traces_to_a_page_and_a_document(conn, records):
-    review.approve(conn, records[0], reviewer="alex")
+    review.approve(conn, records[0], reviewer="alex", acknowledged=True, reason="checked in test")
     published = review.verified_records(conn)[0]
 
     assert published["source_url"].startswith("https://cms.tn.gov.in/")

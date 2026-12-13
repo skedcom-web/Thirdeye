@@ -40,11 +40,13 @@ def test_review_hub_renders_all_smart_queues(client):
         assert response.status_code == 200, queue
 
 
-def test_ready_for_approval_queue_holds_all_records_by_default(client, conn, parsed_documents):
-    response = client.get("/ops/review?queue=ready_for_approval")
-    assert response.status_code == 200
-    for record_id in conn.execute("SELECT id FROM go_records").fetchall():
-        assert f"#{record_id['id']}" in response.text
+def test_ready_for_approval_queue_holds_only_clean_records(client, conn, parsed_documents):
+    ready = client.get("/ops/review?queue=ready_for_approval")
+    judgement = client.get("/ops/review?queue=needs_judgement")
+    assert ready.status_code == judgement.status_code == 200
+    ids = [r["id"] for r in conn.execute("SELECT id FROM go_records ORDER BY id").fetchall()]
+    listed = lambda page: [i for i in ids if f'id="review-record-{i}-btn"' in page.text]
+    assert listed(judgement) == ids[:1] and listed(ready) == ids[1:]
 
 
 def test_critical_extraction_failure_never_appears_in_smart_queue_listings(conn, client):

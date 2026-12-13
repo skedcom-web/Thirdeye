@@ -50,7 +50,7 @@ def exists(conn, record_id):
 
 def test_a_reopened_corrected_record_survives(conn, pair):
     older, _ = pair
-    review.approve(conn, older, reviewer="rita")
+    review.approve(conn, older, reviewer="rita", acknowledged=True, reason="checked in test")
     review.correct_field(conn, older, "subject", "Corrected by a person", reviewer="rita")
     record_publication.reopen_record(conn, older, actor="pria", reason="check again")
     before = snapshot(conn, older)
@@ -64,7 +64,7 @@ def test_a_reopened_corrected_record_survives(conn, pair):
 
 def test_a_record_with_a_revision_keeps_every_row(conn, pair):
     older, _ = pair
-    review.approve(conn, older, reviewer="rita")
+    review.approve(conn, older, reviewer="rita", acknowledged=True, reason="checked in test")
     republish.request_revision(conn, older, editor="rita", changes={"subject": "x"}, reason="typo")
     record_publication.reopen_record(conn, older, actor="pria", reason="check again")
     before = snapshot(conn, older)
@@ -106,7 +106,7 @@ def test_an_approved_sibling_is_listed_as_kept(conn, settings, pair):
     older, newer = pair
     document_id = conn.execute("SELECT document_id FROM go_records WHERE id = ?", (older,)).fetchone()["document_id"]
     third = parse_document(conn, settings, document_id)
-    review.approve(conn, older, reviewer="rita")
+    review.approve(conn, older, reviewer="rita", acknowledged=True, reason="checked in test")
     records = {r.record_id: r for r in ops_dedup.duplicate_summary(conn)["groups"][0].records}
     assert records[older].outcome == "retain" and records[older].reasons[0] == "It is approved"
     assert records[newer].outcome == "delete" and records[third].outcome == "keep_newest"

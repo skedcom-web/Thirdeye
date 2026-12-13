@@ -306,13 +306,15 @@ def approve(
     *,
     reviewer: str,
     note: str | None = None,
-    allow_missing_fields: bool = False,
+    acknowledged: bool = False,
+    reason: str | None = None,
 ) -> None:
-    """Approve a record for publication.
+    """Approve a record.
 
-    Refuses when a core field is missing unless explicitly overridden: an
-    approved record with no GO number is exactly the kind of unverifiable
-    entry Phase 1 exists to prevent.
+    The record's readiness (assessment.readiness) decides, freshly: a blocked
+    record is never approved; one with warnings only needs the reviewer's
+    acknowledgement and reason; a clean one is approved as is. There is no
+    override.
     """
     row = _require_record(conn, record_id)
     _refuse_if_published(row)
@@ -320,14 +322,22 @@ def approve(
     if not reviewer:
         raise ReviewError("a reviewer identity is required to approve")
 
-    summary = get_summary(conn, record_id)
-    missing = summary.missing_core_fields
-    if missing and not allow_missing_fields:
+    from . import assessment  # assessment's imports reach back to this module
+
+    ready = assessment.readiness(conn, record_id)
+    if ready["level"] == assessment.LEVEL_BLOCKED:
         raise ReviewError(
-            "cannot approve with missing core fields: "
-            + ", ".join(missing)
-            + " -- correct them first, or approve with the override"
+            "This record cannot be approved until its blockers are corrected: "
+            + ", ".join(f"{b['code']}" + (f" ({b['field']})" if b.get("field") else "") for b in ready["blockers"])
         )
+    reason = (reason or "").strip() or None
+    warning_codes = [w["code"] for w in ready["warnings"]]
+    if warning_codes and not (acknowledged and reason):
+        raise ReviewError(
+            "This record has warnings (" + ", ".join(warning_codes)
+            + "). Confirm that you have checked them and give a reason."
+        )
+    note = (note or "").strip() or reason
 
     before = row["status"]
     conn.execute(
@@ -347,8 +357,10 @@ def approve(
         after_value=STATUS_APPROVED,
         detail={
             "note": note,
-            "missing_core_fields": missing or None,
-            "override_used": bool(missing and allow_missing_fields),
+            "readiness": ready["level"],
+            "warnings_acknowledged": warning_codes or None,
+            "reason": reason if warning_codes else None,
+            "assessor_version": assessment.ASSESSOR_VERSION,
         },
     )
 

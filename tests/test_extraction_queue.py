@@ -535,7 +535,7 @@ def test_run_history_row_counts_only_approved_documents_in_window_and_scope(conn
     from conftest import approve_and_publish
 
     approve_and_publish(conn, record_ids[0], reviewer="admin")
-    review.approve(conn, record_ids[1], reviewer="admin")  # approved but unpublished: not counted
+    review.approve(conn, record_ids[1], reviewer="admin", acknowledged=True, reason="checked in test")  # approved but unpublished: not counted
     # record_ids[2] stays pending -- must not count as "published".
 
     window = conn.execute("SELECT MIN(downloaded_at) AS start, MAX(downloaded_at) AS end FROM documents").fetchone()
@@ -554,7 +554,7 @@ def test_run_history_row_excludes_documents_outside_the_run_scope(conn, settings
 
     run_all(conn, settings, fetcher, only_due=False)
     record_ids = [int(r["id"]) for r in conn.execute("SELECT id FROM go_records ORDER BY id").fetchall()]
-    review.approve(conn, record_ids[0], reviewer="admin")
+    review.approve(conn, record_ids[0], reviewer="admin", acknowledged=True, reason="checked in test")
 
     window = conn.execute("SELECT MIN(downloaded_at) AS start, MAX(downloaded_at) AS end FROM documents").fetchone()
     # source_id's department is "All Departments" -- a filter naming a real,

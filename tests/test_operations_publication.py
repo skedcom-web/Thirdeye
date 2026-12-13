@@ -35,7 +35,7 @@ def test_cannot_publish_certified_district_with_no_approved_records(conn, distri
 
 def test_publish_district_succeeds_once_both_gates_pass(conn, district_id, parsed_documents):
     record_id = conn.execute("SELECT MIN(id) AS id FROM go_records").fetchone()["id"]
-    review.approve(conn, record_id, reviewer="admin")
+    review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
     conn.execute("UPDATE districts SET certification_status = 'CERTIFIED' WHERE id = ?", (district_id,))
 
     ops_publication.publish_district(conn, district_id, actor="admin")
@@ -46,7 +46,7 @@ def test_publish_district_succeeds_once_both_gates_pass(conn, district_id, parse
 
 def test_unpublish_reverts_status_but_not_certification(conn, district_id, parsed_documents):
     record_id = conn.execute("SELECT MIN(id) AS id FROM go_records").fetchone()["id"]
-    review.approve(conn, record_id, reviewer="admin")
+    review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
     conn.execute("UPDATE districts SET certification_status = 'CERTIFIED' WHERE id = ?", (district_id,))
     ops_publication.publish_district(conn, district_id, actor="admin")
 
@@ -59,7 +59,7 @@ def test_unpublish_reverts_status_but_not_certification(conn, district_id, parse
 
 def test_unpublish_requires_a_reason(conn, district_id, parsed_documents):
     record_id = conn.execute("SELECT MIN(id) AS id FROM go_records").fetchone()["id"]
-    review.approve(conn, record_id, reviewer="admin")
+    review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
     conn.execute("UPDATE districts SET certification_status = 'CERTIFIED' WHERE id = ?", (district_id,))
     ops_publication.publish_district(conn, district_id, actor="admin")
 
@@ -95,7 +95,7 @@ def test_publish_department_succeeds_once_both_gates_pass(conn, parsed_documents
          WHERE c.department_bucket = 'health'
         """
     ).fetchone()["id"]
-    review.approve(conn, record_id, reviewer="admin")
+    review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
 
     ops_publication.publish_department(conn, dept_id, actor="admin")
     dept = ops_departments.get_department(conn, dept_id)
@@ -108,7 +108,7 @@ def test_publication_coverage_counts(conn, district_id, parsed_documents):
     assert coverage_before["districts_published"] == 0
 
     record_id = conn.execute("SELECT MIN(id) AS id FROM go_records").fetchone()["id"]
-    review.approve(conn, record_id, reviewer="admin")
+    review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
     conn.execute("UPDATE districts SET certification_status = 'CERTIFIED' WHERE id = ?", (district_id,))
     ops_publication.publish_district(conn, district_id, actor="admin")
 
@@ -120,7 +120,7 @@ def test_publication_writes_audit_trail(conn, district_id, parsed_documents):
     from goengine import audit
 
     record_id = conn.execute("SELECT MIN(id) AS id FROM go_records").fetchone()["id"]
-    review.approve(conn, record_id, reviewer="admin")
+    review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
     conn.execute("UPDATE districts SET certification_status = 'CERTIFIED' WHERE id = ?", (district_id,))
     ops_publication.publish_district(conn, district_id, actor="admin")
 
@@ -160,7 +160,7 @@ def test_publish_district_via_http_blocked_until_certified(client, conn, distric
 
 def test_publish_district_via_http_succeeds(client, conn, district_id):
     record_id = conn.execute("SELECT MIN(id) AS id FROM go_records").fetchone()["id"]
-    review.approve(conn, record_id, reviewer="admin")
+    review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
     conn.execute("UPDATE districts SET certification_status = 'CERTIFIED' WHERE id = ?", (district_id,))
 
     response = client.post(f"/ops/publication/districts/{district_id}/publish", follow_redirects=False)

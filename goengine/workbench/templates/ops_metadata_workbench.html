@@ -59,17 +59,14 @@
                 🔁 Reprocess
               </button>
             </form>
-            {% if row.missing_fields %}
-            <form method="post" action="/records/{{ row.record_id }}/approve" style="margin:0;">
-              <input type="hidden" name="override" value="1">
-              <button type="submit" class="btn-sm btn-secondary" title="Approves despite the missing core field(s) above.">
-                Approve Anyway
-              </button>
-            </form>
-            {% else %}
+            {% if row.level == 'ready' %}
             <form method="post" action="/records/{{ row.record_id }}/approve" style="margin:0;">
               <button type="submit" class="btn-sm btn-secondary">Approve</button>
             </form>
+            {% elif row.level == 'blocked' %}
+            <span class="pill bad" style="align-self:center;">Blocked</span>
+            {% else %}
+            <span class="pill warn" style="align-self:center;">Needs judgement</span>
             {% endif %}
             {% endif %}
           </div>

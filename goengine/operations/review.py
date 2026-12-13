@@ -104,6 +104,7 @@ QUEUE_FAILURE = "failure"
 # triage.py, not duplicated here.
 QUEUE_READY_FOR_APPROVAL = triage.QUEUE_READY_FOR_APPROVAL
 QUEUE_NEEDS_CORRECTION = triage.QUEUE_NEEDS_CORRECTION
+QUEUE_NEEDS_JUDGEMENT = triage.QUEUE_NEEDS_JUDGEMENT
 QUEUE_LIKELY_NON_GO = triage.QUEUE_LIKELY_NON_GO
 QUEUE_OCR_ISSUES = triage.QUEUE_OCR_ISSUES
 SMART_QUEUES = triage.REVIEWER_QUEUES
@@ -115,7 +116,7 @@ LOW_CONFIDENCE_THRESHOLD = 0.7
 
 def queue_by_type(
     conn: sqlite3.Connection, queue_type: str, *,
-    department: str | None = None, limit: int = 100, offset: int = 0,
+    department: str | None = None, limit: int = 100, offset: int = 0, segments: list[dict] | None = None,
 ) -> list[sqlite3.Row]:
     """One page of the pending-review queue, filtered/tagged by what kind of
     attention it most likely needs -- reusing Phase 1/2 data, not a new
@@ -130,7 +131,8 @@ def queue_by_type(
     hundreds capped at a fixed limit with no way to reach the rest is
     exactly the bug this replaces."""
     if queue_type in SMART_QUEUES:
-        rows = triage.records_in_queue(conn, queue_type, department=department, limit=limit, offset=offset)
+        rows = triage.records_in_queue(conn, queue_type, department=department, limit=limit, offset=offset,
+                                       rows=segments)
         return [
             {
                 "id": r["record_id"],
@@ -214,7 +216,8 @@ def queue_by_type(
     ).fetchall()
 
 
-def queue_counts(conn: sqlite3.Connection, *, department: str | None = None) -> dict[str, int]:
+def queue_counts(conn: sqlite3.Connection, *, department: str | None = None,
+                 segments: list[dict] | None = None) -> dict[str, int]:
     dept_clause = " AND s.department = ?" if department else ""
     dept_params = (department,) if department else ()
     counts = {
@@ -230,5 +233,5 @@ def queue_counts(conn: sqlite3.Connection, *, department: str | None = None) -> 
         QUEUE_METADATA: len(queue_by_type(conn, QUEUE_METADATA, department=department, limit=10_000)),
         QUEUE_FAILURE: len(queue_by_type(conn, QUEUE_FAILURE, department=department, limit=10_000)),
     }
-    counts.update(triage.review_segment_counts(conn, department=department))
+    counts.update(triage.review_segment_counts(conn, department=department, rows=segments))
     return counts

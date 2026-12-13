@@ -52,7 +52,9 @@ def _extraction_id_for(conn, record_id: int) -> int:
 
 def test_all_fields_present_records_are_ready_for_approval(conn, parsed_documents):
     counts = triage.review_segment_counts(conn)
-    assert counts[triage.QUEUE_READY_FOR_APPROVAL] == 3
+    # Ready means no warning or blocker; one sample carries a warning.
+    assert counts[triage.QUEUE_READY_FOR_APPROVAL] == 2
+    assert counts[triage.QUEUE_NEEDS_JUDGEMENT] == 1
     assert sum(counts.values()) == 3
 
 

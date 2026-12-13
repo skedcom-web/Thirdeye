@@ -58,7 +58,7 @@ def test_summary_reflects_publication_coverage(conn, settings, parsed_documents)
     state_id = geography.add_state(conn, name="Tamil Nadu", code="TN", actor="admin")
     district_id = geography.add_district(conn, state_id=state_id, name="Chennai", code="CHE", actor="admin")
     record_id = conn.execute("SELECT MIN(id) AS id FROM go_records").fetchone()["id"]
-    review.approve(conn, record_id, reviewer="admin")
+    review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
     conn.execute("UPDATE districts SET certification_status = 'CERTIFIED' WHERE id = ?", (district_id,))
     ops_publication.publish_district(conn, district_id, actor="admin")
 

@@ -25,7 +25,7 @@ def client(conn, settings, fetcher, source_id):
 @pytest.fixture
 def approved_record_id(conn):
     record_id = int(conn.execute("SELECT MIN(id) AS id FROM go_records").fetchone()["id"])
-    review.approve(conn, record_id, reviewer="admin")
+    review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
     return record_id
 
 
@@ -91,7 +91,7 @@ def test_approve_by_a_different_reviewer_republishes(conn, settings, fetcher, so
     client = TestClient(create_app(settings))
     login_as(client, conn, username="alex", role=ops_auth.ROLE_REVIEWER)
     record_id = int(conn.execute("SELECT MIN(id) AS id FROM go_records").fetchone()["id"])
-    review.approve(conn, record_id, reviewer="alex")
+    review.approve(conn, record_id, reviewer="alex", acknowledged=True, reason="checked in test")
 
     client.post(f"/records/{record_id}/revisions", data=_revision_form(subject="Reviewed by someone else"))
     revision_id = republish.revision_history(conn, record_id)[0]["id"]

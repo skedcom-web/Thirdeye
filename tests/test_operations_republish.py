@@ -17,7 +17,7 @@ def records(conn, settings, fetcher, source_id):
 
 @pytest.fixture
 def approved_record(conn, records):
-    review.approve(conn, records[0], reviewer="admin")
+    review.approve(conn, records[0], reviewer="admin", acknowledged=True, reason="checked in test")
     return records[0]
 
 

@@ -114,7 +114,7 @@ def _rows(html):
 
 def test_each_filter_count_equals_its_rows_and_keeps_department_and_page_size(app, conn, ids):
     conn.execute("DELETE FROM go_fields WHERE record_id = ? AND field_name = 'go_date'", (ids[0],))
-    review.approve(conn, ids[1], reviewer="x")
+    review.approve(conn, ids[1], reviewer="x", acknowledged=True, reason="checked in test")
     client = client_for(app, conn, auth.ROLE_REVIEWER)
     department = conn.execute("SELECT department FROM sources LIMIT 1").fetchone()["department"]
     for dept in (None, department):
@@ -131,7 +131,7 @@ def test_each_filter_count_equals_its_rows_and_keeps_department_and_page_size(ap
 
 def test_all_records_tabs_match_the_database(app, conn, ids):
     approve_and_publish(conn, ids[0])
-    review.approve(conn, ids[1], reviewer="x")
+    review.approve(conn, ids[1], reviewer="x", acknowledged=True, reason="checked in test")
     review.reject(conn, ids[2], reviewer="x", reason="not a GO")
     counts = registers.counts(conn)
     total = conn.execute("SELECT COUNT(*) AS n FROM go_records").fetchone()["n"]

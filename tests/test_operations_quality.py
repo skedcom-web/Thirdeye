@@ -257,9 +257,9 @@ def test_missing_metadata_queue_flags_a_missing_pdf(conn, settings, records):
 
 
 def test_missing_metadata_queue_excludes_approved_and_rejected_records(conn, settings, records):
+    review.approve(conn, records[0], reviewer="admin", acknowledged=True, reason="checked in test")
     conn.execute("DELETE FROM go_fields WHERE record_id = ? AND field_name = 'go_number'", (records[0],))
     conn.execute("DELETE FROM go_fields WHERE record_id = ? AND field_name = 'go_date'", (records[1],))
-    review.approve(conn, records[0], reviewer="admin", allow_missing_fields=True)
     review.reject(conn, records[1], reviewer="admin", reason="test")
 
     assert quality.missing_metadata_queue(conn, settings) == []
@@ -320,7 +320,7 @@ def test_metadata_workbench_department_filter(conn, settings, fetcher, source_id
 def test_reprocess_creates_a_fresh_pending_record_from_the_same_document(conn, settings, fetcher, source_id):
     run_all(conn, settings, fetcher, only_due=False)
     record_id = int(conn.execute("SELECT id FROM go_records ORDER BY id LIMIT 1").fetchone()["id"])
-    review.approve(conn, record_id, reviewer="admin")
+    review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
 
     client = TestClient(create_app(settings))
     login_as(client, conn)
@@ -518,7 +518,7 @@ def test_department_health_query_count_does_not_scale_with_department_count(conn
 
 
 def test_repository_health_query_count_does_not_scale_with_record_count(conn, settings, records):
-    review.approve(conn, records[0], reviewer="admin")
+    review.approve(conn, records[0], reviewer="admin", acknowledged=True, reason="checked in test")
     _clone_records_for_query_count_test(conn, records, copies=10)
     total_records = conn.execute("SELECT COUNT(*) AS n FROM go_records").fetchone()["n"]
     assert total_records >= 30
@@ -528,7 +528,7 @@ def test_repository_health_query_count_does_not_scale_with_record_count(conn, se
 
 
 def test_repository_health_reflects_real_data(conn, settings, records):
-    review.approve(conn, records[0], reviewer="admin")
+    review.approve(conn, records[0], reviewer="admin", acknowledged=True, reason="checked in test")
 
     health = quality.repository_health(conn, settings)
     assert health["metadata_completeness_pct"] == quality.extraction_success_rate(conn)["rate"]
@@ -569,7 +569,7 @@ def test_certification_level_4_publishable_once_approved_but_not_yet_searchable_
     # Approving one of three records makes it "Publishable" (records_approved > 0)
     # but department_readiness only reaches STATUS_READY once metadata/pdf/url
     # checks all pass across the department -- that's covered by the level-5 test.
-    review.approve(conn, records[0], reviewer="admin")
+    review.approve(conn, records[0], reviewer="admin", acknowledged=True, reason="checked in test")
     rows = {r["department"]: r for r in quality.department_certification(conn, settings)}
     row = rows["All Departments"]
     assert row["records_approved"] == 1
@@ -782,7 +782,7 @@ def test_historical_coverage_reports_missing_years_in_the_gap(conn, settings, re
 
 def test_repository_health_confidence_distribution_matches_per_record_labels(conn, settings, records):
     for record_id in records:
-        review.approve(conn, record_id, reviewer="admin")
+        review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
 
     health = quality.repository_health(conn, settings)
     expected_counts = {"High Confidence": 0, "Medium Confidence": 0, "Review Recommended": 0}
@@ -794,7 +794,7 @@ def test_repository_health_confidence_distribution_matches_per_record_labels(con
 def test_repository_page_renders(conn, settings, fetcher, source_id):
     run_all(conn, settings, fetcher, only_due=False)
     record_id = int(conn.execute("SELECT id FROM go_records ORDER BY id LIMIT 1").fetchone()["id"])
-    review.approve(conn, record_id, reviewer="admin")
+    review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
 
     client = TestClient(create_app(settings))
     login_as(client, conn)
@@ -809,7 +809,7 @@ def test_repository_page_renders(conn, settings, fetcher, source_id):
 # Phase 3.8 -- Department Certification Center (HTTP)
 # ---------------------------------------------------------------------------
 def test_certification_page_renders(conn, settings, records):
-    review.approve(conn, records[0], reviewer="admin")
+    review.approve(conn, records[0], reviewer="admin", acknowledged=True, reason="checked in test")
 
     client = TestClient(create_app(settings))
     login_as(client, conn)
@@ -824,7 +824,7 @@ def test_certification_page_renders(conn, settings, records):
 
 
 def test_department_drilldown_page_renders(conn, settings, records):
-    review.approve(conn, records[0], reviewer="admin")
+    review.approve(conn, records[0], reviewer="admin", acknowledged=True, reason="checked in test")
     client = TestClient(create_app(settings))
     login_as(client, conn)
     response = client.get("/ops/departments/All Departments")

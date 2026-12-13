@@ -50,7 +50,7 @@ def four_states(conn, client):
     pending, approved, published = ids[:3]
     # Publish before giving the evidence: publication rightly refuses a
     # district the sample document does not support.
-    review.approve(conn, approved, reviewer="tester", allow_missing_fields=True)
+    review.approve(conn, approved, reviewer="tester", acknowledged=True, reason="checked in test")
     approve_and_publish(conn, published)
     for record_id in ids:
         _names(conn, record_id, "Salem", "A passage naming Salem district.")

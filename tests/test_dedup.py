@@ -64,7 +64,7 @@ def test_approved_records_are_never_counted_as_duplicates(conn, parsed_documents
 
     document_id = parsed_documents[0]
     record_id = conn.execute("SELECT id FROM go_records WHERE document_id = ?", (document_id,)).fetchone()["id"]
-    review.approve(conn, record_id, reviewer="admin")
+    review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
     _add_duplicate_pending_record(conn, document_id)
 
     # Only the still-pending duplicate counts; the approved one is untouched
@@ -137,7 +137,7 @@ def test_cleanup_never_touches_approved_or_rejected_records(conn, parsed_documen
 
     document_id = parsed_documents[0]
     record_id = conn.execute("SELECT id FROM go_records WHERE document_id = ?", (document_id,)).fetchone()["id"]
-    review.approve(conn, record_id, reviewer="admin")
+    review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
     _add_duplicate_pending_record(conn, document_id)  # a pending duplicate alongside the approved one
 
     ops_dedup.run_cleanup(conn, actor="admin")

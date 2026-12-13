@@ -5,7 +5,7 @@ and its /my-area, /districts HTTP surface.
 The sample fixture (parsed_documents) ships 3 GOs in 3 different districts
 (Madurai/health, Coimbatore/education, Chennai/public_works) with real
 budget figures -- see goengine/sampledata.py::SAMPLES. Every test below
-approves some subset of them directly via review.approve() rather than
+approves some subset of them directly via review.approve(, acknowledged=True, reason="checked in test") rather than
 going through HTTP, mirroring test_operations_review.py's style.
 """
 

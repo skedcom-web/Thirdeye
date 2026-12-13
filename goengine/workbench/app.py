@@ -997,7 +997,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "revision_editable_fields": ops_republish.EDITABLE_FIELDS,
                 "revisions": ops_republish.revision_history(conn, record_id),
                 # BP02
-                "assessment": assessment.current(conn, record_id),
+                "readiness": (ready := assessment.readiness(conn, record_id)),
+                "assessment": ready["assessment"],
                 "jurisdiction": conn.execute("SELECT * FROM go_jurisdiction WHERE record_id = ?", (record_id,)).fetchone(),
                 "jurisdiction_conditions": _jurisdiction_conditions(conn, record_id),
                 "all_districts": TN_DISTRICTS,
@@ -1234,12 +1235,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         conn: Conn,
         current_user: RequireReview,
         note: Annotated[str | None, Form()] = None,
-        override: Annotated[str | None, Form()] = None,
+        acknowledge: Annotated[str | None, Form()] = None,
+        reason: Annotated[str | None, Form()] = None,
     ):
         try:
             review.approve(
                 conn, record_id, reviewer=current_user.username, note=note,
-                allow_missing_fields=bool(override),
+                acknowledged=bool(acknowledge), reason=reason,
             )
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc

@@ -54,7 +54,7 @@ def test_new_records_default_to_unpublished(conn, anon):
 
 def test_approved_but_unpublished_is_invisible_on_every_public_route(conn, anon):
     rid = _ids(conn)[0]
-    review.approve(conn, rid, reviewer="admin")
+    review.approve(conn, rid, reviewer="admin", acknowledged=True, reason="checked in test")
     slug = conn.execute("SELECT go_url_slug FROM go_records WHERE id = ?", (rid,)).fetchone()[0]
     paths = [f"/orders/{rid}", f"/orders/{rid}/pdf", f"/orders/{rid}/download/pdf", f"/orders/{rid}/download/text",
              f"/orders/{rid}/download/metadata"]
@@ -90,7 +90,7 @@ def test_only_published_records_are_public_including_pdf(conn, anon):
 
 def test_district_and_department_publication_do_not_substitute_for_record_publication(conn, anon):
     rid = _ids(conn)[0]
-    review.approve(conn, rid, reviewer="admin")
+    review.approve(conn, rid, reviewer="admin", acknowledged=True, reason="checked in test")
     conn.execute("UPDATE districts SET publication_status = 'PUBLISHED'")
     assert public.get(conn, rid) is None
 
@@ -102,7 +102,7 @@ def test_publish_requires_approval_confirmation_and_is_idempotent(conn, anon):
     rid = _ids(conn)[0]
     with pytest.raises(record_publication.PublicationError):
         record_publication.publish(conn, rid, publisher="admin", confirmed=True)  # still pending
-    review.approve(conn, rid, reviewer="admin")
+    review.approve(conn, rid, reviewer="admin", acknowledged=True, reason="checked in test")
     with pytest.raises(record_publication.PublicationError):
         record_publication.publish(conn, rid, publisher="admin", confirmed=False)  # no confirmation
     record_publication.publish(conn, rid, publisher="admin", confirmed=True)
@@ -147,7 +147,10 @@ def test_non_go_is_not_publication_eligible(conn, anon):
                  "(SELECT extraction_id FROM go_records WHERE id = ?)", (rid,))
     a = assessment.assess_record(conn, rid)
     assert a["document_type"] == "NON_GO" and a["recommendation"] == assessment.BLOCKED_NON_GO
-    review.approve(conn, rid, reviewer="admin", allow_missing_fields=True)
+    with pytest.raises(review.ReviewError, match="NOT_A_GO"):
+        review.approve(conn, rid, reviewer="admin", acknowledged=True, reason="checked in test")
+    # A record approved before this rule existed is still refused publication.
+    conn.execute("UPDATE go_records SET status = 'approved' WHERE id = ?", (rid,))
     e = record_publication.eligibility(conn, rid)
     assert not e["eligible"] and any(b["code"] == "NOT_A_GO" for b in e["blockers"])
 
@@ -169,7 +172,7 @@ def test_url_number_contradiction_blocks_publication(conn, anon):
 def test_reviewer_cannot_publish_or_withdraw_over_http(conn, settings, anon):
     rid = _ids(conn)[0]
     approve_and_publish(conn, _ids(conn)[1], reviewer="admin")
-    review.approve(conn, rid, reviewer="admin")
+    review.approve(conn, rid, reviewer="admin", acknowledged=True, reason="checked in test")
     c = TestClient(create_app(settings))
     login_as(c, conn, username="rev1", role=ops_auth.ROLE_REVIEWER)
     assert c.post(f"/records/{rid}/publish", data={"confirm": "1"}, follow_redirects=False).status_code == 403
@@ -180,7 +183,7 @@ def test_reviewer_cannot_publish_or_withdraw_over_http(conn, settings, anon):
 
 def test_admin_publish_flow_over_http_requires_confirmation_box(conn, staff, anon):
     rid = _ids(conn)[0]
-    review.approve(conn, rid, reviewer="admin")
+    review.approve(conn, rid, reviewer="admin", acknowledged=True, reason="checked in test")
     assert staff.get(f"/records/{rid}/publish").status_code == 200
     staff.post(f"/records/{rid}/publish", data={"note": "n"}, follow_redirects=False)
     assert public.get(conn, rid) is None  # no confirm -> not published
@@ -194,7 +197,7 @@ def test_admin_publish_flow_over_http_requires_confirmation_box(conn, staff, ano
 # ---------------------------------------------------------------------------
 def test_register_counts_come_from_database_state(conn, anon):
     a, b, c = _ids(conn)[:3]
-    review.approve(conn, a, reviewer="admin")
+    review.approve(conn, a, reviewer="admin", acknowledged=True, reason="checked in test")
     review.reject(conn, b, reviewer="admin", reason="dup")
     counts = registers.counts(conn)
     assert counts["approved"] == 1 and counts["rejected"] == 1 and counts["pending"] == 1
@@ -229,7 +232,7 @@ def test_register_pages_render_for_staff_and_require_login(conn, staff, anon):
     unauth = anon.get("/ops/registers?kind=approved", follow_redirects=False)
     assert unauth.status_code in (303, 401)
     rid = _ids(conn)[0]
-    review.approve(conn, rid, reviewer="admin")
+    review.approve(conn, rid, reviewer="admin", acknowledged=True, reason="checked in test")
     assert "APPROVED · NOT PUBLISHED" in staff.get("/ops/registers?kind=approved").text
 
 

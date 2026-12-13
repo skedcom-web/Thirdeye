@@ -107,13 +107,14 @@ def department_leaderboard(conn: sqlite3.Connection, *, days: int = VELOCITY_WIN
 
 def dashboard_summary(conn: sqlite3.Connection) -> dict:
     """Everything the Review Operations Dashboard route needs, in one call."""
+    segments = triage.segment_pending(conn)
     return {
-        "segment_counts": triage.review_segment_counts(conn),
+        "segment_counts": triage.review_segment_counts(conn, rows=segments),
         "approved_today": approved_today(conn),
         "rejected_today": rejected_today(conn),
         "throughput": review_throughput_score(conn),
-        "top_blockers": triage.top_blockers(conn, limit=20),
-        "department_triage": triage.department_blocker_counts(conn, limit=5),
+        "top_blockers": triage.top_blockers(conn, limit=20, rows=segments),
+        "department_triage": triage.department_blocker_counts(conn, limit=5, rows=segments),
         "daily_activity": daily_activity(conn),
         "average_review_time_hours": average_review_time_hours(conn),
         "department_leaderboard": department_leaderboard(conn),

@@ -67,7 +67,7 @@ def test_the_rules_hold_below_the_web_layer(conn, client, published):
         lambda: review.correct_field(conn, published, "budget", "1", reviewer="x", source_page=1),
         lambda: review.accept_field(conn, published, "budget", reviewer="x"),
         lambda: review.mark_field_status(conn, published, "district", "NOT_STATED", reviewer="x"),
-        lambda: review.approve(conn, published, reviewer="x", allow_missing_fields=True),
+        lambda: review.approve(conn, published, reviewer="x", acknowledged=True, reason="checked in test"),
         lambda: review.reject(conn, published, reviewer="x", reason="x"),
     ]
     for call in calls:
@@ -121,7 +121,7 @@ def test_an_unpublished_order_is_corrected_as_before(client, conn):
     login_as(client, conn)
     for status in ("pending", "approved"):
         if status == "approved":
-            review.approve(conn, record_id, reviewer="tester", allow_missing_fields=True)
+            review.approve(conn, record_id, reviewer="tester", acknowledged=True, reason="checked in test")
         response = client.post(f"/records/{record_id}/correct",
                                data={"field_name": "budget", "new_value": "100" if status == "pending" else "200", "source_page": "1"},
                                follow_redirects=False)

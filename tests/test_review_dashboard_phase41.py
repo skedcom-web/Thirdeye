@@ -25,7 +25,7 @@ def test_throughput_score_excellent_when_backlog_is_empty(conn, parsed_documents
     from goengine import review
 
     for row in conn.execute("SELECT id FROM go_records"):
-        review.approve(conn, int(row["id"]), reviewer="admin")
+        review.approve(conn, int(row["id"]), reviewer="admin", acknowledged=True, reason="checked in test")
 
     score = ops_review_dashboard.review_throughput_score(conn)
     assert score["pending_review"] == 0
@@ -42,7 +42,7 @@ def test_approved_today_counts_only_todays_approvals(conn, parsed_documents):
     from goengine import review
 
     record_id = conn.execute("SELECT MIN(id) AS id FROM go_records").fetchone()["id"]
-    review.approve(conn, record_id, reviewer="admin")
+    review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
     assert ops_review_dashboard.approved_today(conn) == 1
 
     # audit_log is append-only (see schema.sql's trigger) -- simulate an
@@ -109,7 +109,7 @@ def test_campaign_progress_reflects_real_reduction(conn, parsed_documents):
 
     ops_campaigns.start_campaign(conn, target_count=0, started_by="admin")
     record_id = conn.execute("SELECT MIN(id) AS id FROM go_records").fetchone()["id"]
-    review.approve(conn, record_id, reviewer="admin")
+    review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
 
     progress = ops_campaigns.campaign_progress(conn)
     assert progress["current_count"] == 2

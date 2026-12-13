@@ -429,6 +429,40 @@ def current(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
     return assess_record(conn, record_id)
 
 
+# ---------------------------------------------------------------------------
+# BP10 C: the one readiness rule. The queue, the record page, single and bulk
+# approval, the command line and publication all read it from here.
+# ---------------------------------------------------------------------------
+LEVEL_READY, LEVEL_JUDGEMENT, LEVEL_BLOCKED = "ready", "judgement", "blocked"
+LEVEL_LABELS = {LEVEL_READY: "Ready", LEVEL_JUDGEMENT: "Needs judgement", LEVEL_BLOCKED: "Blocked"}
+BLOCKING_SEVERITIES = ("block", "missing", "duplicate")
+
+
+def blockers_in(a: dict[str, Any]) -> list[dict[str, Any]]:
+    """The findings that stop both approval and publication."""
+    found: list[dict[str, Any]] = []
+    if a["document_type"] not in GO_FAMILY:
+        found.append({"code": "DOCUMENT_TYPE", "message": f"document type is {a['document_type']}"})
+    found += [{"code": r["code"], "message": r["message"], "field": r.get("field"), "page": r.get("page")}
+              for r in a["reasons"] if r["severity"] in BLOCKING_SEVERITIES]
+    return found
+
+
+def warnings_in(a: dict[str, Any]) -> list[dict[str, Any]]:
+    return [{"code": r["code"], "message": r["message"], "field": r.get("field"), "page": r.get("page")}
+            for r in a["reasons"] if r["severity"] == "warn"]
+
+
+def readiness(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
+    """Computed fresh from the record as it stands now; a stored assessment is
+    never consulted. Information notes do not count."""
+    a = assess_record(conn, record_id)
+    blockers, warnings = blockers_in(a), warnings_in(a)
+    level = LEVEL_BLOCKED if blockers else LEVEL_JUDGEMENT if warnings else LEVEL_READY
+    return {"level": level, "label": LEVEL_LABELS[level], "blockers": blockers, "warnings": warnings,
+            "assessment": a}
+
+
 def bulk_eligibility(conn: sqlite3.Connection, record_id: int) -> tuple[bool, list[str]]:
     """Record-by-record bulk-approval eligibility. A record is eligible only
     when it is still pending and its fresh assessment is READY_FOR_REVIEW:
@@ -440,7 +474,8 @@ def bulk_eligibility(conn: sqlite3.Connection, record_id: int) -> tuple[bool, li
         return False, ["record not found"]
     if row["status"] != "pending":
         return False, [f"record is already {row['status']}"]
-    a = assess_record(conn, record_id)
-    if a["recommendation"] == READY:
+    r = readiness(conn, record_id)
+    if r["level"] == LEVEL_READY:
         return True, []
-    return False, [f"{a['recommendation']}: " + "; ".join(r["code"] for r in a["reasons"])]
+    codes = [x["code"] for x in r["blockers"] + r["warnings"]]
+    return False, [f"{r['assessment']['recommendation']}: " + "; ".join(codes)]

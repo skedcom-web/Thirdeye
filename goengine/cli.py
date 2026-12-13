@@ -29,6 +29,7 @@ from .extraction.metadata import ALL_FIELDS
 from .fetching import HttpFetcher, OfflineFetcher
 from .operations import extraction_queue, geography
 from .operations import jobs as ops_jobs
+from . import assessment
 from .operations import ocr_recovery
 
 
@@ -1216,7 +1217,7 @@ def cmd_approve(args: argparse.Namespace) -> int:
         try:
             review.approve(
                 conn, args.record_id, reviewer=args.reviewer, note=args.note,
-                allow_missing_fields=args.allow_missing,
+                acknowledged=args.acknowledge_warnings, reason=args.reason,
             )
         except (review.ReviewError, LookupError) as exc:
             print(str(exc), file=sys.stderr)
@@ -1243,6 +1244,7 @@ def cmd_correct(args: argparse.Namespace) -> int:
                 conn, args.record_id, args.field, args.value,
                 reviewer=args.reviewer, source_page=args.page, note=args.note,
             )
+            assessment.assess_and_store(conn, args.record_id, actor=args.reviewer)
         except (review.ReviewError, LookupError) as exc:
             print(str(exc), file=sys.stderr)
             return 2
@@ -1804,8 +1806,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("record_id", type=int)
     p.add_argument("--reviewer", required=True)
     p.add_argument("--note")
-    p.add_argument("--allow-missing", action="store_true",
-                   help="approve despite missing core fields (audited)")
+    p.add_argument("--acknowledge-warnings", action="store_true",
+                   help="you have checked the record's warnings (also needs --reason)")
+    p.add_argument("--reason", help="why a record with warnings is approved (audited)")
     p.set_defaults(func=cmd_approve)
 
     p = sub.add_parser("reject", help="reject a record")

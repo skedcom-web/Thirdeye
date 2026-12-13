@@ -72,7 +72,7 @@ def test_area_publication_keeps_its_route_under_the_new_name(staff):
 # --- post-approval navigation ------------------------------------------------------------------
 def test_approve_returns_to_the_record_publication_panel_without_publishing(conn, staff):
     rid = _ids(conn)[0]
-    response = staff.post(f"/records/{rid}/approve", data={"override": "1"}, follow_redirects=False)
+    response = staff.post(f"/records/{rid}/approve", data={"acknowledge": "1", "reason": "checked in test"}, follow_redirects=False)
     assert response.status_code == 303
     assert response.headers["location"] == f"/records/{rid}#publication-panel"
     page = staff.get(f"/records/{rid}").text
@@ -87,7 +87,7 @@ def test_approve_returns_to_the_record_publication_panel_without_publishing(conn
 # --- published counts ---------------------------------------------------------------------------
 def test_approved_unpublished_rejected_and_pending_count_as_zero_everywhere(conn, settings, staff):
     a, b = _ids(conn)[:2]
-    review.approve(conn, a, reviewer="admin")
+    review.approve(conn, a, reviewer="admin", acknowledged=True, reason="checked in test")
     review.reject(conn, b, reviewer="admin", reason="x")
     counts = _counts(conn, settings)
     assert set(counts.values()) == {0}, counts
@@ -99,7 +99,7 @@ def test_approved_unpublished_rejected_and_pending_count_as_zero_everywhere(conn
 def test_published_counts_follow_publish_and_withdraw(conn, settings, staff):
     a, b = _ids(conn)[:2]
     approve_and_publish(conn, a, reviewer="admin")
-    review.approve(conn, b, reviewer="admin")  # approved, not published
+    review.approve(conn, b, reviewer="admin", acknowledged=True, reason="checked in test")  # approved, not published
     counts = _counts(conn, settings)
     for key in ("register", "landing", "repo_total", "repo_pdfs", "repo_today", "repo_year", "funnel", "certification",
                 "by_department", "by_year", "coverage", "landing_departments", "landing_years"):

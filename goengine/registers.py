@@ -23,11 +23,11 @@ KINDS: dict[str, dict[str, str]] = {
                   "blurb": "Records currently visible to citizens."},
     "queue": {"title": "Waiting to Publish", "where": "r.status = 'approved' AND r.publication_status IN ('unpublished', 'withdrawn')",
               "blurb": "Approved records not yet published. Eligibility is re-checked when you publish."},
+    # The condition only picks the candidates; which of them need attention is
+    # decided by a fresh readiness check (_where below).
     "exceptions": {"title": "Needs Attention",
-                   "where": "r.status IN ('pending', 'approved') AND r.publication_status <> 'published' "
-                            "AND COALESCE((SELECT a.recommendation FROM record_assessments a WHERE a.record_id = r.id "
-                            "ORDER BY a.id DESC LIMIT 1), 'REVIEW_REQUIRED') <> 'READY_FOR_REVIEW'",
-                   "blurb": "Records blocked or flagged by extraction, evidence, classification or consistency checks."},
+                   "where": "r.status IN ('pending', 'approved') AND r.publication_status <> 'published'",
+                   "blurb": "Records with blockers or warnings, checked as they stand now."},
 }
 
 _LATEST = "(SELECT a.{col} FROM record_assessments a WHERE a.record_id = r.id ORDER BY a.id DESC LIMIT 1)"
@@ -46,9 +46,18 @@ JOIN sources s ON s.id = r.source_id
 """
 
 
-def _filters(kind: str, *, q: str | None, department: str | None, doc_type: str | None, jurisdiction: str | None,
+def _where(conn: sqlite3.Connection, kind: str) -> str:
+    where = KINDS[kind]["where"]
+    if kind != "exceptions":
+        return where
+    ids = [int(r["id"]) for r in conn.execute(f"SELECT r.id {BASE} WHERE {where} ORDER BY r.id").fetchall()]
+    flagged = [str(i) for i in ids if assessment.readiness(conn, i)["level"] != assessment.LEVEL_READY]
+    return f"r.id IN ({', '.join(flagged)})" if flagged else "FALSE"
+
+
+def _filters(base_where: str, *, q: str | None, department: str | None, doc_type: str | None, jurisdiction: str | None,
              date_from: str | None, date_to: str | None, status: str | None, publication: str | None):
-    where = [KINDS[kind]["where"]]
+    where = [base_where]
     params: list[Any] = []
     if q and q.strip():
         like = f"%{q.strip()}%"
@@ -85,7 +94,7 @@ def _filters(kind: str, *, q: str | None, department: str | None, doc_type: str 
 def counts(conn: sqlite3.Connection) -> dict[str, int]:
     out: dict[str, int] = {}
     for kind in KINDS:
-        row = conn.execute(f"SELECT COUNT(*) AS n {BASE} WHERE {KINDS[kind]['where']}").fetchone()
+        row = conn.execute(f"SELECT COUNT(*) AS n {BASE} WHERE {_where(conn, kind)}").fetchone()
         out[kind] = int(row["n"])
     return out
 
@@ -97,7 +106,7 @@ def search(conn: sqlite3.Connection, kind: str, *, q: str | None = None, departm
            with_eligibility: bool = False) -> tuple[list[dict[str, Any]], int]:
     if kind not in KINDS:
         raise KeyError(kind)
-    where, params = _filters(kind, q=q, department=department, doc_type=doc_type, jurisdiction=jurisdiction,
+    where, params = _filters(_where(conn, kind), q=q, department=department, doc_type=doc_type, jurisdiction=jurisdiction,
                              date_from=date_from, date_to=date_to, status=status, publication=publication)
     total = int(conn.execute(f"SELECT COUNT(*) AS n {BASE} WHERE {where}", params).fetchone()["n"])
     order = SORTS.get(sort, "r.id") + (" DESC" if desc else " ASC") + ", r.id DESC"
@@ -120,6 +129,10 @@ def search(conn: sqlite3.Connection, kind: str, *, q: str | None = None, departm
         params + [page_size, (page - 1) * page_size],
     ).fetchall()
     result = [dict(r) for r in rows]
+    # What a row says about readiness is computed now, never read back.
+    for r in result:
+        fresh = assessment.current(conn, int(r["id"]))
+        r["document_type"], r["recommendation"] = fresh["document_type"], fresh["recommendation"]
     if with_eligibility:
         from . import record_publication
 

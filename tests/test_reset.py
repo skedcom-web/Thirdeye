@@ -21,7 +21,7 @@ def test_backup_snapshot_includes_records_and_their_fields(conn, parsed_document
     from goengine import review
 
     record_id = conn.execute("SELECT MIN(id) AS id FROM go_records").fetchone()["id"]
-    review.approve(conn, record_id, reviewer="admin")
+    review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
 
     snapshot = ops_backup.export_review_snapshot(conn)
     assert snapshot["record_count"] == 3
@@ -101,7 +101,7 @@ def test_reset_rolls_back_publication_status(conn, district_id_fixture, parsed_d
     from goengine.operations import publication as ops_publication
 
     record_id = conn.execute("SELECT MIN(id) AS id FROM go_records").fetchone()["id"]
-    review.approve(conn, record_id, reviewer="admin")
+    review.approve(conn, record_id, reviewer="admin", acknowledged=True, reason="checked in test")
     conn.execute("UPDATE districts SET certification_status = 'CERTIFIED' WHERE id = ?", (district_id_fixture,))
     ops_publication.publish_district(conn, district_id_fixture, actor="admin")
     assert geography.get_district(conn, district_id_fixture).publication_status == "PUBLISHED"
