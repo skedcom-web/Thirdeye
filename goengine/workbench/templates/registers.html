@@ -11,8 +11,8 @@
 
 <nav style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px;" id="register-tabs" aria-label="Record status">
   {% for key, k in kinds.items() %}
-  <a class="btn {{ '' if key == kind else 'ghost' }}" href="/ops/registers?kind={{ key }}" id="register-tab-{{ key }}"{% if key == kind %} aria-current="page"{% endif %}>
-    {{ k.title }} <span class="pill {{ 'warn' if key in ('queue','exceptions') and counts[key] else 'ok' }}" style="margin-left:6px;">{{ counts[key] }}</span>
+  <a class="qf-chip" href="/ops/registers?kind={{ key }}" id="register-tab-{{ key }}"{% if key == kind %} aria-current="page"{% endif %}>
+    {{ k.title }} <span class="qf-count">{{ counts[key] }}</span>
   </a>
   {% endfor %}
 </nav>

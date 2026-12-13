@@ -609,7 +609,7 @@ header.app-header .nav-group-menu a:focus-visible { background: var(--accent-sof
   border: 1px solid var(--input-border); color: var(--ink); text-decoration: none; font-size: 13px; font-weight: 600;
 }
 .qf-chip:hover { border-color: var(--accent); background: var(--accent-soft); }
-.qf-chip[aria-current="true"] { background: var(--accent-soft); border: 2px solid var(--accent); }
+.qf-chip[aria-current="true"], .qf-chip[aria-current="page"] { background: var(--accent-soft); border: 2px solid var(--accent); }
 .qf-count { font-variant-numeric: tabular-nums; background: var(--neutral-soft); color: var(--neutral-ink); border-radius: 999px; padding: 0 8px; font-size: 12px; }
 .nav-menu-heading {
   padding: 8px 16px 4px; margin-top: 4px; border-top: 1px solid var(--panel-border);
