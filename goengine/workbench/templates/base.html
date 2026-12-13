@@ -54,7 +54,11 @@
         <a href="/ops/documents" role="menuitem">📁 Document Library</a>
         <a href="/ops/quality" role="menuitem">📊 Extraction Quality</a>
         <a href="/ops/certification" role="menuitem">🎓 Certification</a>
+        <div class="nav-menu-heading" role="presentation">Specialist tools</div>
         <a href="/ops/failures" role="menuitem">⚠ Extraction Failures</a>
+        <a href="/ops/review?queue=failure" role="menuitem">🧪 Failed Documents</a>
+        <a href="/ops/metadata-workbench" role="menuitem">🛠 Missing Metadata</a>
+        <a href="/ops/ocr-recovery" role="menuitem">🔬 OCR Recovery Dashboard</a>
       </div>
     </div>
 
@@ -64,31 +68,14 @@
         Review <span class="nav-chevron" aria-hidden="true">▾</span>
       </button>
       <div class="nav-group-menu" role="menu" aria-labelledby="navReview">
-        <a href="/ops/review?queue=extraction" role="menuitem">📄 Pending Review</a>
-        <a href="/ops/review?queue=ready_for_approval" role="menuitem">✅ Ready For Approval</a>
-        <a href="/ops/review/districts"        role="menuitem">🗺 Orders by District</a>
-        <a href="/ops/review?queue=ocr"        role="menuitem">🔬 OCR Review</a>
-        <a href="/ops/review?queue=failure"    role="menuitem">⚠ Failed Documents</a>
-        <a href="/ops/metadata-workbench"      role="menuitem">🛠 Missing Metadata</a>
-        <a href="/ops/review/dashboard"        role="menuitem">📊 Review Operations Dashboard</a>
-        <a href="/ops/ocr-recovery"            role="menuitem">🔬 OCR Recovery Dashboard</a>
+        <a href="/ops/review"                  role="menuitem">📄 Review Queue</a>
+        <a href="/ops/review/districts"        role="menuitem">📍 Orders by District</a>
+        <a href="/ops/registers?kind=queue"    role="menuitem">📤 Waiting to Publish</a>
+        <a href="/ops/registers?kind=all"      role="menuitem">📚 All Records</a>
+        <a href="/ops/review/dashboard"        role="menuitem">📊 Review Reports</a>
       </div>
     </div>
 
-    {# ── Publication Center ─────────────────────────────────────── #}
-    <div class="nav-group" data-nav-group>
-      <button class="nav-group-toggle" aria-expanded="false" aria-haspopup="true" id="navRegisters">
-        GO Registers <span class="nav-chevron" aria-hidden="true">▾</span>
-      </button>
-      <div class="nav-group-menu" role="menu" aria-labelledby="navRegisters">
-        <a href="/ops/registers?kind=pending" role="menuitem">📄 Pending Review</a>
-        <a href="/ops/registers?kind=approved" role="menuitem">✅ Approved GOs</a>
-        <a href="/ops/registers?kind=rejected" role="menuitem">⛔ Rejected GOs</a>
-        <a href="/ops/registers?kind=published" role="menuitem">🌐 Published GOs</a>
-        <a href="/ops/registers?kind=queue" role="menuitem">📤 Publication Queue</a>
-        <a href="/ops/registers?kind=exceptions" role="menuitem">⚠ Exceptions</a>
-      </div>
-    </div>
     <a href="/ops/publication" class="nav-link">Area Publication</a>
 
     {# ── Repository Excellence (Phase 3.6) ─────────────────────────── #}

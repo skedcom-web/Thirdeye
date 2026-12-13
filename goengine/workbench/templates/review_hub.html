@@ -1,15 +1,15 @@
 {% extends "base.html" %}
 {% import "_partials.html" as p %}
-{% block title %}Review Center · Third Eye{% endblock %}
+{% block title %}Review Queue · Third Eye{% endblock %}
 {% block content %}
 
 {# ═══ Page header ════════════════════════════════════════════════════ #}
 <div class="occ-page-header">
   <div>
     <div class="occ-page-kicker">Operations Control Center</div>
-    <h1 class="occ-page-title">Review Center</h1>
+    <h1 class="occ-page-title">Review Queue</h1>
     <p class="muted" style="margin:4px 0 0;">
-      Human review and approval of extracted documents before publication. Select a queue to start reviewing.
+      Human review and approval of extracted documents before publication. Choose a filter to narrow the list.
     </p>
   </div>
   {% if current_user.has_permission('manage_sources') %}
@@ -39,88 +39,35 @@
   </div>
 </form>
 
-{# ═══ Queue selector cards ══════════════════════════════════════════ #}
-{% set dept_qs = ('&department=' ~ selected_department) if selected_department else '' %}
-<div class="review-queue-grid">
-  <a class="review-queue-card {% if selected_queue == 'extraction' %}active{% endif %}"
-     href="/ops/review?queue=extraction{{ dept_qs }}" id="review-queue-extraction-btn">
-    <div class="rq-icon" aria-hidden="true">📄</div>
-    <div class="rq-count {% if counts.extraction %}rq-count-warn{% endif %}">{{ counts.extraction }}</div>
-    <div class="rq-label">Pending Review</div>
-    <div class="rq-desc">Newly extracted documents awaiting approval</div>
-    {% if counts.extraction %}<div class="rq-badge">{{ counts.extraction }} waiting</div>{% endif %}
-  </a>
-
-  <a class="review-queue-card {% if selected_queue == 'ocr' %}active{% endif %}"
-     href="/ops/review?queue=ocr{{ dept_qs }}" id="review-queue-ocr-btn">
-    <div class="rq-icon" aria-hidden="true">🔬</div>
-    <div class="rq-count {% if counts.ocr %}rq-count-warn{% endif %}">{{ counts.ocr }}</div>
-    <div class="rq-label">OCR Review</div>
-    <div class="rq-desc">Scanned documents that needed OCR processing</div>
-    {% if counts.ocr %}<div class="rq-badge">{{ counts.ocr }} waiting</div>{% endif %}
-  </a>
-
-  <a class="review-queue-card {% if selected_queue == 'metadata' %}active{% endif %}"
-     href="/ops/review?queue=metadata{{ dept_qs }}" id="review-queue-metadata-btn">
-    <div class="rq-icon" aria-hidden="true">📊</div>
-    <div class="rq-count {% if counts.metadata %}rq-count-warn{% endif %}">{{ counts.metadata }}</div>
-    <div class="rq-label">Metadata Review</div>
-    <div class="rq-desc">Documents needing metadata verification</div>
-    {% if counts.metadata %}<div class="rq-badge">{{ counts.metadata }} waiting</div>{% endif %}
-  </a>
-
-  <a class="review-queue-card {% if selected_queue == 'failure' %}active{% endif %}"
-     href="/ops/review?queue=failure{{ dept_qs }}" id="review-queue-failures-btn">
-    <div class="rq-icon" aria-hidden="true">⚠</div>
-    <div class="rq-count {% if counts.failure %}rq-count-bad{% endif %}">{{ counts.failure }}</div>
-    <div class="rq-label">Failed Documents</div>
-    <div class="rq-desc">Documents that failed extraction or processing</div>
-    {% if counts.failure %}<div class="rq-badge rq-badge-bad">{{ counts.failure }} failed</div>{% endif %}
-  </a>
-</div>
-
-{# ═══ Smart queues (Phase 4.1 Refinement 4) ═════════════════════════ #}
-<p class="muted" style="font-size:12px; margin:16px 0 8px;">
-  Smart queues -- every pending record not routed to Critical Extraction Failure (see
-  <a href="/ops/failures">Extraction Failure Workbench</a>) lands in exactly one of these.
-</p>
-<div class="review-queue-grid">
-  <a class="review-queue-card {% if selected_queue == 'ready_for_approval' %}active{% endif %}"
-     href="/ops/review?queue=ready_for_approval{{ dept_qs }}" id="review-queue-ready-btn">
-    <div class="rq-icon" aria-hidden="true">✅</div>
-    <div class="rq-count">{{ counts.ready_for_approval }}</div>
-    <div class="rq-label">Ready For Approval</div>
-    <div class="rq-desc">All required fields present, nothing flagged -- select and bulk approve</div>
-    {% if counts.ready_for_approval %}<div class="rq-badge">{{ counts.ready_for_approval }} ready</div>{% endif %}
-  </a>
-
-  <a class="review-queue-card {% if selected_queue == 'needs_correction' %}active{% endif %}"
-     href="/ops/review?queue=needs_correction{{ dept_qs }}" id="review-queue-needs-correction-btn">
-    <div class="rq-icon" aria-hidden="true">✏️</div>
-    <div class="rq-count {% if counts.needs_correction %}rq-count-warn{% endif %}">{{ counts.needs_correction }}</div>
-    <div class="rq-label">Needs Correction</div>
-    <div class="rq-desc">Missing 1-2 required fields</div>
-    {% if counts.needs_correction %}<div class="rq-badge">{{ counts.needs_correction }} waiting</div>{% endif %}
-  </a>
-
-  <a class="review-queue-card {% if selected_queue == 'likely_non_go' %}active{% endif %}"
-     href="/ops/review?queue=likely_non_go{{ dept_qs }}" id="review-queue-likely-non-go-btn">
-    <div class="rq-icon" aria-hidden="true">🚫</div>
-    <div class="rq-count {% if counts.likely_non_go %}rq-count-warn{% endif %}">{{ counts.likely_non_go }}</div>
-    <div class="rq-label">Likely Non-GO</div>
-    <div class="rq-desc">Letters, circulars, notifications, tenders, advertisements -- classifier suggestion only</div>
-    {% if counts.likely_non_go %}<div class="rq-badge">{{ counts.likely_non_go }} to review</div>{% endif %}
-  </a>
-
-  <a class="review-queue-card {% if selected_queue == 'ocr_issues' %}active{% endif %}"
-     href="/ops/review?queue=ocr_issues{{ dept_qs }}" id="review-queue-ocr-issues-btn">
-    <div class="rq-icon" aria-hidden="true">🔬</div>
-    <div class="rq-count {% if counts.ocr_issues %}rq-count-warn{% endif %}">{{ counts.ocr_issues }}</div>
-    <div class="rq-label">OCR Issues</div>
-    <div class="rq-desc">Low-confidence OCR text</div>
-    {% if counts.ocr_issues %}<div class="rq-badge">{{ counts.ocr_issues }} waiting</div>{% endif %}
-  </a>
-</div>
+{# ═══ Queue filters (BP10 Step B): the same queue= addresses as before ═ #}
+{% set dept_qs = ('&department=' ~ (selected_department|urlencode)) if selected_department else '' %}
+{% macro chip(queue, label, dom_id) -%}
+<a class="qf-chip" id="{{ dom_id }}" href="/ops/review?queue={{ queue }}{{ dept_qs }}&page_size={{ page_size }}"
+   {% if selected_queue == queue %}aria-current="true"{% endif %}>{{ label }} <span class="qf-count">{{ counts[queue] }}</span></a>
+{%- endmacro %}
+<nav class="panel queue-filters" aria-label="Queue filters">
+  <div class="qf-group">
+    {{ chip('extraction', 'All pending', 'review-queue-extraction-btn') }}
+  </div>
+  <div class="qf-group" role="group" aria-label="By next step">
+    <span class="qf-label">By next step</span>
+    {{ chip('ready_for_approval', 'Ready for Approval', 'review-queue-ready-btn') }}
+    {{ chip('needs_correction', 'Needs Correction', 'review-queue-needs-correction-btn') }}
+    {{ chip('likely_non_go', 'Likely Non-GO', 'review-queue-likely-non-go-btn') }}
+    {{ chip('ocr_issues', 'OCR Issues', 'review-queue-ocr-issues-btn') }}
+  </div>
+  <div class="qf-group" role="group" aria-label="By attribute">
+    <span class="qf-label">By attribute (may overlap)</span>
+    {{ chip('ocr', 'OCR Review', 'review-queue-ocr-btn') }}
+    {{ chip('metadata', 'Metadata Review', 'review-queue-metadata-btn') }}
+    {{ chip('failure', 'Failed Documents', 'review-queue-failures-btn') }}
+  </div>
+  <p class="muted qf-note">
+    "By next step" filters leave out records missing most core fields; those are on
+    <a href="/ops/failures">Extraction Failures</a>.
+    {% if selected_queue == 'ready_for_approval' %}Bulk approval re-checks each record and may refuse some of these.{% endif %}
+  </p>
+</nav>
 
 {# ═══ Bulk action result banner (Refinement 8: Processed/Skipped/Failed) ══ #}
 {% if bulk_approved is not none or bulk_rejected is not none %}

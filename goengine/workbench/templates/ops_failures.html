@@ -51,7 +51,7 @@
   <p class="muted" style="margin-top:-4px;">
     Parsed without a pipeline-stage error, but missing 3 or more of the 4 core fields (GO Number, GO Date,
     Department, Subject). These need re-extraction, not field-by-field review -- kept out of the normal
-    Review Center queues on purpose.
+    Review Queue filters on purpose.
   </p>
   {% set can_act = current_user.has_permission('review_records') %}
   {% if critical_failures %}

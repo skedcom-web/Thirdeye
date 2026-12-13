@@ -1,5 +1,5 @@
-"""GO registers for staff (BP02): Pending, Approved, Rejected, Published,
-Publication Queue and Exceptions. Counts and rows are derived from the
+"""All Records for staff (BP02, BP10): All, Pending, Approved, Rejected,
+Published, Waiting to Publish and Needs Attention. Counts and rows are derived from the
 actual database state on every call; nothing is cached or hardcoded."""
 
 from __future__ import annotations
@@ -11,17 +11,19 @@ from . import assessment
 from .review import published_where
 
 KINDS: dict[str, dict[str, str]] = {
-    "pending": {"title": "Pending Review", "where": "r.status = 'pending'",
+    "all": {"title": "All", "where": "TRUE",
+            "blurb": "Every record, whatever its review or publication status."},
+    "pending": {"title": "Pending", "where": "r.status = 'pending'",
                 "blurb": "Newly acquired and extracted records awaiting a human review decision."},
-    "approved": {"title": "Approved GOs", "where": "r.status = 'approved'",
+    "approved": {"title": "Approved", "where": "r.status = 'approved'",
                  "blurb": "Every approved record. Approved is NOT published: the publication column shows what citizens can see."},
-    "rejected": {"title": "Rejected GOs", "where": "r.status = 'rejected'",
+    "rejected": {"title": "Rejected", "where": "r.status = 'rejected'",
                  "blurb": "Rejected records with reason, reviewer and date. Staff only; never public."},
-    "published": {"title": "Published GOs", "where": published_where("r"),
+    "published": {"title": "Published", "where": published_where("r"),
                   "blurb": "Records currently visible to citizens."},
-    "queue": {"title": "Publication Queue", "where": "r.status = 'approved' AND r.publication_status IN ('unpublished', 'withdrawn')",
+    "queue": {"title": "Waiting to Publish", "where": "r.status = 'approved' AND r.publication_status IN ('unpublished', 'withdrawn')",
               "blurb": "Approved records not yet published. Eligibility is re-checked when you publish."},
-    "exceptions": {"title": "Exceptions / Needs Attention",
+    "exceptions": {"title": "Needs Attention",
                    "where": "r.status IN ('pending', 'approved') AND r.publication_status <> 'published' "
                             "AND COALESCE((SELECT a.recommendation FROM record_assessments a WHERE a.record_id = r.id "
                             "ORDER BY a.id DESC LIMIT 1), 'REVIEW_REQUIRED') <> 'READY_FOR_REVIEW'",

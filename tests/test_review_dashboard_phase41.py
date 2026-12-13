@@ -128,7 +128,7 @@ def test_start_campaign_rejects_negative_target(conn, parsed_documents):
 def test_dashboard_page_renders(client):
     response = client.get("/ops/review/dashboard")
     assert response.status_code == 200
-    assert "Review Operations Dashboard" in response.text
+    assert "Review Reports" in response.text
     assert "Backlog Reduction Campaign" in response.text
 
 

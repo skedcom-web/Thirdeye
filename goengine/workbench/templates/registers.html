@@ -1,21 +1,21 @@
 {% extends "base.html" %}
-{% block title %}{{ meta.title }} · GO Registers · Third Eye{% endblock %}
+{% block title %}{{ 'Waiting to Publish' if kind == 'queue' else meta.title ~ ' · All Records' }} · Third Eye{% endblock %}
 {% block content %}
 <div class="occ-page-header">
   <div>
-    <div class="occ-page-kicker">GO Registers</div>
-    <h1 class="occ-page-title">{{ meta.title }}</h1>
+    <div class="occ-page-kicker">Review</div>
+    <h1 class="occ-page-title">{{ 'Waiting to Publish' if kind == 'queue' else 'All Records' }}</h1>
     <p class="muted" style="margin:4px 0 0;">{{ meta.blurb }}</p>
   </div>
 </div>
 
-<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px;" id="register-tabs">
+<nav style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px;" id="register-tabs" aria-label="Record status">
   {% for key, k in kinds.items() %}
-  <a class="btn {{ '' if key == kind else 'ghost' }}" href="/ops/registers?kind={{ key }}" id="register-tab-{{ key }}">
+  <a class="btn {{ '' if key == kind else 'ghost' }}" href="/ops/registers?kind={{ key }}" id="register-tab-{{ key }}"{% if key == kind %} aria-current="page"{% endif %}>
     {{ k.title }} <span class="pill {{ 'warn' if key in ('queue','exceptions') and counts[key] else 'ok' }}" style="margin-left:6px;">{{ counts[key] }}</span>
   </a>
   {% endfor %}
-</div>
+</nav>
 
 <form method="get" action="/ops/registers" class="panel" style="margin-bottom:16px;">
   <input type="hidden" name="kind" value="{{ kind }}">
@@ -56,7 +56,7 @@
       {% if kind == 'rejected' %}<th>Rejected by / when / reason</th>{% endif %}
       {% if kind in ('published',) %}<th>Published by / when</th>{% endif %}
       {% if kind == 'queue' %}<th>Eligible?</th>{% endif %}
-      {% if kind in ('pending','exceptions','approved') %}<th>Automated recommendation</th>{% endif %}
+      {% if kind in ('all','pending','exceptions','approved') %}<th>Automated recommendation</th>{% endif %}
     </tr></thead>
     <tbody>
     {% for r in rows %}
@@ -78,7 +78,7 @@
       {% if kind == 'rejected' %}<td>{{ r.reviewed_by }} · {{ r.reviewed_at }}<div class="muted">{{ r.review_note }}</div></td>{% endif %}
       {% if kind == 'published' %}<td>{{ r.published_by }} · {{ r.published_at }}</td>{% endif %}
       {% if kind == 'queue' %}<td>{% if r.eligible %}<span class="pill ok">eligible</span>{% else %}<span class="pill bad" title="{{ r.blocker_codes|join(', ') }}">blocked: {{ r.blocker_codes|join(', ') }}</span>{% endif %}</td>{% endif %}
-      {% if kind in ('pending','exceptions','approved') %}<td class="mono" style="font-size:11px;">{{ r.recommendation or 'not assessed' }}</td>{% endif %}
+      {% if kind in ('all','pending','exceptions','approved') %}<td class="mono" style="font-size:11px;">{{ r.recommendation or 'not assessed' }}</td>{% endif %}
     </tr>
     {% else %}
     <tr><td colspan="12" class="muted">No records in this register match the filters.</td></tr>
