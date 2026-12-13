@@ -486,7 +486,16 @@ footer.site-footer a { color: var(--muted); }
   transition: background .12s ease;
 }
 .nav-group-menu a:hover { background: var(--accent-soft); color: var(--accent); }
-.nav-group-advanced .nav-group-toggle { opacity: .7; font-size: 12px; }
+/* The menus sit inside the header, whose link colour is meant for its dark
+   bar, not for a light panel. These match the header element too, so that the
+   panel's own text colours win. */
+header.app-header .nav-group-menu a { color: var(--ink); }
+header.app-header .nav-group-menu a:hover,
+header.app-header .nav-group-menu a:focus-visible { background: var(--accent-soft); color: var(--menu-hover-ink, var(--accent)); }
+/* Glass: a menu has to hide the page behind it, or that page's text shows
+   through the entries. */
+:root[data-theme="glass"] .nav-group-menu { background: rgba(255, 255, 255, .96); }
+.nav-group-advanced .nav-group-toggle { opacity: .8; font-size: 12px; }
 
 /* ---------------------------------------------------------------------- */
 /* Phase 3.2A — OCC Page header + action strip                            */

@@ -11,6 +11,12 @@
 </div>
 {% endif %}
 
+{% if done == 'rejected' and record.status == 'rejected' %}
+<div class="panel" id="outcome-banner" role="status" style="margin-bottom:16px; border-left: 5px solid var(--ok);">
+  <p style="margin:0;"><span class="pill ok">done</span> Record #{{ record.record_id }} has been rejected. It will not be published.</p>
+</div>
+{% endif %}
+
 <div class="panel">
   <div style="display:flex; gap:16px; align-items:baseline; flex-wrap:wrap;">
     <h2 style="margin:0;">Record #{{ record.record_id }}</h2>
@@ -349,7 +355,9 @@
 <div class="panel">
   <h2>Decision</h2>
   {% if locked %}
-  <p class="muted">This order is published. To approve or reject it again, withdraw it first.</p>
+  <p class="muted">This order is published. To approve or reject it again, withdraw it and then re-open it.</p>
+  {% elif record.status != 'pending' %}
+  <p class="muted" id="decided-note">This record is already {{ record.status }}. To change that decision it must first be re-opened, with a reason, by someone who can publish.</p>
   {% elif can_review %}
   <div class="split">
     <form method="post" action="/records/{{ record.record_id }}/approve">
@@ -425,6 +433,10 @@
   {% else %}<p><span class="pill ok">eligible for publication</span>{% if publication.warnings %} with {{ publication.warnings|length }} warning(s){% endif %}</p>{% endif %}
   {% if can_publish %}<a class="btn {{ '' if publication.eligible else 'ghost' }}" href="/records/{{ record.record_id }}/publish">Review &amp; publish…</a>
   {% else %}<p class="muted">Your role cannot publish records.</p>{% endif %}
+  {% if can_publish %}
+  <form method="post" action="/records/{{ record.record_id }}/reopen" id="reopen-approved" style="display:flex; gap:8px; margin-top:12px;">
+    <input type="text" name="reason" placeholder="reason for re-opening (required)" required><button type="submit" class="ghost">Re-open for review</button></form>
+  {% endif %}
   {% endif %}
 </div>
 {% elif record.status == 'rejected' and can_publish %}
@@ -495,7 +507,9 @@
             <button class="ghost" type="submit">Submit for review</button>
           </form>
           {% endif %}
-          {% if rev.requested_by != current_user.username %}
+          {% if pub_row.publication_status in ('published', 'withdrawn') and not can_publish %}
+          <span class="muted" style="font-size:11px;">needs someone who can publish to approve</span>
+          {% elif rev.requested_by != current_user.username %}
           <form method="post" action="/records/{{ record.record_id }}/revisions/{{ rev.id }}/approve">
             <button type="submit">Approve &amp; Republish</button>
           </form>

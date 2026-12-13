@@ -81,7 +81,8 @@
         <td>{{ b.missing_field_names|join(', ') if b.missing_field_names else '—' }}</td>
         <td class="mono">{{ '%.2f'|format(b.extraction_confidence) if b.extraction_confidence is not none else '—' }}</td>
         <td style="display:flex; gap:8px;">
-          <a class="btn-sm btn-secondary" href="/records/{{ b.record_id }}">Review</a>
+          <a class="btn-sm btn-secondary" href="/records/{{ b.record_id }}">{{ 'Review' if current_user.has_permission('review_records') else 'View' }}</a>
+          {% if current_user.has_permission('review_records') %}
           <form method="post" action="/records/bulk-reprocess" class="inline">
             <input type="hidden" name="record_ids" value="{{ b.record_id }}">
             <input type="hidden" name="redirect_to" value="/ops/review/dashboard">
@@ -92,6 +93,7 @@
             <input type="hidden" name="reason" value="{{ b.suggested_reject_reason or 'Other' }}">
             <button class="btn-sm danger" type="submit">🚫 Reject</button>
           </form>
+          {% endif %}
         </td>
       </tr>
       {% endfor %}

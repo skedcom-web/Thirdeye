@@ -956,6 +956,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/records/{record_id}", response_class=HTMLResponse)
     def record_detail(
         request: Request, record_id: int, conn: Conn, current_user: LoggedIn, error: str | None = None,
+        done: str | None = None,
     ):
         from ..operations import review as ops_review
 
@@ -991,6 +992,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "can_escalate": current_user.has_permission(auth.PERM_ESCALATE_RECORDS),
                 "escalations": ops_review.escalations_for_record(conn, record_id),
                 "error": error,
+                "done": done,
                 # Phase 3.9 Initiatives 6 & 7 -- only meaningful once published.
                 "revision_editable_fields": ops_republish.EDITABLE_FIELDS,
                 "revisions": ops_republish.revision_history(conn, record_id),
@@ -1057,7 +1059,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/records/{record_id}/reopen")
     def post_reopen(record_id: int, conn: Conn, current_user: RequirePublish, reason: Annotated[str, Form()] = ""):
         try:
-            record_publication.reopen_rejected(conn, record_id, actor=current_user.username, reason=reason)
+            record_publication.reopen_record(conn, record_id, actor=current_user.username, reason=reason)
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except record_publication.PublicationError as exc:
@@ -1365,7 +1367,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             except Exception as exc:
                 failed.append((record_id, str(exc)))
 
-        safe_redirect = redirect_to if redirect_to.startswith("/") else "/ops/failures"
+        safe_redirect = safe_next(redirect_to) or "/ops/failures"
         separator = "&" if "?" in safe_redirect else "?"
         qs = f"bulk_reprocessed={processed}&bulk_skipped={len(skipped)}&bulk_failed={len(failed)}"
         return RedirectResponse(f"{safe_redirect}{separator}{qs}", status_code=303)
@@ -1383,7 +1385,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except review.ReviewError as exc:
             return _record_error_redirect(record_id, str(exc))
-        return RedirectResponse("/workbench", status_code=303)
+        return RedirectResponse(f"/records/{record_id}?done=rejected", status_code=303)
 
     # -----------------------------------------------------------------------
     # Phase 3.9 Initiatives 6 & 7 -- Published GO Edit & Republish Workflow
@@ -1421,9 +1423,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/records/{record_id}/revisions/{revision_id}/approve")
     def post_approve_revision(record_id: int, revision_id: int, conn: Conn, config: Config, current_user: RequireReview):
         try:
-            ops_republish.approve_revision(conn, revision_id, config, reviewer=current_user.username)
+            ops_republish.approve_revision(
+                conn, revision_id, config, reviewer=current_user.username,
+                can_publish=current_user.has_permission(auth.PERM_PUBLISH),
+            )
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ops_republish.RepublishPermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         except ops_republish.RepublishError as exc:
             return _record_error_redirect(record_id, str(exc))
         return RedirectResponse(f"/records/{record_id}", status_code=303)

@@ -53,7 +53,9 @@
     Department, Subject). These need re-extraction, not field-by-field review -- kept out of the normal
     Review Center queues on purpose.
   </p>
+  {% set can_act = current_user.has_permission('review_records') %}
   {% if critical_failures %}
+  {% if can_act %}
   <form method="post" action="/records/bulk-reprocess" id="bulk-reprocess-form">
     <input type="hidden" name="redirect_to" value="/ops/failures">
     <div style="margin-bottom:8px;">
@@ -61,10 +63,11 @@
         ↻ Reprocess Selected (<span id="bulk-reprocess-count">0</span>)
       </button>
     </div>
+  {% endif %}
     <table>
       <thead>
         <tr>
-          <th style="width:32px;"><input type="checkbox" id="bulk-reprocess-select-all" title="Select all"></th>
+          {% if can_act %}<th style="width:32px;"><input type="checkbox" id="bulk-reprocess-select-all" title="Select all"></th>{% endif %}
           <th>Record</th>
           <th>Department</th>
           <th>Document</th>
@@ -74,7 +77,7 @@
       <tbody>
         {% for c in critical_failures %}
         <tr>
-          <td><input type="checkbox" class="bulk-reprocess-row" name="record_ids" value="{{ c.record_id }}"></td>
+          {% if can_act %}<td><input type="checkbox" class="bulk-reprocess-row" name="record_ids" value="{{ c.record_id }}"></td>{% endif %}
           <td class="mono"><a href="/records/{{ c.record_id }}">#{{ c.record_id }}</a></td>
           <td>{{ c.department }}</td>
           <td class="mono">{{ c.file_name }}</td>
@@ -83,11 +86,11 @@
         {% endfor %}
       </tbody>
     </table>
-  </form>
+  {% if can_act %}</form>{% endif %}
   <script>
     (function () {
       var form = document.getElementById("bulk-reprocess-form");
-      if (!form) return;
+      if (!form || !document.getElementById("bulk-reprocess-btn")) return;
       var selectAll = document.getElementById("bulk-reprocess-select-all");
       var rowBoxes = form.querySelectorAll(".bulk-reprocess-row");
       var button = document.getElementById("bulk-reprocess-btn");
@@ -138,7 +141,7 @@
         <td><span class="pill warn">{{ f.stage }}</span></td>
         <td style="max-width:360px;">{{ f.error_message }}</td>
         <td class="mono" style="font-size:12px;">{{ f.timestamp or '—' }}</td>
-        <td><a href="{{ f.retry_url }}" class="btn-sm btn-secondary">↻ Retry</a></td>
+        <td>{% if current_user.has_permission('run_certification') %}<a href="{{ f.retry_url }}" class="btn-sm btn-secondary">↻ Retry</a>{% else %}&mdash;{% endif %}</td>
       </tr>
       {% else %}
       <tr><td colspan="6" class="muted">No pipeline failures recorded{{ ' for this filter' if selected_department or selected_stage else '' }}.</td></tr>

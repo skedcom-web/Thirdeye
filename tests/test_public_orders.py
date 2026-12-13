@@ -527,7 +527,7 @@ def test_order_detail_shows_update_line_after_a_republish(public_client, conn, s
     revision_id = republish.request_revision(
         conn, record_id, editor="alex", changes={"subject": "Citizen-visible correction"}, reason="typo fix",
     )
-    republish.approve_revision(conn, revision_id, settings, reviewer="admin")
+    republish.approve_revision(conn, revision_id, settings, reviewer="admin", can_publish=True)
 
     detail = public_client.get(f"/orders/{record_id}").text
     assert "Updated on" in detail

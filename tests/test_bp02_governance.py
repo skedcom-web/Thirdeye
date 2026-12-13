@@ -133,8 +133,8 @@ def test_reopen_rejected_is_controlled_and_audited(conn, anon):
     rid = _ids(conn)[0]
     review.reject(conn, rid, reviewer="admin", reason="bad scan")
     with pytest.raises(record_publication.PublicationError):
-        record_publication.reopen_rejected(conn, rid, actor="admin", reason="")
-    record_publication.reopen_rejected(conn, rid, actor="admin", reason="better PDF found")
+        record_publication.reopen_record(conn, rid, actor="admin", reason="")
+    record_publication.reopen_record(conn, rid, actor="admin", reason="better PDF found")
     assert conn.execute("SELECT status FROM go_records WHERE id = ?", (rid,)).fetchone()[0] == "pending"
     assert conn.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'record.reopened'").fetchone()[0] == 1
     assert conn.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'record.rejected'").fetchone()[0] == 1  # history kept

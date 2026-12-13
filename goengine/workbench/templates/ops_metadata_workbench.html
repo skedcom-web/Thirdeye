@@ -51,7 +51,8 @@
         </td>
         <td>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <a href="/records/{{ row.record_id }}" class="btn-sm btn-secondary">Review / Correct</a>
+            <a href="/records/{{ row.record_id }}" class="btn-sm btn-secondary">{{ 'Review / Correct' if current_user.has_permission('review_records') else 'View' }}</a>
+            {% if current_user.has_permission('review_records') %}
             <form method="post" action="/records/{{ row.record_id }}/reprocess" style="margin:0;">
               <button type="submit" class="btn-sm btn-secondary"
                       title="Re-runs text/OCR/metadata extraction on this document's original file, producing a fresh record for review -- the old one is left untouched.">
@@ -69,6 +70,7 @@
             <form method="post" action="/records/{{ row.record_id }}/approve" style="margin:0;">
               <button type="submit" class="btn-sm btn-secondary">Approve</button>
             </form>
+            {% endif %}
             {% endif %}
           </div>
         </td>

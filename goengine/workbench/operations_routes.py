@@ -609,6 +609,7 @@ def _register_review(app: FastAPI) -> None:
                 "bulk_reject_reasons": ops_review.BULK_REJECT_REASONS,
                 "open_escalations": ops_review.open_escalations(conn),
                 "current_user": current_user,
+                "can_review": current_user.has_permission("review_records"),
                 "can_escalate": current_user.has_permission("escalate_records"),
                 "bulk_approved": request.query_params.get("bulk_approved"),
                 "bulk_rejected": request.query_params.get("bulk_rejected"),

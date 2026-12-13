@@ -39,6 +39,10 @@ class RepublishError(ValueError):
     pass
 
 
+class RepublishPermissionError(RepublishError):
+    """The revision would change a published order and the approver may not publish."""
+
+
 def _current_value(conn: sqlite3.Connection, record_id: int, field_name: str) -> str | None:
     row = conn.execute(
         "SELECT normalized_value FROM go_fields WHERE record_id = ? AND field_name = ? AND superseded_by IS NULL",
@@ -114,7 +118,9 @@ def submit_for_review(conn: sqlite3.Connection, revision_id: int, *, editor: str
     )
 
 
-def approve_revision(conn: sqlite3.Connection, revision_id: int, settings: Settings, *, reviewer: str) -> None:
+def approve_revision(
+    conn: sqlite3.Connection, revision_id: int, settings: Settings, *, reviewer: str, can_publish: bool = False
+) -> None:
     """Applies the revision's changes via the existing review.correct_field()
     -- reusing its go_fields history/audit trail rather than duplicating it
     -- then bumps go_records.current_version. Never calls go_identity's
@@ -140,6 +146,11 @@ def approve_revision(conn: sqlite3.Connection, revision_id: int, settings: Setti
     ).fetchone()
     if record is None:
         raise LookupError(f"no GO record with id {record_id}")
+    if record["status"] != review.STATUS_APPROVED:
+        raise RepublishError("this record was re-opened; approve it again before applying a revision")
+    # A withdrawn order has been public once, so it counts as published here.
+    if record["publication_status"] in ("published", "withdrawn") and not can_publish:
+        raise RepublishPermissionError("approving a revision of a published order needs publish permission")
 
     # Guardrails (Initiative 7): re-checked at approval time, not just when
     # the revision was first requested -- source availability in particular

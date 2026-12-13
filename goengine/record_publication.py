@@ -99,18 +99,21 @@ def withdraw(conn: sqlite3.Connection, record_id: int, *, actor: str, reason: st
     )
 
 
-def reopen_rejected(conn: sqlite3.Connection, record_id: int, *, actor: str, reason: str) -> None:
-    """Controlled re-open of a rejected record into the pending queue. Rejection
-    history stays in the audit trail; the reason, actor and time of the
-    re-open are recorded."""
+def reopen_record(conn: sqlite3.Connection, record_id: int, *, actor: str, reason: str) -> None:
+    """Controlled re-open of a decided record into the pending queue: a rejected
+    one, or an approved one the public cannot see. The earlier decision stays in
+    the audit trail; the reason, actor and time of the re-open are recorded. A
+    published record has to be withdrawn first."""
     if not actor or not reason or not reason.strip():
-        raise PublicationError("actor and reason are required to re-open a rejected record")
-    row = conn.execute("SELECT status FROM go_records WHERE id = ?", (record_id,)).fetchone()
+        raise PublicationError("actor and reason are required to re-open a record")
+    row = conn.execute("SELECT status, publication_status FROM go_records WHERE id = ?", (record_id,)).fetchone()
     if row is None:
         raise LookupError(f"no record {record_id}")
-    if row["status"] != STATUS_REJECTED:
-        raise PublicationError("only a rejected record can be re-opened")
+    if row["publication_status"] == PUBLISHED:
+        raise PublicationError("withdraw the record from the public before re-opening it")
+    if row["status"] not in (STATUS_APPROVED, STATUS_REJECTED):
+        raise PublicationError("only an approved or rejected record can be re-opened")
     conn.execute("UPDATE go_records SET status = 'pending' WHERE id = ?", (record_id,))
     audit.record(conn, action="record.reopened", entity_type="go_record", entity_id=record_id, actor=actor,
-                 field_name="status", before_value=STATUS_REJECTED, after_value=STATUS_PENDING,
+                 field_name="status", before_value=row["status"], after_value=STATUS_PENDING,
                  detail={"reason": reason.strip()})

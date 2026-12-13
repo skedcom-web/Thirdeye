@@ -189,6 +189,21 @@ def _refuse_if_published(row: sqlite3.Row) -> None:
         raise ReviewError(PUBLISHED_LOCKED)
 
 
+_NOT_PENDING = {
+    # (current status, what was asked) -> why not. Only a pending record can be
+    # decided; an earlier decision is changed by re-opening it first.
+    (STATUS_REJECTED, "approve"): "This record is rejected, so it cannot be approved directly. Re-open it for review first.",
+    (STATUS_APPROVED, "reject"): "This record is approved, so it cannot be rejected directly. Re-open it for review first.",
+    (STATUS_APPROVED, "approve"): "This record is already approved.",
+    (STATUS_REJECTED, "reject"): "This record is already rejected.",
+}
+
+
+def _require_pending(row: sqlite3.Row, action: str) -> None:
+    if row["status"] != STATUS_PENDING:
+        raise ReviewError(_NOT_PENDING.get((row["status"], action), f"only a pending record can be decided, not a {row['status']} one"))
+
+
 def correct_field(
     conn: sqlite3.Connection,
     record_id: int,
@@ -301,6 +316,7 @@ def approve(
     """
     row = _require_record(conn, record_id)
     _refuse_if_published(row)
+    _require_pending(row, "approve")
     if not reviewer:
         raise ReviewError("a reviewer identity is required to approve")
 
@@ -342,6 +358,7 @@ def reject(
 ) -> None:
     row = _require_record(conn, record_id)
     _refuse_if_published(row)
+    _require_pending(row, "reject")
     if not reviewer:
         raise ReviewError("a reviewer identity is required to reject")
     if not reason:
