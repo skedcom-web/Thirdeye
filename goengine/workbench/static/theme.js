@@ -74,6 +74,34 @@
     });
   }
 
+  // A show/hide button inside each password box on the sign-in pages. Added
+  // here because it needs script; without script the box works as before.
+  function wirePasswordToggle() {
+    var EYE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="pw-slash" d="m4 4 16 16"/></svg>';
+    document.querySelectorAll('.auth-field-icon input[type="password"]').forEach(function (input) {
+      var label = document.querySelector('label[for="' + input.id + '"]');
+      var name = (label ? label.textContent : "password").trim().toLowerCase();
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "pw-toggle";
+      button.innerHTML = EYE;
+      function set(shown) {
+        input.type = shown ? "text" : "password";
+        button.classList.toggle("is-shown", shown);
+        button.title = (shown ? "Hide " : "Show ") + name;
+        button.setAttribute("aria-label", button.title);
+      }
+      set(false);
+      button.addEventListener("click", function () { set(input.type === "password"); });
+      // Hidden again before sending, so browsers still treat it as a password.
+      input.form.addEventListener("submit", function () { set(false); });
+      input.setAttribute("spellcheck", "false");
+      input.setAttribute("autocapitalize", "none");
+      input.parentNode.appendChild(button);
+      input.parentNode.classList.add("has-pw-toggle");
+    });
+  }
+
   function wireAutosubmit() {
     document.querySelectorAll("[data-autosubmit]").forEach(function (field) {
       field.addEventListener("change", function () { field.form.submit(); });
@@ -250,6 +278,7 @@
     wireMobileNav();
     wireAutosubmit();
     wireDistrictChoice();
+    wirePasswordToggle();
     wireDeptMultiselect();
     wireAutoRefresh();
     wireCountUp();

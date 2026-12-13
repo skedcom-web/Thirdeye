@@ -844,6 +844,17 @@ body.auth-page::before {
 .auth-field-icon input { padding-left: 40px; background: var(--input-fill); border-color: transparent; }
 .auth-field-icon input:hover { border-color: var(--input-border); }
 .auth-field-icon input:focus { background: var(--bg-elevated); }
+.has-pw-toggle input { padding-right: 52px; }
+.has-pw-toggle input::-ms-reveal { display: none; } /* Edge's own eye: one is enough */
+.pw-toggle {
+  position: absolute; right: 3px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; min-height: 0; padding: 0;
+  display: grid; place-items: center; background: transparent; color: var(--muted); border: 0; border-radius: 10px; cursor: pointer;
+}
+.pw-toggle:hover, .pw-toggle.is-shown { color: var(--accent); }
+.pw-toggle:active { transform: translateY(-50%); }
+.auth-field-icon .pw-toggle svg { position: static; transform: none; color: inherit; }
+.pw-toggle .pw-slash { display: none; }
+.pw-toggle.is-shown .pw-slash { display: block; }
 .auth-field-phone { display: flex; gap: 8px; }
 .auth-field-phone .cc {
   flex: 0 0 68px; display: flex; align-items: center; justify-content: center;

@@ -75,3 +75,18 @@ def test_counters_are_real_without_javascript(client, conn, parsed_documents):
     for row in conn.execute("SELECT id FROM go_records").fetchall():
         approve_and_publish(conn, row["id"])
     assert re.search(r'data-count-to="3">3</div>\s*<div class="metric-l">[^<]*Total Published GOs', client.get("/").text)
+
+
+def test_every_sign_in_password_box_gets_a_show_button(client, conn):
+    """theme.js adds the button to each password box in an .auth-field-icon."""
+    from goengine.operations import auth
+
+    script = (STATIC_DIR / "theme.js").read_text(encoding="utf-8")
+    assert "wirePasswordToggle();" in script and """'.auth-field-icon input[type="password"]'""" in script
+    assert client.get("/setup").text.count('type="password"') == 2
+    auth.create_user(conn, username="a", password="testpass123", role=auth.ROLE_PLATFORM_ADMIN)
+    for path, count in (("/login", 1), ("/citizen/login", 3), ("/register", 3)):
+        html = client.get(path).text
+        assert html.count('type="password"') == count
+        assert len(re.findall(r'class="auth-field-icon">\s*<svg(?:(?!</svg>).)*</svg>\s*<input[^>]*type="password"', html, re.S)) == count
+        assert asset("theme.js") in html
