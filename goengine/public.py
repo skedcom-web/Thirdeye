@@ -74,6 +74,8 @@ class PublicRecord:
     # Every district the order names (district_rules.py); `district` above is
     # only the single-value field, empty when an order covers several.
     districts: list[str] = field(default_factory=list)
+    # The stored budget as a number, when it is one.
+    amount: float | None = None
 
 
 def _load_fields(conn: sqlite3.Connection, record_ids: list[int]) -> dict[int, dict[str, dict]]:
@@ -98,6 +100,13 @@ def _load_fields(conn: sqlite3.Connection, record_ids: list[int]) -> dict[int, d
                 "source_text": r["source_text"],
             }
     return found
+
+
+def _number(value: str | None) -> float | None:
+    try:
+        return float(value) if value else None
+    except ValueError:
+        return None
 
 
 def _build_records(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[PublicRecord]:
@@ -127,6 +136,7 @@ def _build_record(row: sqlite3.Row, fields: dict[str, dict], districts: list[str
         page_count=int(row["page_count"]),
         fields=fields,
         districts=districts,
+        amount=_number(val("budget")),
     )
 
 

@@ -27,6 +27,29 @@
 <script src="{{ asset('theme-init.js') }}"></script>
 {% endmacro %}
 
+{# The one card for an order. `districts` is a list; `amount` covers all of
+   them, so it says so when there are several. #}
+{% macro order_card(href, number, day, subject, department=none, districts=[], amount=none) %}
+<a class="order-card" data-order-card href="{{ href }}">
+  <span class="order-card-top">
+    <span class="order-card-number">{{ number or "Government Order" }}</span>
+    {% if day %}<time datetime="{{ day }}">{{ day|day }}</time>{% endif %}
+  </span>
+  <span class="order-card-subject">{{ subject or "Subject not recorded" }}</span>
+  <span class="order-card-foot">
+    {% if department %}<span>{{ department }}</span>{% endif %}
+    {% if districts|length == 1 %}<span>{{ districts[0] }}</span>{% elif districts %}<span>{{ districts|length }} districts</span>{% endif %}
+    {% if amount %}<strong>{{ amount|inr }}{% if districts|length > 1 %} <small>for all {{ districts|length }}</small>{% endif %}</strong>{% endif %}
+  </span>
+</a>
+{% endmacro %}
+
+{# The same card from a public.PublicRecord. #}
+{% macro record_card(r) %}
+{{ order_card('/go/' ~ r.go_url_slug if r.go_url_slug else '/orders/' ~ r.record_id, r.go_identifier or r.go_number, r.go_date, r.subject,
+              r.department, r.districts, r.amount) }}
+{% endmacro %}
+
 {# One icon style for subject groups (keys: intelligence.CATEGORY_LABELS). #}
 {% macro category_icon(key) %}
 {% set paths = {

@@ -123,3 +123,17 @@ def districts_by_record(conn: sqlite3.Connection, record_ids: Iterable[int] | No
         if name:
             found.setdefault(int(row["record_id"]), set()).add(name)
     return {record_id: sorted(names) for record_id, names in found.items()}
+
+
+def evidence(conn: sqlite3.Connection, record_id: int) -> list[dict]:
+    """The passages that name this order's districts: page, quote and the
+    districts each passage supports, in page order."""
+    found: dict[tuple[int, str], set[str]] = {}
+    for row in conn.execute(
+        "SELECT jd.district, jd.source_page, jd.source_text FROM go_jurisdiction_districts jd"
+        " JOIN go_jurisdiction j ON j.id = jd.jurisdiction_id WHERE j.record_id = ? ORDER BY jd.source_page, jd.id", (record_id,)
+    ).fetchall():
+        name = canonical(row["district"])
+        if name:
+            found.setdefault((int(row["source_page"]), " ".join(row["source_text"].split())), set()).add(name)
+    return [{"page": page, "text": text, "districts": sorted(names)} for (page, text), names in found.items()]

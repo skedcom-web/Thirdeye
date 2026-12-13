@@ -139,6 +139,27 @@ def format_inr(amount: float) -> str:
     return f"₹{amount:,.0f}"
 
 
+def format_rupees(value: str | float | None) -> str | None:
+    """The exact amount with Indian digit grouping ("₹24,85,34,990"), or None
+    when the stored value is not a plain number."""
+    amount = _parse_amount(str(value)) if value is not None else None
+    if amount is None or amount != amount or abs(amount) == float("inf"):
+        return None
+    whole, _, paise = f"{abs(amount):.2f}".partition(".")
+    head, tail = whole[:-3], whole[-3:]
+    groups = [tail]
+    while head:
+        groups.insert(0, head[-2:])
+        head = head[:-2]
+    return f"{'-' if amount < 0 else ''}₹{','.join(groups)}{'.' + paise if paise != '00' else ''}"
+
+
+def format_day(value: str | date | None) -> str:
+    """"04 Nov 2026" for a stored ISO date; anything else as it is."""
+    day = value if isinstance(value, date) else _parse_date(value)
+    return day.strftime("%d %b %Y") if day else (str(value) if value else "")
+
+
 def area_summary(conn: sqlite3.Connection, district: str | None = None) -> dict | None:
     """Development Summary cards for /my-area. Returns None (not a dict of
     zeros) when nothing approved exists in scope -- the route renders the

@@ -82,6 +82,8 @@ VisitorId = Annotated[str, Depends(get_visitor_id)]
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 templates.env.filters["pct"] = lambda value: f"{float(value) * 100:.1f}%"
 templates.env.filters["inr"] = intelligence.format_inr
+templates.env.filters["rupees"] = intelligence.format_rupees
+templates.env.filters["day"] = intelligence.format_day
 templates.env.globals["asset"] = asset
 
 

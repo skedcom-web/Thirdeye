@@ -7,23 +7,23 @@
 <meta name="description" content="Browse Tamil Nadu Government Orders by year, department, or GO type without needing to search.">
 <meta name="theme-color" content="#1d4ed8">
 <link rel="stylesheet" href="{{ asset('theme.css') }}">
-{% from "_partials.html" import mark, theme_init_script, public_header %}
+{% from "_partials.html" import mark, theme_init_script, public_header, record_card %}
 {{ theme_init_script() }}
 </head>
 <body>
 
 {{ public_header(current_user=current_user, current_citizen=current_citizen) }}
-<main id="main">
+<main id="main" class="home">
 
-<section class="section tight" aria-labelledby="timeline-heading">
-  <div class="section-kicker" aria-hidden="true">Timeline Explorer</div>
-  <h1 id="timeline-heading" class="section-title">Browse Government Orders</h1>
-  <p class="section-sub">
+<section class="home-section" aria-labelledby="timeline-heading">
+  <p class="home-kicker">Timeline Explorer</p>
+  <h1 id="timeline-heading" class="page-title">Browse Government Orders</h1>
+  <p class="muted page-sub">
     {{ total }} verified Government Order{{ 's' if total != 1 else '' }} — grouped for discovery, no search required.
   </p>
 
   <div class="dept-checkbox-row" role="tablist" aria-label="Timeline view" style="margin-bottom:16px;">
-    {% for v, label in [('year', '📅 By Year'), ('department', '🏛 By Department'), ('go_type', '📋 By GO Type')] %}
+    {% for v, label in [('year', 'By Year'), ('department', 'By Department'), ('go_type', 'By GO Type')] %}
     <a role="tab" aria-selected="{{ 'true' if view == v else 'false' }}"
        class="btn-sm {{ 'btn-primary' if view == v else 'btn-secondary' }}"
        href="/timeline?view={{ v }}{% if selected_department %}&department={{ selected_department }}{% endif %}{% if selected_district %}&district={{ selected_district }}{% endif %}{% if q %}&q={{ q }}{% endif %}">
@@ -64,24 +64,12 @@
 
   {% if groups %}
   {% for key, group_records in groups %}
-  <h2 style="margin:32px 0 12px; font-size:18px;">{{ key }} <span class="muted" style="font-weight:400; font-size:14px;">({{ group_records|length }})</span></h2>
-  <div class="card-grid orders-grid" role="list">
-    {% for r in group_records %}
-    <a class="feature-card orders-card" role="listitem" href="{{ '/go/' ~ r.go_url_slug if r.go_url_slug else '/orders/' ~ r.record_id }}">
-      <div class="orders-card-number">{{ r.go_identifier or r.go_number or 'GO number not yet verified' }}</div>
-      <div class="orders-card-meta">
-        {% if r.department %}<span class="pill neutral">{{ r.department }}</span>{% endif %}
-        {% if r.districts|length == 1 %}<span class="pill neutral">{{ r.districts[0] }}</span>{% elif r.districts %}<span class="pill neutral" title="{{ r.districts|join(', ') }}">{{ r.districts|length }} districts</span>{% endif %}
-        {% if r.go_date %}<span class="muted" style="font-size:13px;">{{ r.go_date }}</span>{% endif %}
-      </div>
-      {% if r.subject %}
-      <p class="orders-card-subject">{{ r.subject[:180] }}{% if r.subject|length > 180 %}…{% endif %}</p>
-      {% endif %}
-      <span class="orders-card-link">View record →</span>
-    </a>
-    {% endfor %}
-  </div>
+  <details class="timeline-group" {% if loop.first %}open{% endif %}>
+    <summary><h2>{{ key }} <span class="muted">({{ group_records|length }})</span></h2></summary>
+    <div class="order-grid order-grid-3">{% for r in group_records %}{{ record_card(r) }}{% endfor %}</div>
+  </details>
   {% endfor %}
+  {% if total > shown %}<p class="muted home-note">Showing the first {{ shown }} of {{ total }}. Use the filters or <a href="/orders">the full list</a> to see the rest.</p>{% endif %}
   {% else %}
   <div class="panel orders-empty">
     <p style="font-size:18px; font-weight:600; margin:0 0 8px;">No verified Government Orders published yet</p>

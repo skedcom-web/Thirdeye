@@ -524,6 +524,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "view": view,
                 "groups": sorted_groups,
                 "total": total,
+                "shown": len(records),
                 "filters": public.filter_options(conn),
                 "selected_department": department or "",
                 "selected_district": district or "",
@@ -629,6 +630,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "record": record,
                 "core_fields": meta.CORE_FIELDS,
                 "optional_fields": meta.OPTIONAL_FIELDS,
+                "district_evidence": district_rules.evidence(conn, record_id),
                 "is_saved": ops_citizen.is_saved(conn, current_citizen.id, record_id) if current_citizen else False,
                 # Phase 3.6 Initiative E -- citizen-friendly label only, the
                 # numeric Quality Score behind it never reaches this template.

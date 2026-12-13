@@ -6,7 +6,7 @@
 <title>Third Eye — The Citizen's Third Eye | Tamil Nadu Government Orders</title>
 <meta name="description" content="Read Tamil Nadu Government Orders by district. Every order is checked by a person against the original government document.">
 <link rel="stylesheet" href="{{ asset('theme.css') }}">
-{% from "_partials.html" import mark, theme_init_script, public_header, category_icon %}
+{% from "_partials.html" import mark, theme_init_script, public_header, category_icon, order_card %}
 {{ theme_init_script() }}
 </head>
 <body>
@@ -14,20 +14,7 @@
 {{ public_header(current_user=current_user, current_citizen=current_citizen) }}
 <main id="main" class="home">
 
-{% macro order_card(a) %}
-<a class="order-card" data-order-card href="/orders/{{ a.record_id }}">
-  <span class="order-card-top">
-    <span class="order-card-number">{{ a.go_identifier or "Government Order" }}</span>
-    <time datetime="{{ a.go_date.isoformat() }}">{{ a.go_date.strftime('%d %b %Y') }}</time>
-  </span>
-  <span class="order-card-subject">{{ a.subject or "Subject not stated" }}</span>
-  <span class="order-card-foot">
-    {% if a.department %}<span>{{ a.department }}</span>{% endif %}
-    {% if a.district_count == 1 %}<span>{{ a.districts[0] }}</span>{% elif a.district_count %}<span>{{ a.district_count }} districts</span>{% endif %}
-    {% if a.budget %}<strong>{{ a.budget|inr }}{% if a.district_count > 1 %} <small>for all {{ a.district_count }}</small>{% endif %}</strong>{% endif %}
-  </span>
-</a>
-{% endmacro %}
+{% macro entry_card(a) %}{{ order_card('/orders/' ~ a.record_id, a.go_identifier, a.go_date, a.subject, a.department, a.districts, a.budget) }}{% endmacro %}
 
 <section class="home-hero" aria-labelledby="hero-heading">
   <p class="home-kicker">The Citizen's Third Eye</p>
@@ -57,7 +44,7 @@
   </div>
   {% if district_total %}
   <p class="muted">{{ district_total }} published order{{ 's' if district_total != 1 else '' }} name{{ 's' if district_total == 1 else '' }} this district.</p>
-  <div class="order-grid">{% for a in district_orders %}{{ order_card(a) }}{% endfor %}</div>
+  <div class="order-grid">{% for a in district_orders %}{{ entry_card(a) }}{% endfor %}</div>
   <p class="home-more"><a class="btn-lg btn-secondary" href="/my-area?district={{ selected_district|urlencode }}">See all for {{ selected_district }}</a></p>
   {% else %}
   <p class="home-empty">No published order names {{ selected_district }} yet. Some orders do not say which districts they cover, so please also look at <a href="/orders">all orders</a>.</p>
@@ -71,7 +58,7 @@
     {% if recent_actions %}<a href="/orders">See all</a>{% endif %}
   </div>
   {% if recent_actions %}
-  <div class="order-row" role="region" aria-labelledby="recent-heading" tabindex="0">{% for a in recent_actions %}{{ order_card(a) }}{% endfor %}</div>
+  <div class="order-row" role="region" aria-labelledby="recent-heading" tabindex="0">{% for a in recent_actions %}{{ entry_card(a) }}{% endfor %}</div>
   {% else %}
   <p class="home-empty">No orders are published yet. Each one is checked by a person first, so the first orders will appear here after review.</p>
   {% endif %}

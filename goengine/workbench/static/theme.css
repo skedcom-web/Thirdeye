@@ -1268,3 +1268,56 @@ footer.site-footer {
 /* Comfortable targets for plain text links in the public shell. */
 .site-header nav > a.nav-link, .footer-nav a { display: inline-flex; align-items: center; min-height: 44px; }
 .citizen-banner a { display: inline-block; padding: 4px 2px; }
+
+/* ── Orders, timeline and order page (BP08) ─────────────────────────────── */
+.page-title { margin: 0 0 8px; font-size: clamp(26px, 6vw, 38px); line-height: 1.2; letter-spacing: -.015em; overflow-wrap: anywhere; }
+.page-sub { margin: 0 0 18px; max-width: 640px; line-height: 1.5; }
+.home .orders-filter-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; margin-bottom: 20px; }
+.home .orders-filter-bar > div { min-width: 0; }
+.home .orders-filter-bar .orders-filter-search, .home .orders-filter-bar > button, .home .orders-filter-bar > .clear-link { grid-column: 1 / -1; }
+.home .orders-filter-bar select, .home .orders-filter-bar input { width: 100%; min-width: 0; min-height: 46px; font-size: 16px; }
+.home .orders-filter-bar > button { justify-content: center; min-height: 46px; border: 0; }
+.clear-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+.save-search { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 20px; }
+.save-search input { flex: 1 1 200px; }
+.home .orders-pagination { flex-wrap: wrap; }
+.timeline-group { border-top: 1px solid var(--panel-border); padding: 4px 0 12px; }
+.timeline-group summary { min-height: 48px; padding: 10px 0; cursor: pointer; }
+.timeline-group summary h2 { display: inline; margin: 0; font-size: 19px; }
+.timeline-group summary .muted { font-weight: 400; font-size: 15px; }
+
+.order-back { margin: 0; } .order-back a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+.order-subject { margin: 0 0 12px; max-width: 820px; font-size: 18px; line-height: 1.5; overflow-wrap: anywhere; }
+.order-pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.order-history { margin: 0 0 14px; color: var(--muted); font-size: 14px; } .order-history summary { padding: 8px 0; cursor: pointer; }
+.order-facts { display: grid; gap: 10px; margin: 0 0 16px; }
+.order-facts > div { padding: 12px 16px; background: var(--panel); border: 1px solid var(--panel-border); border-radius: var(--radius); }
+.order-facts dt, .evidence-list dt { color: var(--muted); font-size: 14px; }
+.order-facts dd { margin: 2px 0 0; font-size: 18px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+.order-facts small { display: block; color: var(--muted); font-size: 14px; font-weight: 400; }
+.order-page .orders-detail-actions { display: grid; gap: 10px; margin: 0; }
+.order-page .orders-detail-actions .btn-lg { justify-content: center; width: 100%; min-height: 48px; }
+.order-columns { display: grid; gap: 16px; margin: 20px 0 16px; align-items: start; }
+.order-page .panel { min-width: 0; overflow: visible; }
+.order-page .panel h2 { font-size: 18px; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.order-pdf { display: none; }
+.evidence-list { margin: 0; }
+.evidence-list > div { padding: 14px 0; border-top: 1px solid var(--panel-border); }
+.evidence-list > div:first-child { border-top: 0; padding-top: 0; }
+.evidence-list dd { margin: 2px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
+.evidence-ref { margin-top: 4px; font-size: 14px; } .evidence-ref a { display: inline-block; padding: 4px 0; }
+.evidence-list .evidence { margin: 4px 0 0; font-size: 14px; }
+.evidence-note { margin: 4px 0 0; font-size: 14px; }
+.order-source p { margin: 0 0 10px; line-height: 1.5; overflow-wrap: anywhere; }
+.order-source a { overflow-wrap: anywhere; }
+@media (min-width: 560px) {
+  .order-facts { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .order-page .orders-detail-actions { display: flex; } .order-page .orders-detail-actions .btn-lg { width: auto; }
+}
+@media (min-width: 900px) {
+  .home .orders-filter-bar { grid-template-columns: 2fr 1fr 1fr auto auto; }
+  .home .orders-filter-bar .orders-filter-search, .home .orders-filter-bar > button, .home .orders-filter-bar > .clear-link { grid-column: auto; }
+  .order-grid-3 { grid-template-columns: repeat(3, 1fr); }
+  .order-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+  .order-pdf { display: block; } .order-pdf iframe { height: min(78vh, 900px); }
+}

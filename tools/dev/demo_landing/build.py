@@ -67,10 +67,11 @@ SCENARIOS = {
 def render(context: dict) -> str:
     from jinja2 import Environment, FileSystemLoader
 
-    from goengine.intelligence import format_inr
+    from goengine.intelligence import format_day, format_inr
 
     env = Environment(loader=FileSystemLoader(str(WORKBENCH / "templates")), autoescape=True)
     env.filters["inr"] = format_inr
+    env.filters["day"] = format_day
     env.globals["asset"] = lambda name: f"/static/{name}"
     html = env.get_template("landing.html").render(**context)
     css = (WORKBENCH / "static" / "theme.css").read_text(encoding="utf-8")
