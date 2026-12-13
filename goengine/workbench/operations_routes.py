@@ -10,6 +10,7 @@ established there (see deps.py).
 from __future__ import annotations
 
 import json
+import logging
 from typing import Annotated
 from urllib.parse import urlencode
 
@@ -654,6 +655,8 @@ def _register_review(app: FastAPI) -> None:
             {
                 "summary": ops_dedup.duplicate_summary(conn),
                 "current_user": current_user,
+                "changed": request.query_params.get("changed"),
+                "failed": request.query_params.get("failed"),
                 "cleaned": request.query_params.get("cleaned"),
                 "cleaned_docs": request.query_params.get("cleaned_docs"),
             },
@@ -662,16 +665,23 @@ def _register_review(app: FastAPI) -> None:
     @app.post("/ops/review/duplicates/cleanup")
     def review_duplicates_cleanup(
         conn: Conn, current_user: LoggedIn, confirm: Annotated[str | None, Form()] = None,
+        remove: Annotated[list[int], Form()] = [],
     ):
-        """Actually removes the duplicate pending records the report above
-        lists. Requires the confirmation checkbox -- this permanently
-        deletes rows, even though it never touches an approved/rejected
-        record."""
+        """Actually removes the duplicates the report marks for deletion.
+        Requires the confirmation checkbox -- this permanently deletes rows.
+        `remove` is the list the user was shown; if it no longer matches,
+        nothing is removed."""
         if not current_user.has_permission("manage_sources"):
             raise HTTPException(status_code=403, detail="Not authorized")
         if confirm != "yes":
             raise HTTPException(status_code=400, detail="confirmation required")
-        result = ops_dedup.run_cleanup(conn, actor=current_user.username)
+        try:
+            result = ops_dedup.run_cleanup(conn, actor=current_user.username, expected=set(remove))
+        except ops_dedup.DuplicatesChanged:
+            return RedirectResponse("/ops/review/duplicates?changed=1", status_code=303)
+        except Exception:
+            logging.getLogger(__name__).exception("duplicate removal failed and was rolled back")
+            return RedirectResponse("/ops/review/duplicates?failed=1", status_code=303)
         return RedirectResponse(
             f"/ops/review/duplicates?cleaned={result['records_removed']}&cleaned_docs={result['documents_cleaned']}",
             status_code=303,

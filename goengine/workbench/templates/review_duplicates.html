@@ -16,12 +16,22 @@
 </div>
 
 {% if cleaned is not none %}
-<div class="panel" style="margin-bottom:16px;">
+<div class="panel" style="margin-bottom:16px;" role="status">
   <p style="margin:0;">
     <span class="pill ok">cleanup complete</span>
-    Removed {{ cleaned }} duplicate record(s) across {{ cleaned_docs }} document(s). The most recent
-    record for each was kept; nothing approved or rejected was touched.
+    Removed {{ cleaned }} duplicate record(s) across {{ cleaned_docs }} document(s). The newest copy of each
+    document and every record a person had worked on were kept.
   </p>
+</div>
+{% endif %}
+{% if changed %}
+<div class="panel" style="margin-bottom:16px; border-left:5px solid var(--warn);" role="alert">
+  <p style="margin:0;"><span class="pill warn">not done</span> The records changed after you saw this list. Nothing was removed. Check the list below and confirm again.</p>
+</div>
+{% endif %}
+{% if failed %}
+<div class="panel" style="margin-bottom:16px; border-left:5px solid var(--bad);" role="alert">
+  <p style="margin:0;"><span class="pill bad">failed</span> The removal stopped on an error and was undone: nothing was removed.</p>
 </div>
 {% endif %}
 
@@ -33,7 +43,11 @@
     </div>
     <div>
       <div style="font-size:32px; font-weight:800;">{{ summary.records_removable }}</div>
-      <div class="muted" style="font-size:12px;">extra records a cleanup could remove</div>
+      <div class="muted" style="font-size:12px;">records a cleanup would delete</div>
+    </div>
+    <div>
+      <div style="font-size:32px; font-weight:800;">{{ summary.records_retained }}</div>
+      <div class="muted" style="font-size:12px;">older records kept because a person worked on them</div>
     </div>
   </div>
   {% if summary.by_department %}
@@ -46,51 +60,56 @@
 </div>
 
 {% if summary.groups %}
+{% for g in summary.groups %}
 <div class="panel" style="margin-bottom:16px;">
-  <h2>Run cleanup</h2>
-  <p class="muted" style="font-size:13px; margin-top:4px;">
-    Permanently removes the {{ summary.records_removable }} extra record(s) listed below, keeping the
-    most recent copy of each document. Never touches a record already approved or rejected.
-    This can't be undone.
-  </p>
-  <form method="post" action="/ops/review/duplicates/cleanup" style="margin-top:8px;">
-    <label style="display:flex; align-items:center; gap:8px; font-size:13px;">
-      <input type="checkbox" name="confirm" value="yes" required>
-      I've reviewed the table below and want to remove these {{ summary.records_removable }} duplicate record(s) now.
-    </label>
-    <button class="danger" type="submit" style="margin-top:12px;">Remove Duplicates</button>
-  </form>
-</div>
-
-<div class="panel">
-  <h2>Documents with duplicate pending records</h2>
+  <h2 class="mono" style="text-transform:none;">{{ g.file_name }}</h2>
+  <p class="muted" style="margin-top:-6px;">{{ g.source_name }} &middot; {{ (g.department_bucket or 'uncategorized').replace('_', ' ')|title }}</p>
   <table>
-    <thead>
-      <tr>
-        <th>Document</th>
-        <th>Source</th>
-        <th>Department</th>
-        <th># Records</th>
-        <th>Record IDs (would keep the last)</th>
-      </tr>
-    </thead>
+    <thead><tr><th>Record</th><th>Review status</th><th>Created</th><th>On confirmation</th><th>Reason</th></tr></thead>
     <tbody>
-      {% for g in summary.groups %}
+      {% for r in g.records %}
       <tr>
-        <td class="mono">{{ g.file_name }}</td>
-        <td>{{ g.source_name }}</td>
-        <td>{{ (g.department_bucket or 'uncategorized').replace('_', ' ')|title }}</td>
-        <td>{{ g.record_ids|length }}</td>
-        <td class="mono" style="font-size:12px;">
-          {% for rid in g.record_ids %}
-          <a href="/records/{{ rid }}" {% if rid == g.keep_id %}style="font-weight:700;"{% endif %}>#{{ rid }}</a>{% if not loop.last %}, {% endif %}
-          {% endfor %}
-          <span class="muted">(bold = kept)</span>
+        <td class="mono"><a href="/records/{{ r.record_id }}">#{{ r.record_id }}</a></td>
+        <td>{{ r.status }}</td>
+        <td class="mono" style="font-size:12px;">{{ r.created_at[:19].replace('T', ' ') }}</td>
+        <td>
+          {% if r.outcome == 'delete' %}<span class="pill bad">Will be deleted</span>
+          {% elif r.outcome == 'keep_newest' %}<span class="pill ok">Newest copy: kept</span>
+          {% else %}<span class="pill warn">Kept</span>{% endif %}
+        </td>
+        <td>
+          {% if r.outcome == 'delete' %}<span class="muted">No person has worked on it</span>
+          {% else %}
+            {% if r.outcome == 'keep_newest' %}<div>It is the newest copy</div>{% endif %}
+            {% for reason in r.reasons %}<div>{{ reason }}</div>{% endfor %}
+          {% endif %}
         </td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
+</div>
+{% endfor %}
+
+<div class="panel">
+  <h2>Run cleanup</h2>
+  {% if summary.records_removable %}
+  <p style="margin-top:4px;">
+    Permanently deletes the {{ summary.records_removable }} record(s) marked "Will be deleted"
+    (#{{ summary.removable_ids|join(', #') }}). Everything else stays. <strong>This cannot be undone.
+    On real data, take a verified database backup first.</strong>
+  </p>
+  <form method="post" action="/ops/review/duplicates/cleanup" style="margin-top:8px;">
+    {% for id in summary.removable_ids %}<input type="hidden" name="remove" value="{{ id }}">{% endfor %}
+    <label style="display:flex; align-items:center; gap:8px; font-size:13px;">
+      <input type="checkbox" name="confirm" value="yes" required>
+      I have a verified database backup and want to delete these {{ summary.records_removable }} record(s) now.
+    </label>
+    <button class="danger" type="submit" style="margin-top:12px;">Remove Duplicates</button>
+  </form>
+  {% else %}
+  <p class="muted" style="margin-top:4px;">Nothing can be removed: every older copy has been worked on by a person.</p>
+  {% endif %}
 </div>
 {% else %}
 <div class="panel">

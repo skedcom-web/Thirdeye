@@ -348,6 +348,8 @@ def ingest_document_bytes(
             if record_id != stale_record_id:
                 from .operations.dedup import delete_record_and_its_extraction
 
+                # Removes it only if no person has worked on it (BP10 E1);
+                # otherwise it stays alongside the new extraction.
                 delete_record_and_its_extraction(conn, stale_record_id)
         else:
             record_id = int(existing["record_id"])

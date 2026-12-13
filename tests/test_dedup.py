@@ -175,17 +175,13 @@ def test_cleanup_removes_every_dependent_row_and_nulls_the_sync_log(conn, parsed
         "SELECT extraction_id FROM go_records WHERE id = ?", (to_remove_id,)
     ).fetchone()["extraction_id"]
 
-    # Evidence + escalation hanging off the record that will be removed.
+    # Machine evidence hanging off the record that will be removed.
     conn.execute(
         """
         INSERT INTO go_fields (record_id, field_name, value, normalized_value, source_page, source_text,
                                 confidence, method, created_at)
         VALUES (?, 'go_number', 'x', 'x', 1, 'x', 0.9, 'test', ?)
         """,
-        (to_remove_id, utcnow()),
-    )
-    conn.execute(
-        "INSERT INTO escalations (record_id, escalated_by, escalated_at, reason) VALUES (?, 'a', ?, 'r')",
         (to_remove_id, utcnow()),
     )
     # OCR data hanging off that record's own extraction.
@@ -207,7 +203,6 @@ def test_cleanup_removes_every_dependent_row_and_nulls_the_sync_log(conn, parsed
     ops_dedup.run_cleanup(conn, actor="admin")
 
     assert conn.execute("SELECT COUNT(*) AS n FROM go_fields WHERE record_id = ?", (to_remove_id,)).fetchone()["n"] == 0
-    assert conn.execute("SELECT COUNT(*) AS n FROM escalations WHERE record_id = ?", (to_remove_id,)).fetchone()["n"] == 0
     assert conn.execute("SELECT COUNT(*) AS n FROM ocr_runs WHERE extraction_id = ?", (extraction_id,)).fetchone()["n"] == 0
     assert conn.execute("SELECT COUNT(*) AS n FROM ocr_pages WHERE ocr_run_id = ?", (ocr_run_id,)).fetchone()["n"] == 0
     assert conn.execute("SELECT COUNT(*) AS n FROM extractions WHERE id = ?", (extraction_id,)).fetchone()["n"] == 0
@@ -242,8 +237,9 @@ def test_cleanup_via_http_succeeds_with_confirmation(client, conn, parsed_docume
     document_id = parsed_documents[0]
     _add_duplicate_pending_record(conn, document_id)
 
+    removable = ops_dedup.duplicate_summary(conn)["removable_ids"]
     response = client.post(
-        "/ops/review/duplicates/cleanup", data={"confirm": "yes"}, follow_redirects=False,
+        "/ops/review/duplicates/cleanup", data={"confirm": "yes", "remove": removable}, follow_redirects=False,
     )
     assert response.status_code == 303
     assert "cleaned=1" in response.headers["location"]

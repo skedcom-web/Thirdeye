@@ -189,10 +189,12 @@ def test_top_viewed_records_drops_a_since_deleted_record(conn, parsed_documents)
     from goengine.operations.dedup import delete_record_and_its_extraction
 
     ids = [int(r["id"]) for r in conn.execute("SELECT id FROM go_records ORDER BY id").fetchall()]
-    approve_and_publish(conn, ids[0], reviewer="tester")
     _insert(conn, visitor_id="v1", event_type="go_detail_view", occurred_at=NOW, record_id=ids[0])
+    assert engagement.top_viewed_records(conn, days=7)
 
-    delete_record_and_its_extraction(conn, ids[0])  # FK-safe cascade, same tool the dedup-cleanup UI uses
+    # FK-safe cascade, same tool the dedup-cleanup UI uses. It only ever removes
+    # an untouched record (BP10 E1), so this one is left pending.
+    assert delete_record_and_its_extraction(conn, ids[0]) == []
     assert engagement.top_viewed_records(conn, days=7) == []
 
 
