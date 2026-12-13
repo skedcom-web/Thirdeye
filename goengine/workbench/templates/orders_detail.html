@@ -47,7 +47,7 @@
     {% endif %}
     <table style="margin-top:14px;">
       <tr><th style="width:150px;">Date</th><td>{{ record.go_date or 'Not stated' }}</td></tr>
-      {% if record.district %}<tr><th>District</th><td>{{ record.district }}</td></tr>{% endif %}
+      {% if record.districts %}<tr><th>District{{ "s" if record.districts|length > 1 }}</th><td>{{ record.districts|join(", ") }}</td></tr>{% endif %}
       <tr><th>Source</th><td class="mono"><a href="{{ record.source_url }}" rel="noreferrer noopener nofollow">{{ record.source_url }}</a></td></tr>
       <tr><th>Document</th><td class="mono">{{ record.file_name }}</td></tr>
     </table>
@@ -93,6 +93,8 @@
               <div><strong>{{ f.value }}</strong></div>
               <div class="muted" style="font-size:12px; margin-top:2px;">Page {{ f.source_page }} of the original document</div>
               <div class="evidence">&ldquo;{{ f.source_text }}&rdquo;</div>
+            {% elif name == 'district' and record.districts %}
+              <div><strong>{{ record.districts|join(', ') }}</strong></div>
             {% else %}
               <span class="pill neutral">Not stated in this document</span>
             {% endif %}

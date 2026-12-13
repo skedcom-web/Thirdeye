@@ -1,0 +1,97 @@
+"""Writes plain HTML files that show the public templates with artificial
+content, for layout work only (BP07).
+
+    THIRDEYE_ENV=development python -m tools.dev.demo_landing.build [output folder]
+
+No server, database or network connection is opened, and nothing here is in
+the application image (the Dockerfile copies only `goengine`). Every page has
+a fixed banner and every card a label. Never put a real order number,
+department, district, amount or source link in this file.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+from datetime import date, timedelta
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+WORKBENCH = ROOT / "goengine" / "workbench"
+LABEL = "Demonstration data. Not a Government Order."
+BANNER = (
+    '<div role="note" style="position:fixed;left:0;right:0;bottom:0;z-index:9999;padding:10px 16px;text-align:center;'
+    f'font:700 14px/1.4 sans-serif;background:#7f1d1d;color:#fff;">{LABEL}</div><div style="height:48px"></div>'
+)
+TAG = (
+    '<span style="display:block;margin-bottom:8px;padding:3px 8px;border-radius:6px;font:700 12px/1.4 sans-serif;'
+    f'background:#7f1d1d;color:#fff;">{LABEL}</span>'
+)
+LONG = " with a deliberately long title that keeps going so that wrapping, clipping and card height can be checked on a narrow phone screen"
+
+
+def _orders(count: int, *, long: bool = False) -> list[dict]:
+    return [
+        {
+            "record_id": n, "go_identifier": f"Demonstration order {n}", "url": "#",
+            "department": f"Sample Department {'ABCDE'[n % 5]}", "department_label": f"Sample Department {'ABCDE'[n % 5]}",
+            "subject": f"Demonstration order {n}{LONG if long else ''}", "budget": None,
+            "go_date": date(2000, 1, 28) - timedelta(days=n), "district_count": n % 4,
+            "districts": [f"Sample District {i + 1}" for i in range(n % 4)],
+        }
+        for n in range(1, count + 1)
+    ]
+
+
+def _context(total: int, recent: list[dict]) -> dict:
+    return {
+        "current_user": None, "current_citizen": None, "recent_actions": recent,
+        "stats": {"total_published": total, "departments_covered": min(total, 5), "years_covered": min(total, 7),
+                  "latest_publication_date": "2000-01-27" if total else None},
+        "districts": [f"Sample District {i}" for i in range(1, 39)] if total else [],
+        "categories": [],
+    }
+
+
+SCENARIOS = {
+    "landing-full": lambda: _context(12, _orders(6)),
+    "landing-empty": lambda: _context(0, []),
+    "landing-one": lambda: _context(1, _orders(1)),
+    "landing-long-text": lambda: _context(1234567, _orders(6, long=True)),
+}
+
+
+def render(context: dict) -> str:
+    from jinja2 import Environment, FileSystemLoader
+
+    from goengine.intelligence import format_inr
+
+    env = Environment(loader=FileSystemLoader(str(WORKBENCH / "templates")), autoescape=True)
+    env.filters["inr"] = format_inr
+    html = env.get_template("landing.html").render(**context)
+    css = (WORKBENCH / "static" / "theme.css").read_text(encoding="utf-8")
+    js = (WORKBENCH / "static" / "theme.js").read_text(encoding="utf-8")
+    html = re.sub(r'<link rel="stylesheet" href="/static/theme\.css[^"]*">', lambda _: f"<style>{css}</style>", html)
+    html = re.sub(r'<script src="/static/theme\.js[^"]*" defer></script>', lambda _: f"<script>{js}</script>", html)
+    html = re.sub(r'<link[^>]+https://[^>]+>', "", html)
+    html = re.sub(r'(href|action)="/[^"]*"', r'\1="#"', html)
+    html = re.sub(r"(<a\b[^>]*data-order-card[^>]*>)", lambda m: m.group(1) + TAG, html)
+    html = html.replace("<title>", f"<title>{LABEL} ", 1).replace("<head>", '<head>\n<meta name="robots" content="noindex">', 1)
+    return re.sub(r"(<body[^>]*>)", lambda m: m.group(1) + BANNER, html, count=1)
+
+
+def main(argv: list[str]) -> int:
+    if os.environ.get("THIRDEYE_ENV") != "development":
+        print("refusing to run: set THIRDEYE_ENV=development", file=sys.stderr)
+        return 2
+    out = Path(argv[0]) if argv else ROOT / "data" / "dev-demo"
+    out.mkdir(parents=True, exist_ok=True)
+    for name, build in SCENARIOS.items():
+        (out / f"{name}.html").write_text(render(build()), encoding="utf-8")
+        print(out / f"{name}.html")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

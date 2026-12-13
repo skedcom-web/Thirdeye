@@ -18,7 +18,7 @@ from fastapi import FastAPI, Form, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from .. import assessment, audit, intelligence, pipeline, public, record_publication, registers, registry, repository, review
+from .. import assessment, audit, district_rules, intelligence, pipeline, public, record_publication, registers, registry, repository, review
 from ..certification import calibration as calib
 from ..certification import categorize
 from ..certification import failures as failure_intel
@@ -55,6 +55,7 @@ from .deps import (
     get_fetcher,
     templates,
 )
+from .security import LoginLimiter, safe_next
 
 
 def _jurisdiction_conditions(conn: sqlite3.Connection, record_id: int) -> list:
@@ -132,6 +133,26 @@ def _post_login_destination(user: auth.User) -> str:
     if user.role == auth.ROLE_AUDITOR:
         return "/audit"
     return "/ops/dashboard"  # platform_admin, state_admin, read_only
+
+
+def _client_address(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _login_wait_message(seconds: int) -> str:
+    minutes = max(1, (seconds + 59) // 60)
+    return f"Too many sign-in attempts. Please try again in {minutes} minute{'s' if minutes != 1 else ''}."
+
+
+def _audit_login_wait(conn: sqlite3.Connection, realm: str, began: list[str], user_id: int | None) -> None:
+    """One entry per wait, not per failure. Never records what was typed:
+    people sometimes type a password into the name box."""
+    for limit in began:
+        audit.record(
+            conn, action="login.wait_started", entity_type="user" if realm == "staff" else "citizen_user",
+            entity_id=user_id if limit != "address" else None, actor="login-limiter",
+            detail={"login": realm, "limit": limit, "known_account": user_id is not None},
+        )
 
 
 def _landing_stats(conn: sqlite3.Connection, settings: Settings) -> dict:
@@ -212,6 +233,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Thirdeye Operations Control Center", version="0.3.1")
     app.state.settings = resolved
+    app.state.login_limiter = LoginLimiter()
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.add_middleware(VisitorCookieMiddleware)
 
@@ -288,7 +310,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def login_form(request: Request, conn: Conn, next: str = ""):
         if not auth.has_any_users(conn):
             return RedirectResponse("/setup", status_code=303)
-        return templates.TemplateResponse(request, "login.html", {"next": next})
+        return templates.TemplateResponse(request, "login.html", {"next": safe_next(next) or ""})
 
     @app.post("/login")
     def login_submit(
@@ -298,18 +320,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         password: Annotated[str, Form()],
         next: Annotated[str, Form()] = "",
     ):
+        limiter, address = request.app.state.login_limiter, _client_address(request)
+        wait = limiter.attempt("staff", username, address)
+        if wait:
+            return templates.TemplateResponse(
+                request, "login.html", {"error": _login_wait_message(wait), "next": safe_next(next) or ""},
+                status_code=429, headers={"Retry-After": str(wait)},
+            )
         user = auth.authenticate(conn, username.strip(), password)
         if user is None:
+            began = limiter.failed("staff", username, address)
+            if began:
+                row = conn.execute("SELECT id FROM users WHERE username = ?", (username.strip(),)).fetchone()
+                _audit_login_wait(conn, "staff", began, int(row["id"]) if row else None)
             return templates.TemplateResponse(
-                request, "login.html", {"error": "Invalid username or password", "next": next},
+                request, "login.html", {"error": "Invalid username or password", "next": safe_next(next) or ""},
                 status_code=401,
             )
+        limiter.succeeded("staff", username, address)
         token = auth.create_session(conn, user)
         # `next` is only trusted when it's a real deep link a protected page
         # redirected from (require_login sets it to request.url.path); an
         # empty value, or literally "/" -- the public landing page -- means
         # "no specific destination", so route by role instead.
-        destination = next if next and next != "/" else _post_login_destination(user)
+        # It arrives in a link or form, so it must also be a path on this site.
+        target = safe_next(next)
+        destination = target if target and target != "/" else _post_login_destination(user)
         response = RedirectResponse(destination, status_code=303)
         response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax", secure=COOKIE_SECURE)
         return response
@@ -378,6 +414,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ):
         page = max(page, 1)
         limit = 20
+        district = district_rules.canonical(district)
         records, total = public.search(
             conn,
             department_bucket=department or None,
@@ -432,6 +469,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         the series code already embedded in canonical_go_id (e.g.
         "HFW-MS-GO41/2022" -> "MS") rather than adding a column for it."""
         view = view if view in ("year", "department", "go_type") else "year"
+        district = district_rules.canonical(district)
         # A generous single page rather than /orders' 20-per-page limit --
         # grouping needs the whole matching set to make sense as sections,
         # not just one page of it. Fine at this repository's current scale;
@@ -488,7 +526,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         goengine/intelligence.py's module docstring for the trust boundary
         and what's deliberately NOT fabricated (project status, locations
         finer than district, generated summaries)."""
-        district = district or None
+        district = district_rules.canonical(district)
         summary = intelligence.area_summary(conn, district=district)
         timeline = intelligence.timeline_feed(conn, district=district, limit=30) if summary else []
         finance = intelligence.financial_breakdown(conn, district=district) if summary else None
@@ -652,7 +690,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def citizen_register_form(request: Request, current_citizen: CurrentCitizen, next: str = ""):
         if current_citizen is not None:
             return RedirectResponse("/dashboard", status_code=303)
-        return templates.TemplateResponse(request, "citizen_auth.html", {"next": next, "default_tab": "register"})
+        return templates.TemplateResponse(request, "citizen_auth.html", {"next": safe_next(next) or "", "default_tab": "register"})
 
     @app.post("/register")
     def citizen_register_submit(
@@ -669,7 +707,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if password != confirm_password:
             return templates.TemplateResponse(
                 request, "citizen_auth.html",
-                {"error": "Passwords do not match", "next": next, "default_tab": "register"}, status_code=400,
+                {"error": "Passwords do not match", "next": safe_next(next) or "", "default_tab": "register"}, status_code=400,
             )
         try:
             citizen_id = ops_citizen.register(
@@ -679,11 +717,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except ops_citizen.CitizenError as exc:
             return templates.TemplateResponse(
                 request, "citizen_auth.html",
-                {"error": str(exc), "next": next, "default_tab": "register"}, status_code=400,
+                {"error": str(exc), "next": safe_next(next) or "", "default_tab": "register"}, status_code=400,
             )
         new_citizen = ops_citizen.get_citizen(conn, citizen_id)
         token = ops_citizen.create_session(conn, new_citizen)
-        destination = next if next and next != "/" else "/dashboard"
+        target = safe_next(next)
+        destination = target if target and target != "/" else "/dashboard"
         response = RedirectResponse(destination, status_code=303)
         response.set_cookie(CITIZEN_SESSION_COOKIE, token, httponly=True, samesite="lax", secure=COOKIE_SECURE)
         return response
@@ -692,7 +731,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def citizen_login_form(request: Request, current_citizen: CurrentCitizen, next: str = ""):
         if current_citizen is not None:
             return RedirectResponse("/dashboard", status_code=303)
-        return templates.TemplateResponse(request, "citizen_auth.html", {"next": next, "default_tab": "login"})
+        return templates.TemplateResponse(request, "citizen_auth.html", {"next": safe_next(next) or "", "default_tab": "login"})
 
     @app.post("/citizen/login")
     def citizen_login_submit(
@@ -702,15 +741,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         password: Annotated[str, Form()],
         next: Annotated[str, Form()] = "",
     ):
-        found = ops_citizen.authenticate(conn, email, password)
-        if found is None:
+        limiter, address = request.app.state.login_limiter, _client_address(request)
+        wait = limiter.attempt("citizen", email, address)
+        if wait:
             return templates.TemplateResponse(
                 request, "citizen_auth.html",
-                {"error": "Invalid email or password", "next": next, "default_tab": "login"},
+                {"error": _login_wait_message(wait), "next": safe_next(next) or "", "default_tab": "login"},
+                status_code=429, headers={"Retry-After": str(wait)},
+            )
+        found = ops_citizen.authenticate(conn, email, password)
+        if found is None:
+            began = limiter.failed("citizen", email, address)
+            if began:
+                row = conn.execute("SELECT id FROM citizen_users WHERE email = ?", (email.strip().lower(),)).fetchone()
+                _audit_login_wait(conn, "citizen", began, int(row["id"]) if row else None)
+            return templates.TemplateResponse(
+                request, "citizen_auth.html",
+                {"error": "Invalid email or password", "next": safe_next(next) or "", "default_tab": "login"},
                 status_code=401,
             )
+        limiter.succeeded("citizen", email, address)
         token = ops_citizen.create_session(conn, found)
-        destination = next if next and next != "/" else "/dashboard"
+        target = safe_next(next)
+        destination = target if target and target != "/" else "/dashboard"
         response = RedirectResponse(destination, status_code=303)
         response.set_cookie(CITIZEN_SESSION_COOKIE, token, httponly=True, samesite="lax", secure=COOKIE_SECURE)
         return response

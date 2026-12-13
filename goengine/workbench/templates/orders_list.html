@@ -71,7 +71,7 @@
       <div class="orders-card-number">{{ r.go_identifier or r.go_number or 'GO number not yet verified' }}</div>
       <div class="orders-card-meta">
         {% if r.department %}<span class="pill neutral">{{ r.department }}</span>{% endif %}
-        {% if r.district %}<span class="pill neutral">{{ r.district }}</span>{% endif %}
+        {% if r.districts|length == 1 %}<span class="pill neutral">{{ r.districts[0] }}</span>{% elif r.districts %}<span class="pill neutral" title="{{ r.districts|join(', ') }}">{{ r.districts|length }} districts</span>{% endif %}
         {% if r.go_date %}<span class="muted" style="font-size:13px;">{{ r.go_date }}</span>{% endif %}
       </div>
       {% if r.subject %}

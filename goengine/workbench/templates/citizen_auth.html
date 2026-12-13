@@ -29,8 +29,8 @@
   {% endif %}
 
   <div class="auth-tabs" role="tablist">
-    <a class="auth-tab {{ 'active' if default_tab != 'register' else '' }}" href="/citizen/login{% if next %}?next={{ next }}{% endif %}" data-auth-tab="login" role="tab">Log In</a>
-    <a class="auth-tab {{ 'active' if default_tab == 'register' else '' }}" href="/register{% if next %}?next={{ next }}{% endif %}" data-auth-tab="register" role="tab">Register</a>
+    <a class="auth-tab {{ 'active' if default_tab != 'register' else '' }}" href="/citizen/login{% if next %}?next={{ next|urlencode }}{% endif %}" data-auth-tab="login" role="tab">Log In</a>
+    <a class="auth-tab {{ 'active' if default_tab == 'register' else '' }}" href="/register{% if next %}?next={{ next|urlencode }}{% endif %}" data-auth-tab="register" role="tab">Register</a>
   </div>
 
   <div class="auth-panel {{ 'active' if default_tab != 'register' else '' }}" data-auth-panel="login">

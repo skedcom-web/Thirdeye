@@ -161,7 +161,7 @@
   <p class="section-sub">The latest Government Orders verified and published on Third Eye.</p>
   <div class="card-grid reveal reveal-stagger" role="list" aria-label="Recent Government Orders">
     {% for a in recent_actions %}
-    <a class="feature-card" role="listitem" href="/orders/{{ a.record_id }}">
+    <a class="feature-card" role="listitem" data-order-card href="/orders/{{ a.record_id }}">
       <div class="orders-card-meta" style="margin-bottom:8px;">
         <span class="pill neutral">{{ a.department_label }}</span>
         <span class="muted" style="font-size:13px;">{{ a.go_date.strftime('%d %b %Y') }}</span>

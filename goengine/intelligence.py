@@ -20,6 +20,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import date
 
+from . import district_rules
 from .public import DEPARTMENT_LABELS
 from .review import STATUS_APPROVED
 
@@ -64,19 +65,34 @@ CATEGORY_ICONS: dict[str, str] = {
 EMPTY_STATE_MESSAGE = "No approved government actions available for this district yet."
 
 
-def _approved_where(district: str | None) -> tuple[str, list]:
+def _approved_where(district: str | None, *, only_district: bool = False) -> tuple[str, list]:
     """Mirrors public.py::_filters -- the one WHERE clause every aggregate
     in this module shares, so a pending/rejected record or an
-    out-of-scope district can never leak into a count or a sum."""
+    out-of-scope district can never leak into a count or a sum.
+
+    `only_district` narrows to orders naming that district alone. Money is
+    always summed this way: an order shared by several districts states one
+    amount for all of them, so it is neither divided nor repeated."""
     where = ["r.status = ?", "r.publication_status = 'published'"]
     params: list = [STATUS_APPROVED]
     if district:
-        where.append(
-            "EXISTS (SELECT 1 FROM go_fields f WHERE f.record_id = r.id "
-            "AND f.field_name = 'district' AND f.superseded_by IS NULL AND f.normalized_value = ?)"
-        )
-        params.append(district)
+        rule = district_rules.names_only_district if only_district else district_rules.names_district
+        condition, district_params = rule(district)
+        where.append(condition)
+        params.extend(district_params)
     return " AND ".join(where), params
+
+
+def _funds(conn: sqlite3.Connection, where: str, params: list) -> float:
+    return conn.execute(
+        f"""
+        SELECT COALESCE(SUM(safe_real(f.normalized_value)), 0) AS total
+          FROM go_records r
+          JOIN go_fields f ON f.record_id = r.id AND f.field_name = 'budget' AND f.superseded_by IS NULL
+         WHERE {where}
+        """,
+        params,
+    ).fetchone()["total"]
 
 
 def _parse_date(value: str | None) -> date | None:
@@ -133,15 +149,13 @@ def area_summary(conn: sqlite3.Connection, district: str | None = None) -> dict 
     if total_records == 0:
         return None
 
-    total_funds = conn.execute(
-        f"""
-        SELECT COALESCE(SUM(safe_real(f.normalized_value)), 0) AS total
-          FROM go_records r
-          JOIN go_fields f ON f.record_id = r.id AND f.field_name = 'budget' AND f.superseded_by IS NULL
-         WHERE {where}
-        """,
-        params,
-    ).fetchone()["total"]
+    total_funds = _funds(conn, *_approved_where(district, only_district=True))
+    shared_orders, shared_funds = 0, 0.0
+    if district:
+        only_where, only_params = _approved_where(district, only_district=True)
+        only_records = conn.execute(f"SELECT COUNT(*) AS n FROM go_records r WHERE {only_where}", only_params).fetchone()["n"]
+        shared_orders = total_records - only_records
+        shared_funds = _funds(conn, where, params) - total_funds
 
     departments_involved = conn.execute(
         f"""
@@ -187,6 +201,8 @@ def area_summary(conn: sqlite3.Connection, district: str | None = None) -> dict 
 
     return {
         "total_funds": total_funds,
+        "shared_orders": shared_orders,
+        "shared_funds": shared_funds,
         "government_initiatives": total_records,
         "departments_involved": departments_involved,
         "schemes_available": schemes_available,
@@ -236,7 +252,7 @@ def financial_breakdown(conn: sqlite3.Connection, district: str | None = None) -
     6 months with any approved spend), both from the real `budget` field.
     Returns None if there's no budget data in scope at all (empty-state
     standard) -- never renders a zero-filled chart."""
-    where, params = _approved_where(district)
+    where, params = _approved_where(district, only_district=True)
 
     by_department_rows = conn.execute(
         f"""
@@ -315,6 +331,7 @@ def timeline_feed(
         params,
     ).fetchall()
 
+    named = district_rules.districts_by_record(conn) if rows else {}
     entries = []
     for row in rows:
         parsed = _parse_date(row["go_date"])
@@ -328,6 +345,7 @@ def timeline_feed(
                 "subject": row["subject"],
                 "budget": _parse_amount(row["budget"]),
                 "go_date": parsed,
+                "district_count": len(named.get(int(row["record_id"]), [])),
             }
         )
     entries.sort(key=lambda e: e["go_date"], reverse=True)
@@ -338,23 +356,29 @@ def district_ranking(conn: sqlite3.Connection, *, sort: str = "funds") -> list[d
     """Districts with at least one approved GO, ranked by total funds or by
     count -- mirrors public.py::filter_options()'s 'only show what has
     data' precedent rather than padding out every official district with
-    fake zeros for ones with no coverage yet."""
-    order_column = "total_funds" if sort == "funds" else "project_count"
+    fake zeros for ones with no coverage yet.
+
+    `total_funds` counts only orders naming that district alone; orders
+    shared with other districts are reported in `shared_orders`."""
     rows = conn.execute(
-        f"""
-        SELECT f.normalized_value AS district,
-               COUNT(*) AS project_count,
-               COALESCE(SUM(safe_real(budget.normalized_value)), 0) AS total_funds
+        """
+        SELECT r.id AS record_id, safe_real(budget.normalized_value) AS amount
           FROM go_records r
-          JOIN go_fields f ON f.record_id = r.id AND f.field_name = 'district' AND f.superseded_by IS NULL
           LEFT JOIN go_fields budget ON budget.record_id = r.id AND budget.field_name = 'budget' AND budget.superseded_by IS NULL
          WHERE r.status = ? AND r.publication_status = 'published'
-         GROUP BY f.normalized_value
-         ORDER BY {order_column} DESC
         """,
         (STATUS_APPROVED,),
     ).fetchall()
-    return [
-        {"district": r["district"], "project_count": r["project_count"], "total_funds": r["total_funds"]}
-        for r in rows
-    ]
+    named = district_rules.districts_by_record(conn) if rows else {}
+    ranking: dict[str, dict] = {}
+    for row in rows:
+        names = named.get(int(row["record_id"]), [])
+        for name in names:
+            entry = ranking.setdefault(name, {"district": name, "project_count": 0, "total_funds": 0.0, "shared_orders": 0})
+            entry["project_count"] += 1
+            if len(names) == 1:
+                entry["total_funds"] += row["amount"] or 0.0
+            else:
+                entry["shared_orders"] += 1
+    key = "total_funds" if sort == "funds" else "project_count"
+    return sorted(ranking.values(), key=lambda e: (-e[key], e["district"]))

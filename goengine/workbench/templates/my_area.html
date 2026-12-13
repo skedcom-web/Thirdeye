@@ -61,7 +61,7 @@
   <div class="metric-row reveal reveal-stagger" style="margin-top:28px;">
     <div class="glass-card" role="group" aria-label="Total funds approved">
       <div class="metric-n">{{ summary.total_funds|inr }}</div>
-      <div class="metric-l">💰 Total Funds Approved</div>
+      <div class="metric-l">💰 {{ "Funds for this district alone" if selected_district else "Total Funds Approved" }}</div>
     </div>
     <div class="glass-card" role="group" aria-label="Government initiatives">
       <div class="metric-n">{{ summary.government_initiatives }}</div>
@@ -87,6 +87,13 @@
     {% endif %}
   </div>
 
+  {% if summary.shared_orders %}
+  <p class="panel shared-amount-note" style="margin-top:18px;">
+    <strong>{{ summary.shared_orders }} order{{ 's' if summary.shared_orders != 1 else '' }} also cover{{ 's' if summary.shared_orders == 1 else '' }} other districts</strong>{% if summary.shared_funds %}, stating {{ summary.shared_funds|inr }} in total{% endif %}.
+    Amount covers several districts, not divided.
+  </p>
+  {% endif %}
+
   <!-- Citizen KPIs -->
   {% if categories %}
   <h2 class="section-title reveal" style="margin-top:48px; font-size:22px;">By category</h2>
@@ -107,7 +114,7 @@
   <!-- Financial Intelligence -->
   <h2 class="section-title reveal" style="margin-top:48px; font-size:22px;">Financial Intelligence</h2>
   {% if not finance %}
-  <p class="muted">No budget figures have been extracted for these orders yet.</p>
+  <p class="muted">{{ "No amounts are stated for this district alone." if summary.shared_orders else "No budget figures have been extracted for these orders yet." }}</p>
   {% else %}
   <div class="split" style="margin-top:16px; align-items:start;">
     <div class="panel">
@@ -184,7 +191,7 @@
       <p style="margin:8px 0 0; font-weight:500;">{{ t.subject[:160] }}{% if t.subject|length > 160 %}…{% endif %}</p>
       {% endif %}
       {% if t.budget %}
-      <p class="muted" style="margin:4px 0 0; font-size:13px;">{{ t.budget|inr }}</p>
+      <p class="muted" style="margin:4px 0 0; font-size:13px;">{{ t.budget|inr }}{% if t.district_count > 1 %} · covers {{ t.district_count }} districts, not divided{% endif %}</p>
       {% endif %}
     </a>
     {% endfor %}
