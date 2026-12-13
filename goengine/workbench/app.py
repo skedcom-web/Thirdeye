@@ -423,6 +423,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         district: str | None = None,
         q: str | None = None,
         cat: str | None = None,
+        scope: str | None = None,
         page: int = 1,
     ):
         page = max(page, 1)
@@ -435,6 +436,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             district=district or None,
             q=q or None,
             category=cat,
+            statewide=scope == "statewide",
             limit=limit,
             offset=(page - 1) * limit,
         )
@@ -467,6 +469,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "selected_district": district or "",
                 "q": q or "",
                 "selected_category": cat or "",
+                "selected_scope": "statewide" if scope == "statewide" else "",
                 "category_label": intelligence.CATEGORY_LABELS.get(cat or "", ""),
             },
         )
@@ -580,6 +583,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "finance": finance,
                 "timeline": timeline,
                 "empty_message": intelligence.EMPTY_STATE_MESSAGE,
+                "statewide_total": public.search_count(conn, statewide=True) if district else 0,
+                "statewide_orders": public.search(conn, statewide=True, limit=3)[0] if district else [],
             },
         )
 
@@ -631,6 +636,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "core_fields": meta.CORE_FIELDS,
                 "optional_fields": meta.OPTIONAL_FIELDS,
                 "district_evidence": district_rules.evidence(conn, record_id),
+                "statewide_evidence": conn.execute(
+                    "SELECT evidence_page, evidence_text FROM go_jurisdiction WHERE record_id = ?", (record_id,)
+                ).fetchone() if record.statewide else None,
                 "is_saved": ops_citizen.is_saved(conn, current_citizen.id, record_id) if current_citizen else False,
                 # Phase 3.6 Initiative E -- citizen-friendly label only, the
                 # numeric Quality Score behind it never reaches this template.
@@ -982,6 +990,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "assessment": assessment.current(conn, record_id),
                 "jurisdiction": conn.execute("SELECT * FROM go_jurisdiction WHERE record_id = ?", (record_id,)).fetchone(),
                 "jurisdiction_conditions": _jurisdiction_conditions(conn, record_id),
+                "all_districts": TN_DISTRICTS,
+                "named_districts": district_rules.districts_by_record(conn, [record_id]).get(record_id, []),
                 "finance": _financial_view(conn, record_id),
                 "understanding": _understanding_view(conn, record_id),
                 "jurisdiction_districts": conn.execute(
@@ -1068,6 +1078,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except review.ReviewError as exc:
             return _record_error_redirect(record_id, str(exc))
         return RedirectResponse(f"/records/{record_id}", status_code=303)
+
+    @app.post("/records/{record_id}/jurisdiction")
+    def post_jurisdiction(record_id: int, conn: Conn, current_user: RequireReview, scope: Annotated[str, Form()],
+                          districts: Annotated[list[str], Form()] = [], page: Annotated[str, Form()] = "",
+                          quote: Annotated[str, Form()] = "", note: Annotated[str, Form()] = ""):
+        try:
+            review.decide_jurisdiction(conn, record_id, scope, reviewer=current_user.username, districts=districts,
+                                       page=int(page) if page.strip().isdecimal() else None, quote=quote, note=note.strip() or None)
+            assessment.assess_and_store(conn, record_id, actor=current_user.username)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except review.ReviewError as exc:
+            return _record_error_redirect(record_id, str(exc))
+        return RedirectResponse(f"/records/{record_id}#jurisdiction-decision", status_code=303)
 
     # -----------------------------------------------------------------------
     # BP02: GO registers (staff only)

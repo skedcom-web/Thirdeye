@@ -80,7 +80,7 @@ def render(context: dict) -> str:
     html = re.sub(r'<script src="/static/theme-init\.js"></script>', lambda _: f"<script>{init}</script>", html)
     html = re.sub(r'<link rel="stylesheet" href="/static/theme\.css[^"]*">', lambda _: f"<style>{css}</style>", html)
     html = re.sub(r'<script src="/static/theme\.js[^"]*" defer></script>', lambda _: f"<script>{js}</script>", html)
-    html = re.sub(r'<link[^>]+https://[^>]+>', "", html)
+    html = re.sub(r'<link[^>]+https://[^>]+>|<link rel="icon"[^>]*>', "", html)
     html = re.sub(r'(href|action)="/[^"]*"', r'\1="#"', html)
     html = re.sub(r"(<a\b[^>]*data-order-card[^>]*>)", lambda m: m.group(1) + TAG, html)
     html = html.replace("<title>", f"<title>{LABEL} ", 1).replace("<head>", '<head>\n<meta name="robots" content="noindex">', 1)

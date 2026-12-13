@@ -493,3 +493,88 @@ def mark_field_status(conn: sqlite3.Connection, record_id: int, field_name: str,
                  after_value=status, detail={"note": note, "new_field_id": new_id,
                                              "superseded_field_id": int(current["id"]) if current is not None else None})
     return new_id
+
+
+# ---------------------------------------------------------------------------
+# BP08: the reviewer's decision on where an order applies
+# ---------------------------------------------------------------------------
+def decide_jurisdiction(conn: sqlite3.Connection, record_id: int, scope: str, *, reviewer: str,
+                        districts: list[str] | tuple[str, ...] = (), page: int | None = None,
+                        quote: str | None = None, note: str | None = None) -> None:
+    """Records where the order applies, as read by a person from the document.
+
+    `scope` is "statewide", "districts" or "not_stated". A statewide decision,
+    and every district not already on the list, needs the page and the words
+    that say so; a district already found keeps its own evidence. The previous
+    state, with its evidence, is kept in the append-only audit log. Extraction
+    never overwrites a row marked 'corrected'."""
+    from .district_rules import canonical
+    from .extraction.patterns import TN_DISTRICTS
+
+    _require_record(conn, record_id)
+    row = conn.execute("SELECT status, publication_status, extraction_id FROM go_records WHERE id = ?", (record_id,)).fetchone()
+    if not reviewer:
+        raise ReviewError("a reviewer identity is required")
+    if row["status"] == STATUS_REJECTED:
+        raise ReviewError("a rejected record has no jurisdiction to decide")
+    if row["publication_status"] == "published":
+        raise ReviewError("withdraw the record before changing where it applies")
+    if scope not in ("statewide", "districts", "not_stated"):
+        raise ReviewError("choose statewide, named districts or not stated")
+    names = sorted({canonical(d) or "" for d in districts}) if scope == "districts" else []
+    if scope == "districts" and (not names or any(n not in TN_DISTRICTS for n in names)):
+        raise ReviewError("choose at least one Tamil Nadu district")
+    quote = " ".join((quote or "").split())
+
+    current = conn.execute("SELECT * FROM go_jurisdiction WHERE record_id = ?", (record_id,)).fetchone()
+    held = conn.execute(
+        "SELECT * FROM go_jurisdiction_districts WHERE jurisdiction_id = ? ORDER BY id", (current["id"],)
+    ).fetchall() if current is not None else []
+    kept = {canonical(d["district"]): d for d in held}
+    added = [n for n in names if n not in kept]
+    needs_evidence = scope == "statewide" or bool(added)
+    if needs_evidence:
+        pages = conn.execute("SELECT page_count FROM extractions WHERE id = ?", (row["extraction_id"],)).fetchone()["page_count"]
+        if not page or not 1 <= page <= pages:
+            raise ReviewError(f"give the page (1 to {pages}) that says so")
+        if len(quote) < 5:
+            raise ReviewError("copy the words from the document that say so"
+                              + (f" for {', '.join(added)}" if added else ""))
+
+    kind = {"statewide": "STATEWIDE", "not_stated": "UNKNOWN"}.get(scope) or ("SINGLE_DISTRICT" if len(names) == 1 else "MULTI_DISTRICT")
+    if needs_evidence:
+        evidence = (page, quote)
+    elif names:
+        evidence = (kept[names[0]]["source_page"], kept[names[0]]["source_text"])
+    else:
+        evidence = (None, None)
+    conn.execute("BEGIN")
+    try:
+        if current is None:
+            jurisdiction_id = int(conn.execute(
+                "INSERT INTO go_jurisdiction (record_id, jurisdiction_type, evidence_page, evidence_text, confidence, method, origin, created_at)"
+                " VALUES (?, ?, ?, ?, 1.0, 'human_decision', 'corrected', ?)", (record_id, kind, *evidence, utcnow())).lastrowid)
+        else:
+            jurisdiction_id = int(current["id"])
+            conn.execute("UPDATE go_jurisdiction SET jurisdiction_type = ?, evidence_page = ?, evidence_text = ?, evidence_region = NULL,"
+                         " confidence = 1.0, method = 'human_decision', origin = 'corrected' WHERE id = ?", (kind, *evidence, jurisdiction_id))
+        for name, item in kept.items():
+            if name not in names:
+                conn.execute("DELETE FROM go_jurisdiction_districts WHERE id = ?", (item["id"],))
+        for name in added:
+            conn.execute("INSERT INTO go_jurisdiction_districts (jurisdiction_id, district, source_page, source_text, region)"
+                         " VALUES (?, ?, ?, ?, 'reviewer')", (jurisdiction_id, name, page, quote))
+        before = None
+        if current is not None:
+            before = {"origin": current["origin"], "method": current["method"], "page": current["evidence_page"], "text": current["evidence_text"],
+                      "districts": [{"district": d["district"], "page": d["source_page"], "text": d["source_text"]} for d in held]}
+        audit.record(
+            conn, action="jurisdiction.decided", entity_type="go_record", entity_id=record_id, actor=reviewer, field_name="jurisdiction",
+            before_value=current["jurisdiction_type"] if current is not None else None, after_value=kind,
+            detail={"districts": names, "page": page if needs_evidence else None, "quote": quote if needs_evidence else None,
+                    "note": note, "before": before},
+        )
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise

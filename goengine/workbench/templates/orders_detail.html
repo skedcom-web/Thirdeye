@@ -38,6 +38,7 @@
   <dl class="order-facts">
     <div><dt>Date of order</dt><dd>{{ record.go_date|day if record.go_date else 'Not recorded' }}</dd></div>
     {% if record.amount %}<div><dt>Amount</dt><dd>{{ record.amount|rupees }}{% if record.districts|length > 1 %}<small>Covers {{ record.districts|length }} districts, not divided</small>{% endif %}</dd></div>{% endif %}
+    {% if record.statewide %}<div><dt>Applies to</dt><dd>The whole State</dd></div>{% endif %}
     {% if record.districts %}<div><dt>District{{ "s" if record.districts|length > 1 }} named</dt><dd>{{ record.districts|join(", ") }}</dd></div>{% endif %}
   </dl>
 
@@ -67,6 +68,10 @@
               <div class="evidence-ref">{{ page_ref(e.page) }}{% if district_evidence|length > 1 %} · {{ e.districts|join(', ') }}{% endif %}</div>
               <blockquote class="evidence">{{ e.text }}</blockquote>
               {% endfor %}
+            {% elif name == 'district' and record.statewide %}
+              <strong>The whole State</strong>
+              {% if statewide_evidence %}<div class="evidence-ref">{{ page_ref(statewide_evidence.evidence_page) }}</div>
+              <blockquote class="evidence">{{ statewide_evidence.evidence_text }}</blockquote>{% endif %}
             {% elif f %}
               <strong>{{ (f.value|rupees or f.value) if name == 'budget' else (f.value|day if name == 'go_date' else f.value) }}</strong>
               <div class="evidence-ref">{{ page_ref(f.source_page) }}</div>

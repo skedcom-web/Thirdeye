@@ -76,6 +76,8 @@ class PublicRecord:
     districts: list[str] = field(default_factory=list)
     # The stored budget as a number, when it is one.
     amount: float | None = None
+    # True only when a reviewer confirmed the order covers the whole State.
+    statewide: bool = False
 
 
 def _load_fields(conn: sqlite3.Connection, record_ids: list[int]) -> dict[int, dict[str, dict]]:
@@ -111,11 +113,17 @@ def _number(value: str | None) -> float | None:
 
 def _build_records(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[PublicRecord]:
     ids = [int(row["id"]) for row in rows]
+    if not ids:
+        return []
+    statewide = {int(r["id"]) for r in conn.execute(
+        f"SELECT r.id FROM go_records r WHERE r.id IN ({', '.join('?' for _ in ids)}) AND {district_rules.confirmed_statewide()}", ids
+    ).fetchall()}
     fields, districts = _load_fields(conn, ids), district_rules.districts_by_record(conn, ids)
-    return [_build_record(row, fields[int(row["id"])], districts.get(int(row["id"]), [])) for row in rows]
+    return [_build_record(row, fields[int(row["id"])], districts.get(int(row["id"]), []), int(row["id"]) in statewide)
+            for row in rows]
 
 
-def _build_record(row: sqlite3.Row, fields: dict[str, dict], districts: list[str]) -> PublicRecord:
+def _build_record(row: sqlite3.Row, fields: dict[str, dict], districts: list[str], statewide: bool) -> PublicRecord:
     def val(name: str) -> str | None:
         f = fields.get(name)
         return f["value"] if f else None
@@ -137,11 +145,13 @@ def _build_record(row: sqlite3.Row, fields: dict[str, dict], districts: list[str
         fields=fields,
         districts=districts,
         amount=_number(val("budget")),
+        statewide=statewide,
     )
 
 
 def _filters(
-    *, department_bucket: str | None, district: str | None, q: str | None, category: str | None = None
+    *, department_bucket: str | None, district: str | None, q: str | None, category: str | None = None,
+    statewide: bool = False,
 ) -> tuple[str, str, list]:
     """Returns (extra_joins, where_sql, params) shared by search()'s count
     and page queries, so the two can never drift out of sync with each
@@ -157,6 +167,8 @@ def _filters(
         condition, district_params = district_rules.names_district(district)
         where.append(condition)
         params.extend(district_params)
+    if statewide:
+        where.append(district_rules.confirmed_statewide())
     if category:
         # The same keyword set the category counts use, so a card's number and
         # the list behind it always agree.
@@ -207,7 +219,7 @@ def _filters(
 
 def search_count(
     conn: sqlite3.Connection, *, department_bucket: str | None = None, district: str | None = None,
-    q: str | None = None,
+    q: str | None = None, statewide: bool = False,
 ) -> int:
     """search()'s total-match count alone, with none of the per-row
     PublicRecord/field-loading work -- for callers (department_readiness()'s
@@ -215,7 +227,7 @@ def search_count(
     the matches themselves. search() itself already computes this count
     cheaply before it ever builds a record; this reuses the exact same
     _filters() so the two can never drift apart."""
-    joins, where_sql, params = _filters(department_bucket=department_bucket, district=district, q=q)
+    joins, where_sql, params = _filters(department_bucket=department_bucket, district=district, q=q, statewide=statewide)
     return conn.execute(
         f"SELECT COUNT(*) AS n FROM go_records r JOIN documents d ON d.id = r.document_id{joins} WHERE {where_sql}",
         params,
@@ -229,11 +241,12 @@ def search(
     district: str | None = None,
     q: str | None = None,
     category: str | None = None,
+    statewide: bool = False,
     limit: int = 20,
     offset: int = 0,
 ) -> tuple[list[PublicRecord], int]:
     """Approved records only, newest first. Returns (records, total_count)."""
-    joins, where_sql, params = _filters(department_bucket=department_bucket, district=district, q=q, category=category)
+    joins, where_sql, params = _filters(department_bucket=department_bucket, district=district, q=q, category=category, statewide=statewide)
 
     total = conn.execute(
         f"SELECT COUNT(*) AS n FROM go_records r JOIN documents d ON d.id = r.document_id{joins} WHERE {where_sql}",

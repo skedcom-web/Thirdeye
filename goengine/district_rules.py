@@ -87,6 +87,13 @@ def names_only_district(district: str, alias: str = "r") -> tuple[str, list]:
             [*params, *spellings, *spellings])
 
 
+def confirmed_statewide(alias: str = "r") -> str:
+    """SQL condition: a reviewer confirmed the order applies to the whole
+    State. A statewide reading by the software alone never counts."""
+    return (f"{alias}.id IN (SELECT record_id FROM go_jurisdiction"
+            " WHERE jurisdiction_type = 'STATEWIDE' AND origin = 'corrected')")
+
+
 def published_names_sql() -> tuple[str, list]:
     """SQL for (record_id, district) over published orders, one row per order
     and public district name."""

@@ -13,47 +13,32 @@
 <body>
 
 {{ public_header(current_user=current_user, current_citizen=current_citizen) }}
-<main id="main">
+<main id="main" class="home">
 
-<section class="section tight" aria-labelledby="districts-heading">
-  <div class="section-kicker" aria-hidden="true">District Intelligence</div>
-  <h1 id="districts-heading" class="section-title">Compare districts</h1>
-  <p class="section-sub">
+<section class="home-section" aria-labelledby="districts-heading">
+  <p class="home-kicker">District Intelligence</p>
+  <h1 id="districts-heading" class="page-title">Compare districts</h1>
+  <p class="muted page-sub">
     Ranked by approved Government Orders only — a district with no rows below simply has no
     approved orders in Third Eye yet, not zero government activity. An order shared by several
     districts is counted in each, but its amount covers them all, so it is not added to any one total.
   </p>
 
-  <div style="display:flex; gap:10px; margin-bottom:20px;">
-    <a class="btn-sm {{ 'btn-primary' if selected_sort == 'funds' else 'btn-secondary' }}" href="/districts?sort=funds">Sort by Funds</a>
-    <a class="btn-sm {{ 'btn-primary' if selected_sort == 'projects' else 'btn-secondary' }}" href="/districts?sort=projects">Sort by Initiatives</a>
-  </div>
+  <p class="sort-links">
+    <a class="btn-lg {{ 'btn-primary' if selected_sort == 'funds' else 'btn-secondary' }}" href="/districts?sort=funds" {{ 'aria-current=true' if selected_sort == 'funds' }}>Sort by Funds</a>
+    <a class="btn-lg {{ 'btn-primary' if selected_sort == 'projects' else 'btn-secondary' }}" href="/districts?sort=projects" {{ 'aria-current=true' if selected_sort == 'projects' }}>Sort by Initiatives</a>
+  </p>
 
   {% if rankings %}
-  <div class="panel">
-    <table>
-      <thead>
-        <tr>
-          <th style="width:48px;">#</th>
-          <th>District</th>
-          <th>Funds for this district alone</th>
-          <th>Government Initiatives</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for r in rankings %}
-        <tr>
-          <td class="mono">{{ loop.index }}</td>
-          <td style="font-weight:600;">{{ r.district }}</td>
-          <td>{{ r.total_funds|inr }}</td>
-          <td>{{ r.project_count }}{% if r.shared_orders %} <span class="muted">({{ r.shared_orders }} shared)</span>{% endif %}</td>
-          <td><a href="/my-area?district={{ r.district }}">View →</a></td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  <ol class="district-list">
+    {% for r in rankings %}
+    <li><a href="/my-area?district={{ r.district|urlencode }}">
+      <strong>{{ r.district }}</strong>
+      <span>{{ r.project_count }} order{{ 's' if r.project_count != 1 }}{% if r.shared_orders %} <span class="muted">({{ r.shared_orders }} shared)</span>{% endif %}</span>
+      <span class="district-funds">{% if r.total_funds %}{{ r.total_funds|inr }} <span class="muted">for this district alone</span>{% else %}<span class="muted">No amount for this district alone</span>{% endif %}</span>
+    </a></li>
+    {% endfor %}
+  </ol>
   {% else %}
   <div class="panel orders-empty">
     <p style="font-size:18px; font-weight:600; margin:0 0 8px;">No districts with approved government actions yet.</p>
