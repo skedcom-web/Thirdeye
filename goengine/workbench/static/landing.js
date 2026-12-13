@@ -257,6 +257,45 @@
     each(".lp-hero, .lp-closing", function (el) { watch.observe(el); });
   }
 
+  /* ── The district saved on this device ──────────────────────────────── */
+  function wireSaved() {
+    var line = document.querySelector("[data-saved]");
+    function read() {
+      var name = "";
+      try { name = localStorage.getItem("thirdeye-district") || ""; } catch (e) { /* storage unavailable */ }
+      var known = Array.prototype.some.call(select.options, function (o) { return o.value && o.value === name; });
+      line.hidden = !known;
+      line.querySelector("b").textContent = known ? name : "";
+    }
+    line.querySelector("[data-saved-clear]").addEventListener("click", function () {
+      try { localStorage.removeItem("thirdeye-district"); } catch (e) { /* storage unavailable */ }
+      if (location.search) { location.href = "/"; return; }
+      choose("");
+      read();
+      search.focus();
+    });
+    window.addEventListener("pageshow", read);
+    read();
+  }
+
+  /* What the location panel (location.js) may ask of this page. A suggested
+     district is only highlighted: nothing is selected or saved until the
+     citizen confirms it. */
+  function offer() {
+    window.thirdEyeLanding = {
+      showTamilNadu: function () {
+        if (stage.getAttribute("data-view") === "tn") return;
+        history.pushState({ map: "tn" }, "");
+        show("tn", false);
+      },
+      suggest: function (names) {
+        each(".map-d", function (a) { a.classList.toggle("is-suggested", names.indexOf(a.getAttribute("data-district")) > -1); }, stage);
+      },
+      focusSearch: function () { search.focus(); },
+      confirm: function (name) { choose(name); select.form.requestSubmit(); }
+    };
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     stage = document.querySelector("[data-stage]");
     select = document.getElementById("home-district");
@@ -266,5 +305,7 @@
     wireStage();
     wireFilter();
     wireRest();
+    wireSaved();
+    offer();
   });
 })();

@@ -454,12 +454,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # also count as "Search Usage" (query_used stays False for it).
             ops_engagement.log_event(
                 conn, visitor_id=visitor_id, event_type=ops_engagement.EVENT_ORDERS_VIEW,
-                path="/orders", district=district or None, query_used=bool(q) and not cat,
+                path="/orders", query_used=bool(q) and not cat,
             )
             if cat:
                 ops_engagement.log_event(
                     conn, visitor_id=visitor_id, event_type=ops_engagement.EVENT_CATEGORY_CLICK,
-                    path="/orders", district=district or None, category=cat,
+                    path="/orders", category=cat,
                 )
         return templates.TemplateResponse(
             request,
@@ -524,7 +524,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if current_user is None:
             ops_engagement.log_event(
                 conn, visitor_id=visitor_id, event_type=ops_engagement.EVENT_ORDERS_VIEW,
-                path="/timeline", district=district or None, query_used=bool(q),
+                path="/timeline", query_used=bool(q),
             )
 
         return templates.TemplateResponse(
@@ -562,7 +562,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if current_user is None:
             ops_engagement.log_event(
                 conn, visitor_id=visitor_id, event_type=ops_engagement.EVENT_MY_AREA_VIEW,
-                path="/my-area", district=district,
+                path="/my-area",
             )
             # Timeline/Financial Intelligence are sections *within* this one
             # page (4.0's own IA decision), not separate routes -- these are
@@ -571,12 +571,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if timeline:
                 ops_engagement.log_event(
                     conn, visitor_id=visitor_id, event_type=ops_engagement.EVENT_TIMELINE_VIEW,
-                    path="/my-area", district=district,
+                    path="/my-area",
                 )
             if finance:
                 ops_engagement.log_event(
                     conn, visitor_id=visitor_id, event_type=ops_engagement.EVENT_FINANCIAL_VIEW,
-                    path="/my-area", district=district,
+                    path="/my-area",
                 )
 
         return templates.TemplateResponse(
@@ -627,12 +627,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if current_user is None:
             ops_engagement.log_event(
                 conn, visitor_id=visitor_id, event_type=ops_engagement.EVENT_GO_DETAIL_VIEW,
-                path=f"/orders/{record_id}", district=record.district, record_id=record_id,
+                path=f"/orders/{record_id}", record_id=record_id,
             )
             if ref == "timeline":
                 ops_engagement.log_event(
                     conn, visitor_id=visitor_id, event_type=ops_engagement.EVENT_TIMELINE_CLICK,
-                    path=f"/orders/{record_id}", district=record.district, record_id=record_id,
+                    path=f"/orders/{record_id}", record_id=record_id,
                 )
         return templates.TemplateResponse(
             request,

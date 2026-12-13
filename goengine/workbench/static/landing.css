@@ -259,6 +259,27 @@ body.lp h1, body.lp h2, body.lp h3 { font-family: "Segoe UI Variable Display", v
 .lp-options li.is-active { box-shadow: inset 0 0 0 2px #7c3aed; }
 .lp-options li.lp-options-none { cursor: default; background: none; font-weight: 500; }
 .lp-finder .lp-btn { min-height: 56px; padding: 0 22px; }
+/* ── Use my location ───────────────────────────────────────────────────── */
+.lp-locate-row { margin: 12px 0 0; }
+.lp-locate, .lp-saved button, .lp-panel-close {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; font-family: inherit; font-size: 15.5px; font-weight: 700; cursor: pointer;
+  color: var(--lp-link); background: var(--lp-surface); border: 1px solid var(--lp-surface-line); border-radius: 999px;
+}
+.lp-finder .lp-locate, .lp-finder .lp-saved button, .lp-finder .lp-panel-close { color: #5b21d6; background: #fff; border-color: #cfc4fb; }
+.lp-locate:hover, .lp-saved button:hover, .lp-panel-close:hover { border-color: #7c3aed; }
+.lp-locate[hidden], .lp-panel[hidden], .lp-saved[hidden], .lp-locate-note[hidden] { display: none; }
+.lp-locate-note, .lp-saved { margin: 12px 0 0 2px; font-size: 14.5px; color: var(--lp-panel-sub); }
+.lp-saved { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.lp-when-tn.is-locating form.lp-finder { display: none; }
+.lp-panel p { margin: 8px 2px 16px; color: var(--lp-panel-ink); }
+.lp-panel { scroll-margin: 92px 0 14px; }
+.lp-panel h2 { padding-right: 48px; }
+.lp-panel-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.lp-panel-actions .lp-btn { min-height: 50px; padding: 0 20px; font-size: 16px; }
+.lp-panel-actions .lp-btn-quiet { color: #3b2a9c; background: #fff; border: 1px solid #cfc4fb; box-shadow: none; }
+.lp-panel-actions .lp-link { color: #5b21d6; padding: 0 8px; }
+.lp-panel-close { position: absolute; top: 14px; right: 14px; width: 44px; padding: 0; font-size: 24px; line-height: 1; }
+
 .lp-promise { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 20px 0 0 6px; font-size: 16px; font-weight: 650; color: var(--lp-ink); }
 
 /* Only one view is shown; the other takes no space and no focus. */
@@ -309,6 +330,7 @@ body.lp h1, body.lp h2, body.lp h3 { font-family: "Segoe UI Variable Display", v
 .map-d.has-orders use { fill: var(--map-d-on); }
 .map-d:hover use, .map-d:focus-visible use { fill: #d946ef; }
 .map-d[aria-current] use { fill: #c026d3; }
+.map-d.is-suggested use { fill: #e11dba; stroke: #fff; stroke-width: 2.4; }
 .map-reach { fill: transparent; }
 .map-edge { fill: none; stroke: var(--map-coast); stroke-width: 2.2; pointer-events: none; }
 .map-glow { fill: none; stroke: #a855f7; stroke-width: 14; opacity: .28; }
@@ -528,6 +550,8 @@ body.lp .lp-message h2 { margin: 0; color: #fff; font-size: clamp(30px, 3.9vw, 5
   .map-pin { font-size: 15.5px; padding: 0 14px; transform: translate(16px, -50%); }
   .map-pin::before { width: 16px; } .map-pin::after { right: calc(100% + 12px); }
   .lp-cta { width: 100%; margin-top: 14px; }
+  .lp-when-india .lp-locate-row, .lp-finder .lp-locate-row { display: grid; }
+  .lp-panel-actions > * { flex: 1 1 100%; }
   .lp-values { gap: 12px; margin-top: 22px; text-align: left; }
   .lp-values li { font-size: 15px; padding: 12px 14px; border-radius: 18px; background: var(--lp-surface); border: 1px solid var(--lp-surface-line); }
   .lp-values li > span { width: 46px; height: 46px; box-shadow: none; }

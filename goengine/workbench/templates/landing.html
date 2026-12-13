@@ -48,6 +48,7 @@
     <div class="lp-hero-side">
       <div class="lp-when-india">
         <a class="lp-btn lp-cta" href="#explore" data-map-open>Explore Tamil Nadu {{ art.icon('arrow', 20) }}</a>
+        <p class="lp-locate-row"><button type="button" class="lp-locate" data-locate hidden>{{ art.icon('pin', 20) }} Use my location</button></p>
         <ul class="lp-values">
           <li><span>{{ art.icon('shield', 26) }}</span><div><strong>Official Orders</strong> Information from verified government sources.</div></li>
           <li><span>{{ art.icon('people', 26) }}</span><div><strong>Checked by a Person</strong> Orders reviewed against their original documents.</div></li>
@@ -55,6 +56,12 @@
         </ul>
       </div>
       <div class="lp-when-tn">
+        <div class="lp-finder lp-panel" role="region" aria-labelledby="locate-heading" data-locate-panel data-boundaries="{{ asset('tn-districts-match.json') }}" hidden>
+          <h2 id="locate-heading" tabindex="-1">Use my location</h2>
+          <p data-locate-message role="status"></p>
+          <div class="lp-panel-actions" data-locate-actions></div>
+          <button type="button" class="lp-panel-close" data-locate-close aria-label="Close">×</button>
+        </div>
         <form class="lp-finder" method="get" action="/#district" data-district-form>
           <h2 tabindex="-1" data-map-heading>Which district is yours?</h2>
           <label for="home-district">Pick it on the map, or search by name</label>
@@ -70,6 +77,9 @@
             </div>
             <button type="submit" class="lp-btn">Show orders {{ art.icon('arrow', 20) }}</button>
           </div>
+          <p class="lp-locate-row"><button type="button" class="lp-locate" data-locate hidden>{{ art.icon('pin', 20) }} Use my location</button></p>
+          <p class="lp-locate-note" data-locate-unsupported hidden>Location is not available in this browser. Please choose your district.</p>
+          <p class="lp-saved" data-saved hidden><span><b></b> is saved on this device.</span> <button type="button" data-saved-clear>Clear</button></p>
         </form>
         <p class="lp-promise"><span>No rumours.</span> <span>No assumptions.</span> <span>Official information.</span></p>
       </div>
@@ -247,5 +257,7 @@
 
 <script src="{{ asset('theme.js') }}" defer></script>
 <script src="{{ asset('landing.js') }}" defer></script>
+<script src="{{ asset('location-match.js') }}" defer></script>
+<script src="{{ asset('location.js') }}" defer></script>
 </body>
 </html>
