@@ -294,6 +294,32 @@
 {% endif %}
 
 {% if can_review and record.status in ('pending', 'approved') and pub_row.publication_status != 'published' %}
+<div class="panel" id="jurisdiction-decision">
+  <h2>Where this order applies</h2>
+  <p class="muted">Your decision from the document. Public pages show an order as statewide only after it is confirmed here. The software's earlier reading stays in the audit trail.
+    {% if jurisdiction and jurisdiction.origin == 'corrected' %}<span class="pill ok">Decided by a reviewer</span>{% endif %}</p>
+  {% set scope = {'STATEWIDE': 'statewide', 'SINGLE_DISTRICT': 'districts', 'MULTI_DISTRICT': 'districts'}.get(jurisdiction.jurisdiction_type if jurisdiction else '', 'not_stated') %}
+  <form method="post" action="/records/{{ record.record_id }}/jurisdiction">
+    <p style="display:flex; gap:16px; flex-wrap:wrap;">
+      {% for value, label in [('districts', 'Named districts'), ('statewide', 'The whole State'), ('not_stated', 'The order does not say')] %}
+      <label><input type="radio" name="scope" value="{{ value }}" {{ 'checked' if scope == value }}> {{ label }}</label>
+      {% endfor %}
+    </p>
+    <details {{ 'open' if scope == 'districts' }}><summary>Districts ({{ named_districts|length }} selected now)</summary>
+      <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:4px 12px; margin:8px 0;">
+        {% for d in all_districts %}<label><input type="checkbox" name="districts" value="{{ d }}" {{ 'checked' if d in named_districts }}> {{ d }}</label>{% endfor %}
+      </div>
+    </details>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+      <input type="number" name="page" min="1" placeholder="page" aria-label="Page that says so" style="width:90px;">
+      <input type="text" name="quote" placeholder="words from that page that say so" aria-label="Words from the document" style="flex:1 1 260px;">
+      <input type="text" name="note" placeholder="note (optional)" aria-label="Note" style="flex:1 1 160px;">
+      <button type="submit">Save decision</button>
+    </div>
+    <p class="muted" style="margin:8px 0 0; font-size:12px;">Page and words are needed for the whole State and for any district you add. Districts already listed keep their own evidence.</p>
+  </form>
+</div>
+
 <div class="panel" id="field-actions-panel">
   <h2>Field review actions</h2>
   <p class="muted">Accept confirms the current value with its evidence; the status buttons mark a field not stated / not applicable / ambiguous. The original extraction and candidates are always preserved.</p>

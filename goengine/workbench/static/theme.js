@@ -1,5 +1,5 @@
 /* Third Eye front-end behavior: theme persistence, count-up metrics,
-   cursor spotlight, mobile nav toggle. No framework, no build step. */
+   mobile nav toggle. No framework, no build step. */
 (function () {
   "use strict";
 
@@ -7,43 +7,104 @@
   var THEMES = ["light", "dark", "glass"];
 
   function applyTheme(name) {
-    if (THEMES.indexOf(name) === -1) name = "light";
+    if (THEMES.indexOf(name) === -1) return;
     document.documentElement.setAttribute("data-theme", name);
     // Force a synchronous style recalculation. Belt-and-braces: an
     // attribute-selector cascade change should repaint on its own, but this
     // guarantees it in any embedding context that defers style recalc for a
     // backgrounded/non-composited view.
     void document.documentElement.offsetHeight;
-    try { localStorage.setItem(STORAGE_KEY, name); } catch (e) { /* storage unavailable */ }
     document.querySelectorAll("[data-theme-btn]").forEach(function (btn) {
       btn.setAttribute("aria-pressed", String(btn.getAttribute("data-theme-btn") === name));
     });
   }
 
-  function initTheme() {
-    var saved = null;
-    try { saved = localStorage.getItem(STORAGE_KEY); } catch (e) { /* ignore */ }
-    applyTheme(saved || document.documentElement.getAttribute("data-theme") || "light");
-  }
-
   function wireThemeToggle() {
+    // theme-init.js already chose the theme; only a person's click is saved,
+    // so a device that switches to dark mode is still followed.
+    applyTheme(document.documentElement.getAttribute("data-theme") || "light");
     document.querySelectorAll("[data-theme-btn]").forEach(function (btn) {
       btn.addEventListener("click", function () {
-        applyTheme(btn.getAttribute("data-theme-btn"));
+        var name = btn.getAttribute("data-theme-btn");
+        applyTheme(name);
+        try { localStorage.setItem(STORAGE_KEY, name); } catch (e) { /* storage unavailable */ }
       });
     });
   }
 
   function wireMobileNav() {
-    // Generic over both header shells (marketing .site-header and the
-    // admin app-header) -- each page only ever has one of them.
+    // Generic over both header shells (public .site-header and the admin
+    // app-header) -- each page only ever has one of them.
     document.querySelectorAll("[data-nav-toggle]").forEach(function (toggle) {
       var header = toggle.closest(".site-header, .app-header");
       if (!header) return;
-      toggle.addEventListener("click", function () {
-        header.classList.toggle("nav-open");
-        toggle.setAttribute("aria-expanded", header.classList.contains("nav-open") ? "true" : "false");
+      function set(open) {
+        header.classList.toggle("nav-open", open);
+        toggle.setAttribute("aria-expanded", String(open));
+        toggle.setAttribute("aria-label", open ? "Close menu" : "Open menu");
+      }
+      function isOpen() { return header.classList.contains("nav-open"); }
+      toggle.addEventListener("click", function () { set(!isOpen()); });
+      header.addEventListener("click", function (e) {
+        if (isOpen() && e.target.closest("nav a[href]")) set(false);
       });
+      document.addEventListener("click", function (e) {
+        if (isOpen() && !header.contains(e.target)) set(false);
+      });
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && isOpen()) { set(false); toggle.focus(); }
+      });
+    });
+  }
+
+  // The landing page's district choice is remembered on this device only.
+  function wireDistrictChoice() {
+    var form = document.querySelector("[data-district-form]");
+    if (!form) return;
+    var field = form.querySelector("select"), KEY = "thirdeye-district", saved = "";
+    try { saved = localStorage.getItem(KEY) || ""; } catch (e) { /* storage unavailable */ }
+    if (!field.value && saved) field.value = saved;
+    form.addEventListener("submit", function () {
+      try { localStorage.setItem(KEY, field.value); } catch (e) { /* storage unavailable */ }
+    });
+    document.querySelectorAll("[data-district-clear]").forEach(function (link) {
+      link.addEventListener("click", function () {
+        try { localStorage.removeItem(KEY); } catch (e) { /* storage unavailable */ }
+      });
+    });
+  }
+
+  // A show/hide button inside each password box on the sign-in pages. Added
+  // here because it needs script; without script the box works as before.
+  function wirePasswordToggle() {
+    var EYE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="pw-slash" d="m4 4 16 16"/></svg>';
+    document.querySelectorAll('.auth-field-icon input[type="password"]').forEach(function (input) {
+      var label = document.querySelector('label[for="' + input.id + '"]');
+      var name = (label ? label.textContent : "password").trim().toLowerCase();
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "pw-toggle";
+      button.innerHTML = EYE;
+      function set(shown) {
+        input.type = shown ? "text" : "password";
+        button.classList.toggle("is-shown", shown);
+        button.title = (shown ? "Hide " : "Show ") + name;
+        button.setAttribute("aria-label", button.title);
+      }
+      set(false);
+      button.addEventListener("click", function () { set(input.type === "password"); });
+      // Hidden again before sending, so browsers still treat it as a password.
+      input.form.addEventListener("submit", function () { set(false); });
+      input.setAttribute("spellcheck", "false");
+      input.setAttribute("autocapitalize", "none");
+      input.parentNode.appendChild(button);
+      input.parentNode.classList.add("has-pw-toggle");
+    });
+  }
+
+  function wireAutosubmit() {
+    document.querySelectorAll("[data-autosubmit]").forEach(function (field) {
+      field.addEventListener("change", function () { field.form.submit(); });
     });
   }
 
@@ -157,18 +218,6 @@
     setTimeout(attempt, delay);
   }
 
-  function wireSpotlight() {
-    var hero = document.querySelector(".hero");
-    if (!hero || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    hero.addEventListener("pointermove", function (e) {
-      var rect = hero.getBoundingClientRect();
-      var x = ((e.clientX - rect.left) / rect.width) * 100;
-      var y = ((e.clientY - rect.top) / rect.height) * 100;
-      hero.style.setProperty("--spot-x", x + "%");
-      hero.style.setProperty("--spot-y", y + "%");
-    });
-  }
-
   function countUp(el) {
     var target = parseFloat(el.getAttribute("data-count-to") || "0");
     var duration = 1100;
@@ -224,16 +273,14 @@
     els.forEach(function (el) { observer.observe(el); });
   }
 
-  // Apply theme immediately (this file is loaded with `defer`, so DOM
-  // exists, but we still run before paint-affecting layout settles).
-  initTheme();
-
   document.addEventListener("DOMContentLoaded", function () {
     wireThemeToggle();
     wireMobileNav();
+    wireAutosubmit();
+    wireDistrictChoice();
+    wirePasswordToggle();
     wireDeptMultiselect();
     wireAutoRefresh();
-    wireSpotlight();
     wireCountUp();
     wireScrollReveal();
   });

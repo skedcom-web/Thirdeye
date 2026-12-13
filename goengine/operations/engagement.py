@@ -46,21 +46,24 @@ def log_event(
     visitor_id: str,
     event_type: str,
     path: str,
-    district: str | None = None,
     category: str | None = None,
     record_id: int | None = None,
     query_used: bool = False,
 ) -> None:
     """One row per citizen-facing page view or click. Never raises -- a
-    logging failure must never break a page render for a real visitor."""
+    logging failure must never break a page render for a real visitor.
+
+    There is deliberately no district argument (BP09): a district beside the
+    year-long visitor cookie would become a location history. The column
+    stays for rows written before."""
     try:
         conn.execute(
             """
             INSERT INTO engagement_events
-                (visitor_id, event_type, path, district, category, record_id, query_used, occurred_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (visitor_id, event_type, path, category, record_id, query_used, occurred_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (visitor_id, event_type, path, district, category, record_id, int(query_used), utcnow()),
+            (visitor_id, event_type, path, category, record_id, int(query_used), utcnow()),
         )
     except Exception:
         pass

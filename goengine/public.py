@@ -18,7 +18,8 @@ import re
 import sqlite3
 from dataclasses import dataclass, field
 
-from .review import STATUS_APPROVED
+from . import district_rules
+from .review import NON_VALUE_STATUSES, STATUS_APPROVED
 
 # Human-readable labels for certification/categorize.py's ALL_BUCKETS, used
 # only for display -- the bucket_key strings themselves are the query values.
@@ -70,32 +71,59 @@ class PublicRecord:
     sha256: str
     page_count: int
     fields: dict[str, dict] = field(default_factory=dict)
+    # Every district the order names (district_rules.py); `district` above is
+    # only the single-value field, empty when an order covers several.
+    districts: list[str] = field(default_factory=list)
+    # The stored budget as a number, when it is one.
+    amount: float | None = None
+    # True only when a reviewer confirmed the order covers the whole State.
+    statewide: bool = False
 
 
-def _load_fields(conn: sqlite3.Connection, record_id: int) -> dict[str, dict]:
+def _load_fields(conn: sqlite3.Connection, record_ids: list[int]) -> dict[int, dict[str, dict]]:
+    """Current public fields for a page of records, in one query."""
+    found: dict[int, dict[str, dict]] = {record_id: {} for record_id in record_ids}
+    if not record_ids:
+        return found
     rows = conn.execute(
-        """
-        SELECT field_name, normalized_value, source_page, source_text
+        f"""
+        SELECT record_id, field_name, normalized_value, source_page, source_text
           FROM go_fields
-         WHERE record_id = ? AND superseded_by IS NULL
-         ORDER BY field_name
+         WHERE record_id IN ({', '.join('?' for _ in record_ids)}) AND superseded_by IS NULL
+         ORDER BY record_id, field_name
         """,
-        (record_id,),
+        record_ids,
     ).fetchall()
-    return {
-        r["field_name"]: {
-            "value": r["normalized_value"],
-            "source_page": int(r["source_page"]),
-            "source_text": r["source_text"],
-        }
-        for r in rows
-        if r["normalized_value"] not in ("NOT_STATED", "NOT_APPLICABLE", "AMBIGUOUS_REQUIRES_REVIEW")
-    }
+    for r in rows:
+        if r["normalized_value"] not in NON_VALUE_STATUSES:
+            found[int(r["record_id"])][r["field_name"]] = {
+                "value": r["normalized_value"],
+                "source_page": int(r["source_page"]),
+                "source_text": r["source_text"],
+            }
+    return found
 
 
-def _build_record(conn: sqlite3.Connection, row: sqlite3.Row) -> PublicRecord:
-    fields = _load_fields(conn, int(row["id"]))
+def _number(value: str | None) -> float | None:
+    try:
+        return float(value) if value else None
+    except ValueError:
+        return None
 
+
+def _build_records(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[PublicRecord]:
+    ids = [int(row["id"]) for row in rows]
+    if not ids:
+        return []
+    statewide = {int(r["id"]) for r in conn.execute(
+        f"SELECT r.id FROM go_records r WHERE r.id IN ({', '.join('?' for _ in ids)}) AND {district_rules.confirmed_statewide()}", ids
+    ).fetchall()}
+    fields, districts = _load_fields(conn, ids), district_rules.districts_by_record(conn, ids)
+    return [_build_record(row, fields[int(row["id"])], districts.get(int(row["id"]), []), int(row["id"]) in statewide)
+            for row in rows]
+
+
+def _build_record(row: sqlite3.Row, fields: dict[str, dict], districts: list[str], statewide: bool) -> PublicRecord:
     def val(name: str) -> str | None:
         f = fields.get(name)
         return f["value"] if f else None
@@ -115,11 +143,15 @@ def _build_record(conn: sqlite3.Connection, row: sqlite3.Row) -> PublicRecord:
         sha256=row["sha256"],
         page_count=int(row["page_count"]),
         fields=fields,
+        districts=districts,
+        amount=_number(val("budget")),
+        statewide=statewide,
     )
 
 
 def _filters(
-    *, department_bucket: str | None, district: str | None, q: str | None
+    *, department_bucket: str | None, district: str | None, q: str | None, category: str | None = None,
+    statewide: bool = False,
 ) -> tuple[str, str, list]:
     """Returns (extra_joins, where_sql, params) shared by search()'s count
     and page queries, so the two can never drift out of sync with each
@@ -132,14 +164,21 @@ def _filters(
         where.append("dc.department_bucket = ?")
         params.append(department_bucket)
     if district:
-        where.append(
-            "(EXISTS (SELECT 1 FROM go_fields f WHERE f.record_id = r.id "
-            "AND f.field_name = 'district' AND f.superseded_by IS NULL AND f.normalized_value = ?) "
-            "OR EXISTS (SELECT 1 FROM go_jurisdiction j JOIN go_jurisdiction_districts jd ON jd.jurisdiction_id = j.id "
-            "WHERE j.record_id = r.id AND jd.district = ?))"
-        )
-        params.append(district)
-        params.append(district)
+        condition, district_params = district_rules.names_district(district)
+        where.append(condition)
+        params.extend(district_params)
+    if statewide:
+        where.append(district_rules.confirmed_statewide())
+    if category:
+        # The same keyword set the category counts use, so a card's number and
+        # the list behind it always agree.
+        from .intelligence import SUBJECT_KEYWORDS
+
+        keywords = SUBJECT_KEYWORDS.get(category, ())
+        likes = " OR ".join("f.normalized_value ILIKE ?" for _ in keywords) or "FALSE"
+        where.append(f"EXISTS (SELECT 1 FROM go_fields f WHERE f.record_id = r.id AND f.field_name = 'subject' "
+                     f"AND f.superseded_by IS NULL AND ({likes}))")
+        params.extend(f"%{keyword}%" for keyword in keywords)
     if q:
         q_stripped = q.strip()
         dept_code_match = _DEPARTMENT_CODE_GO_QUERY_RE.match(q_stripped)
@@ -180,7 +219,7 @@ def _filters(
 
 def search_count(
     conn: sqlite3.Connection, *, department_bucket: str | None = None, district: str | None = None,
-    q: str | None = None,
+    q: str | None = None, statewide: bool = False,
 ) -> int:
     """search()'s total-match count alone, with none of the per-row
     PublicRecord/field-loading work -- for callers (department_readiness()'s
@@ -188,7 +227,7 @@ def search_count(
     the matches themselves. search() itself already computes this count
     cheaply before it ever builds a record; this reuses the exact same
     _filters() so the two can never drift apart."""
-    joins, where_sql, params = _filters(department_bucket=department_bucket, district=district, q=q)
+    joins, where_sql, params = _filters(department_bucket=department_bucket, district=district, q=q, statewide=statewide)
     return conn.execute(
         f"SELECT COUNT(*) AS n FROM go_records r JOIN documents d ON d.id = r.document_id{joins} WHERE {where_sql}",
         params,
@@ -201,11 +240,13 @@ def search(
     department_bucket: str | None = None,
     district: str | None = None,
     q: str | None = None,
+    category: str | None = None,
+    statewide: bool = False,
     limit: int = 20,
     offset: int = 0,
 ) -> tuple[list[PublicRecord], int]:
     """Approved records only, newest first. Returns (records, total_count)."""
-    joins, where_sql, params = _filters(department_bucket=department_bucket, district=district, q=q)
+    joins, where_sql, params = _filters(department_bucket=department_bucket, district=district, q=q, category=category, statewide=statewide)
 
     total = conn.execute(
         f"SELECT COUNT(*) AS n FROM go_records r JOIN documents d ON d.id = r.document_id{joins} WHERE {where_sql}",
@@ -226,7 +267,7 @@ def search(
         [*params, limit, offset],
     ).fetchall()
 
-    return [_build_record(conn, row) for row in rows], int(total)
+    return _build_records(conn, rows), int(total)
 
 
 def get(conn: sqlite3.Connection, record_id: int) -> PublicRecord | None:
@@ -242,7 +283,7 @@ def get(conn: sqlite3.Connection, record_id: int) -> PublicRecord | None:
     ).fetchone()
     if row is None:
         return None
-    return _build_record(conn, row)
+    return _build_records(conn, [row])[0]
 
 
 def get_by_slug(conn: sqlite3.Connection, slug: str) -> PublicRecord | None:
@@ -261,7 +302,7 @@ def get_by_slug(conn: sqlite3.Connection, slug: str) -> PublicRecord | None:
     ).fetchone()
     if row is None:
         return None
-    return _build_record(conn, row)
+    return _build_records(conn, [row])[0]
 
 
 def get_full_text(conn: sqlite3.Connection, record_id: int) -> str | None:
@@ -313,21 +354,6 @@ def filter_options(conn: sqlite3.Connection) -> dict:
         """,
         (STATUS_APPROVED,),
     ).fetchall()
-    districts = conn.execute(
-        """
-        SELECT district FROM (
-            SELECT f.normalized_value AS district
-              FROM go_records r JOIN go_fields f ON f.record_id = r.id
-             WHERE r.status = ? AND r.publication_status = 'published' AND f.field_name = 'district' AND f.superseded_by IS NULL
-            UNION
-            SELECT jd.district AS district
-              FROM go_records r JOIN go_jurisdiction j ON j.record_id = r.id
-              JOIN go_jurisdiction_districts jd ON jd.jurisdiction_id = j.id
-             WHERE r.status = ? AND r.publication_status = 'published'
-        ) u ORDER BY district
-        """,
-        (STATUS_APPROVED, STATUS_APPROVED),
-    ).fetchall()
     years = conn.execute(
         "SELECT DISTINCT go_year FROM go_records WHERE status = ? AND publication_status = 'published' AND go_year IS NOT NULL ORDER BY go_year DESC",
         (STATUS_APPROVED,),
@@ -337,6 +363,6 @@ def filter_options(conn: sqlite3.Connection) -> dict:
             {"key": r["bucket"], "label": DEPARTMENT_LABELS.get(r["bucket"], r["bucket"].title())}
             for r in departments
         ],
-        "districts": [r["district"] for r in districts],
+        "districts": district_rules.published_districts(conn),
         "years": [int(r["go_year"]) for r in years],
     }

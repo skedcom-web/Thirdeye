@@ -2,450 +2,262 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Third Eye — The Citizen's Third Eye | Tamil Nadu Government Orders</title>
-<meta name="description" content="Third Eye helps citizens discover development projects, budgets, and public works officially approved for their locality — using authentic Tamil Nadu government records. No rumours, no assumptions, just official information.">
-<meta name="theme-color" content="#1d4ed8">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/theme.css?v=17">
-{% from "_partials.html" import mark, tn_map, theme_init_script, theme_picker %}
+<meta name="description" content="Read Tamil Nadu Government Orders by district. Every order is checked by a person against the original government document.">
+<link rel="stylesheet" href="{{ asset('theme.css') }}">
+<link rel="stylesheet" href="{{ asset('landing.css') }}">
+{% from "_partials.html" import theme_init_script, public_header, category_icon, order_card %}
+{% import "_landing_art.html" as art %}
+{% import "_landing_map.html" as maps %}
 {{ theme_init_script() }}
 </head>
-<body>
+<body class="lp">
 
-<!-- ═══════════════════════ NAVIGATION ═══════════════════════ -->
-<header class="site-header" id="top">
-  <a class="brand" href="/">{{ mark(30, 'headMark') }} Third Eye</a>
+{{ public_header(current_user=current_user, current_citizen=current_citizen, art=art) }}
+<main id="main">
 
-  <button class="nav-toggle" data-nav-toggle aria-label="Open navigation" aria-expanded="false" aria-controls="main-nav">
-    <span class="hamburger-bar"></span>
-    <span class="hamburger-bar"></span>
-    <span class="hamburger-bar"></span>
-  </button>
+{% macro entry_card(a) %}{{ order_card('/orders/' ~ a.record_id, a.go_identifier, a.go_date, a.subject, a.department, a.districts, a.budget) }}{% endmacro %}
 
-  <nav id="main-nav" aria-label="Main navigation">
-    <a href="#home" class="nav-link">Home</a>
-    <a href="/my-area" class="nav-link">My Area</a>
-    <a href="#explore" class="nav-link">Explore</a>
-    <a href="/orders" class="nav-link">Districts</a>
-    <a href="/taluks" class="nav-link">Taluks</a>
-    <a href="/villages" class="nav-link">Villages</a>
-    <a href="#how" class="nav-link">How It Works</a>
-    <a href="#coverage" class="nav-link">Coverage</a>
-    <a href="#about" class="nav-link">About</a>
-  </nav>
+{% set tn_open = selected_district != "" %}
+{{ maps.shapes(shapes) }}
+<section class="lp-hero" aria-labelledby="hero-heading" data-stage data-view="{{ 'tn' if tn_open else 'india' }}">
+  <div class="lp-stars" aria-hidden="true"></div>
+  <div class="lp-scene" aria-hidden="true">
+    {{ art.tower() }}
+    {{ art.trees('right') }}
+    {{ art.hills('hero') }}
+  </div>
+  <div class="lp-wrap lp-hero-grid">
+    <div class="lp-hero-copy">
+      <p class="lp-badge">Citizen empowerment platform</p>
+      <h1 id="hero-heading">Know your district. <span>Empower your <em class="lp-glow-text">future.</em></span></h1>
+      <p class="lp-lead">Explore the Government Orders that shape people, projects and development across Tamil Nadu.</p>
+    </div>
 
-  <div class="header-end">
-    {{ theme_picker() }}
-    {% if current_user %}
-    <a class="btn-lg btn-secondary btn-nav-cta" href="/admin" aria-label="Go to Admin dashboard">Admin →</a>
-    {% elif current_citizen %}
-    <a class="btn-lg btn-secondary btn-nav-cta" href="/dashboard">Dashboard</a>
+    <div class="lp-map">
+      <p class="lp-trail">
+        <a href="/" data-map-close data-district-clear>{{ art.icon('back', 16) }} India</a>
+        <span aria-hidden="true">›</span> <strong>Tamil Nadu</strong>
+        <span class="lp-trail-end" data-map-crumb{% if not tn_open %} hidden{% endif %}><span aria-hidden="true">›</span> <b>{{ selected_district }}</b></span>
+      </p>
+      <div class="lp-map-box">{{ maps.india(shapes, district_counts, selected_district) }}</div>
+      <p class="lp-sr" role="status" data-map-status></p>
+    </div>
+
+    <div class="lp-hero-side">
+      <div class="lp-when-india">
+        <a class="lp-btn lp-cta" href="#explore" data-map-open>Explore Tamil Nadu {{ art.icon('arrow', 20) }}</a>
+        <p class="lp-locate-row"><button type="button" class="lp-locate" data-locate hidden>{{ art.icon('pin', 20) }} Use my location</button></p>
+        <ul class="lp-values">
+          <li><span>{{ art.icon('shield', 26) }}</span><div><strong>Official Orders</strong> Information from verified government sources.</div></li>
+          <li><span>{{ art.icon('people', 26) }}</span><div><strong>Checked by a Person</strong> Orders reviewed against their original documents.</div></li>
+          <li><span>{{ art.icon('layers', 26) }}</span><div><strong>With Evidence</strong> Read the original PDF and supporting details.</div></li>
+        </ul>
+      </div>
+      <div class="lp-when-tn">
+        <div class="lp-finder lp-panel" role="region" aria-labelledby="locate-heading" data-locate-panel data-boundaries="{{ asset('tn-districts-match.json') }}" hidden>
+          <h2 id="locate-heading" tabindex="-1">Use my location</h2>
+          <p data-locate-message role="status"></p>
+          <div class="lp-panel-actions" data-locate-actions></div>
+          <button type="button" class="lp-panel-close" data-locate-close aria-label="Close">×</button>
+        </div>
+        <form class="lp-finder" method="get" action="/#district" data-district-form>
+          <h2 tabindex="-1" data-map-heading>Which district is yours?</h2>
+          <label for="home-district">Pick it on the map, or search by name</label>
+          <div class="lp-finder-row">
+            <div class="lp-select" data-district-search>
+              {{ art.icon('pin', 24) }}
+              <select name="district" id="home-district" required>
+                <option value="">Choose district</option>
+                {% for d in districts %}
+                <option value="{{ d }}" data-also="{{ spellings[d] }}" {% if selected_district == d %}selected{% endif %}>{{ d }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <button type="submit" class="lp-btn">Show orders {{ art.icon('arrow', 20) }}</button>
+          </div>
+          <p class="lp-locate-row"><button type="button" class="lp-locate" data-locate hidden>{{ art.icon('pin', 20) }} Use my location</button></p>
+          <p class="lp-locate-note" data-locate-unsupported hidden>Location is not available in this browser. Please choose your district.</p>
+          <p class="lp-saved" data-saved hidden><span><b></b> is saved on this device.</span> <button type="button" data-saved-clear>Clear</button></p>
+        </form>
+        <p class="lp-promise"><span>No rumours.</span> <span>No assumptions.</span> <span>Official information.</span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="lp-stats-band" id="metrics" aria-labelledby="metrics-heading">
+  <div class="lp-wrap">
+    <h2 id="metrics-heading" class="lp-sr">What Third Eye holds today</h2>
+    <div class="lp-stats reveal">
+      <div class="lp-stat tint-violet">
+        <span class="lp-stat-icon">{{ art.icon('file', 30) }}</span>
+        <div><div class="metric-n" data-count-to="{{ stats.total_published }}">{{ stats.total_published }}</div>
+        <div class="metric-l">Total Published GOs</div></div>
+      </div>
+      <div class="lp-stat tint-indigo">
+        <span class="lp-stat-icon">{{ art.icon('bank', 30) }}</span>
+        <div><div class="metric-n" data-count-to="{{ stats.departments_covered }}">{{ stats.departments_covered }}</div>
+        <div class="metric-l">Departments Covered</div></div>
+      </div>
+      <div class="lp-stat tint-blue">
+        <span class="lp-stat-icon">{{ art.icon('calendar', 30) }}</span>
+        <div><div class="metric-n" data-count-to="{{ stats.years_covered }}">{{ stats.years_covered }}</div>
+        <div class="metric-l">Years Covered</div></div>
+      </div>
+      <div class="lp-stat tint-cyan">
+        <span class="lp-stat-icon">{{ art.icon('clock', 30) }}</span>
+        <div><div class="metric-n">{{ stats.latest_publication_date[:10]|day if stats.latest_publication_date else 'None yet' }}</div>
+        <div class="metric-l">Latest Publication Date</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+{% if selected_district %}
+<section class="lp-section" id="district" aria-labelledby="district-heading">
+  <div class="lp-wrap">
+    <div class="lp-head">
+      <div>
+        <h2 id="district-heading">Orders that name <span class="lp-glow-text">{{ selected_district }}</span></h2>
+        {% if district_total %}<p>{{ district_total }} published order{{ 's' if district_total != 1 else '' }} name{{ 's' if district_total == 1 else '' }} this district.</p>{% endif %}
+      </div>
+      <a class="lp-link" href="/" data-district-clear>Clear</a>
+    </div>
+    {% if district_total %}
+    <div class="lp-orders lp-orders-2">{% for a in district_orders %}{{ entry_card(a) }}{% endfor %}</div>
+    <p class="lp-more"><a class="lp-btn lp-btn-quiet" href="/my-area?district={{ selected_district|urlencode }}">See all for {{ selected_district }} {{ art.icon('arrow', 18) }}</a></p>
     {% else %}
-    <a class="nav-link" href="/login">Admin</a>
-    <a class="btn-lg btn-primary btn-nav-cta" href="/citizen/login">Login</a>
+    <div class="lp-empty">
+      {{ art.waiting() }}
+      <div><h3>No published order names {{ selected_district }} yet.</h3>
+      <p>Some orders do not say which districts they cover, so please also look at <a href="/orders">all orders</a>.</p></div>
+    </div>
     {% endif %}
   </div>
-</header>
-
-{% if not current_user and not current_citizen %}
-<div class="citizen-banner" role="note">
-  <span>📢 Register free to download Government Orders, receive updates, and access advanced citizen services.</span>
-  <a href="/register" class="citizen-banner-cta">Register Now <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
-</div>
-{% endif %}
-
-<!-- ═══════════════════════ SECTION 1: HERO ═══════════════════════ -->
-<section class="hero" id="home" aria-labelledby="hero-heading">
-
-  <div class="hero-badge" role="text">
-    <span aria-hidden="true">👁️</span>
-    THE CITIZEN'S THIRD EYE
-  </div>
-
-  <h1 id="hero-heading">
-    Government announced a project in your area?<br>
-    <span class="hero-highlight">Find out what was promised.</span><br>
-    Find out what happened.
-  </h1>
-
-  <p class="sub">
-    Third Eye helps citizens discover development projects, budgets, and public works
-    officially approved for their locality using authentic government records.
-  </p>
-
-  <p class="sub-emphasis" aria-label="Our promise">
-    No rumours.&nbsp;&nbsp;No assumptions.&nbsp;&nbsp;Just official information.
-  </p>
-
-  <div class="actions" role="group" aria-label="Primary actions">
-    <a class="btn-lg btn-primary pulse-cta" href="#explore" id="hero-explore-btn">
-      <span aria-hidden="true">🔍</span> Explore My Area
-    </a>
-    <a class="btn-lg btn-secondary" href="#how" id="hero-how-btn">
-      How It Works ↓
-    </a>
-  </div>
-
-  <div class="hero-visual" aria-label="Illustrative Tamil Nadu map with floating project category indicators" role="img">
-    <div class="tn-map">{{ tn_map() }}</div>
-    <span class="floating-icon fi-1" aria-hidden="true">🚧 Roads</span>
-    <span class="floating-icon fi-2" aria-hidden="true">🏫 Schools</span>
-    <span class="floating-icon fi-3" aria-hidden="true">🏥 Hospitals</span>
-    <span class="floating-icon fi-4" aria-hidden="true">💧 Water</span>
-    <span class="floating-icon fi-5" aria-hidden="true">🌾 Agriculture</span>
-  </div>
-
-</section>
-
-<!-- ═══════════════════════ SECTION 2a: TRUST BANNER ═══════════════════════ -->
-<section class="trust-banner" aria-label="Why citizens can trust Third Eye">
-  <div class="trust-banner-inner reveal reveal-stagger">
-    <div class="trust-item">
-      <span class="trust-icon" aria-hidden="true">🏛</span>
-      <span class="trust-label">Official Government Records</span>
-    </div>
-    <div class="trust-divider" aria-hidden="true"></div>
-    <div class="trust-item">
-      <span class="trust-icon" aria-hidden="true">📄</span>
-      <span class="trust-label">Verified Public Documents</span>
-    </div>
-    <div class="trust-divider" aria-hidden="true"></div>
-    <div class="trust-item">
-      <span class="trust-icon" aria-hidden="true">📍</span>
-      <span class="trust-label">Local Area Visibility</span>
-    </div>
-    <div class="trust-divider" aria-hidden="true"></div>
-    <div class="trust-item">
-      <span class="trust-icon" aria-hidden="true">👥</span>
-      <span class="trust-label">Built for Citizens</span>
-    </div>
-  </div>
-</section>
-
-<!-- ═══════════════════════ SECTION 2b: LIVE METRICS ═══════════════════════ -->
-<section class="section tight" id="metrics" aria-labelledby="metrics-heading">
-  <h2 id="metrics-heading" class="section-title reveal" style="margin-bottom:40px;">
-    The platform, by the numbers
-  </h2>
-  <div class="metric-row reveal reveal-stagger">
-    <a class="glass-card" href="/orders" aria-label="View total published Government Orders">
-      <div class="metric-n" data-count-to="{{ stats.total_published }}" aria-live="polite">0</div>
-      <div class="metric-l">📚 Total Published GOs</div>
-    </a>
-    <div class="glass-card" role="group" aria-label="Departments covered metric">
-      <div class="metric-n" data-count-to="{{ stats.departments_covered }}" aria-live="polite">0</div>
-      <div class="metric-l">🏛 Departments Covered</div>
-    </div>
-    <div class="glass-card" role="group" aria-label="Years covered metric">
-      <div class="metric-n" data-count-to="{{ stats.years_covered }}" aria-live="polite">0</div>
-      <div class="metric-l">📅 Years Covered</div>
-    </div>
-    <div class="glass-card" role="group" aria-label="Latest publication date metric">
-      <div class="metric-n" style="font-size:22px;" aria-live="polite">{{ stats.latest_publication_date[:10] if stats.latest_publication_date else 'None yet' }}</div>
-      <div class="metric-l">🕐 Latest Publication Date</div>
-    </div>
-  </div>
-  <p class="muted" style="text-align:center; margin-top:16px; font-size:13px;">
-    Data sourced from official Tamil Nadu Government publications.
-  </p>
-</section>
-
-{% if recent_actions %}
-<!-- ═══════════════════════ SECTION 2c: RECENT GOVERNMENT ACTIONS ═══════════════════════ -->
-<section class="section tight" id="recent-actions" aria-labelledby="recent-actions-heading">
-  <div class="section-kicker" aria-hidden="true">Just In</div>
-  <h2 id="recent-actions-heading" class="section-title reveal">Recent Government Actions</h2>
-  <p class="section-sub">The latest Government Orders verified and published on Third Eye.</p>
-  <div class="card-grid reveal reveal-stagger" role="list" aria-label="Recent Government Orders">
-    {% for a in recent_actions %}
-    <a class="feature-card" role="listitem" href="/orders/{{ a.record_id }}">
-      <div class="orders-card-meta" style="margin-bottom:8px;">
-        <span class="pill neutral">{{ a.department_label }}</span>
-        <span class="muted" style="font-size:13px;">{{ a.go_date.strftime('%d %b %Y') }}</span>
-      </div>
-      {% if a.subject %}<p style="margin:0 0 8px; font-weight:600;">{{ a.subject[:140] }}{% if a.subject|length > 140 %}…{% endif %}</p>{% endif %}
-      {% if a.budget %}<p class="muted" style="margin:0; font-size:13px;">{{ a.budget|inr }}</p>{% endif %}
-    </a>
-    {% endfor %}
-  </div>
-  <p style="margin-top:20px;"><a href="/my-area">See the full timeline in My Area →</a></p>
 </section>
 {% endif %}
 
-<!-- ═══════════════════════ SECTION 3: WHY THIRD EYE EXISTS ═══════════════════════ -->
-<section class="section" id="why" aria-labelledby="why-heading">
-  <div class="section-kicker" aria-hidden="true">Why Third Eye Exists</div>
-  <h2 id="why-heading" class="section-title reveal">Ever wondered what happened to the projects announced for your area?</h2>
-  <p class="section-sub">Every year governments announce:</p>
-
-  <div class="chip-row reveal reveal-stagger" role="list" aria-label="Types of government projects">
-    <span class="chip" role="listitem">🚧 Roads</span>
-    <span class="chip" role="listitem">🏥 Hospitals</span>
-    <span class="chip" role="listitem">🏫 Schools</span>
-    <span class="chip" role="listitem">💧 Water Projects</span>
-    <span class="chip" role="listitem">🌾 Agriculture Programs</span>
-    <span class="chip" role="listitem">🏘 Community Development</span>
-  </div>
-
-  <p class="section-sub" style="margin-bottom:8px;">But many citizens never know:</p>
-  <ul class="plain-list" aria-label="Information citizens often miss">
-    <li>What was approved</li>
-    <li>Who approved it</li>
-    <li>Which department is responsible</li>
-    <li>What budget was allocated</li>
-    <li>What information is publicly available</li>
-  </ul>
-  <p class="section-sub" style="margin-top:32px; max-width:640px;">
-    Third Eye helps make that information easier to discover and understand.
-  </p>
-</section>
-
-<!-- ═══════════════════════ SECTION 4: WHAT CAN YOU FIND ═══════════════════════ -->
-<section class="section" id="find" aria-labelledby="find-heading">
-  <div class="section-kicker" aria-hidden="true">What Can You Find</div>
-  <h2 id="find-heading" class="section-title reveal">Public information, organized by what matters to you</h2>
-
-  <div class="card-grid reveal reveal-stagger" role="list" aria-label="Categories of government information available">
-    <article class="feature-card" role="listitem" tabindex="0">
-      <div class="icon emoji cat-roads" aria-hidden="true">🚧</div>
-      <h3>Road Projects</h3>
-      <p>See infrastructure-related development information approved for your area.</p>
-    </article>
-    <article class="feature-card" role="listitem" tabindex="0">
-      <div class="icon emoji cat-health" aria-hidden="true">🏥</div>
-      <h3>Healthcare</h3>
-      <p>Hospitals, PHCs, and health infrastructure serving your community.</p>
-    </article>
-    <article class="feature-card" role="listitem" tabindex="0">
-      <div class="icon emoji cat-edu" aria-hidden="true">🏫</div>
-      <h3>Education</h3>
-      <p>Schools and educational development initiatives in your locality.</p>
-    </article>
-    <article class="feature-card" role="listitem" tabindex="0">
-      <div class="icon emoji cat-water" aria-hidden="true">💧</div>
-      <h3>Water &amp; Sanitation</h3>
-      <p>Water supply, drainage, and sanitation programmes near you.</p>
-    </article>
-    <article class="feature-card" role="listitem" tabindex="0">
-      <div class="icon emoji cat-agri" aria-hidden="true">🌾</div>
-      <h3>Agriculture</h3>
-      <p>Government schemes and programs affecting rural communities.</p>
-    </article>
-    <article class="feature-card" role="listitem" tabindex="0">
-      <div class="icon emoji cat-community" aria-hidden="true">🏘</div>
-      <h3>Community Development</h3>
-      <p>Public facilities, parks, and local development works.</p>
-    </article>
-  </div>
-</section>
-
-<!-- ═══════════════════════ SECTION 5: HOW IT WORKS ═══════════════════════ -->
-<section class="section" id="how" aria-labelledby="how-heading">
-  <div class="section-kicker" aria-hidden="true">How It Works</div>
-  <h2 id="how-heading" class="section-title reveal">From official record to citizen clarity</h2>
-
-  <div class="timeline reveal reveal-stagger" role="list" aria-label="Four steps of how Third Eye works">
-    <div class="t-item" role="listitem">
-      <div class="t-step-num" aria-hidden="true">1</div>
-      <div class="t-marker" aria-hidden="true">🏛</div>
-      <div class="t-body">
-        <h3>Government publishes official records</h3>
-        <p>Only approved government sources are used — nothing enters Third Eye without an official document behind it.</p>
+<section class="lp-section" id="recent-actions" aria-labelledby="recent-heading">
+  <div class="lp-wrap">
+    <div class="lp-head">
+      <div><h2 id="recent-heading">Latest Government Orders</h2><p>Explore public decisions. Stay informed. Newest first, by the date printed on the order.</p></div>
+      {% if recent_actions %}<a class="lp-link" href="/orders">See all {{ art.icon('arrow', 18) }}</a>{% endif %}
+    </div>
+    {% if recent_actions %}
+    <div class="lp-orders lp-swipe" role="region" aria-labelledby="recent-heading" tabindex="0">{% for a in recent_actions %}{{ entry_card(a) }}{% endfor %}</div>
+    {% else %}
+    <div class="lp-empty reveal">
+      {{ art.waiting() }}
+      <div>
+        <h3>The first orders are on their way.</h3>
+        <p>No orders are published yet. Every order is read against its original document by a person before it appears here, and nothing is shown until that is done.</p>
+        <p><a class="lp-link" href="#how">See how an order is checked {{ art.icon('arrow', 18) }}</a></p>
       </div>
     </div>
-    <div class="t-item" role="listitem">
-      <div class="t-step-num" aria-hidden="true">2</div>
-      <div class="t-marker" aria-hidden="true">📄</div>
-      <div class="t-body">
-        <h3>Third Eye organizes information</h3>
-        <p>Records are structured and categorized so they're easy to browse instead of buried in a PDF.</p>
-      </div>
-    </div>
-    <div class="t-item" role="listitem">
-      <div class="t-step-num" aria-hidden="true">3</div>
-      <div class="t-marker" aria-hidden="true">📍</div>
-      <div class="t-body">
-        <h3>Citizens explore information by location</h3>
-        <p>Find what's relevant to your own district and locality — filtered to your area.</p>
-      </div>
-    </div>
-    <div class="t-item" role="listitem">
-      <div class="t-step-num" aria-hidden="true">4</div>
-      <div class="t-marker" aria-hidden="true">👁️</div>
-      <div class="t-body">
-        <h3>Citizens stay informed</h3>
-        <p>Know what was promised, what was funded, and what's actually been delivered.</p>
-      </div>
-    </div>
+    {% endif %}
   </div>
 </section>
 
-<!-- ═══════════════════════ SECTION 6: EXPLORE BY AREA ═══════════════════════ -->
-<section class="section tight" id="explore" aria-labelledby="explore-heading">
-  <div class="section-kicker" aria-hidden="true">Explore By Location</div>
-  <h2 id="explore-heading" class="section-title reveal">Find what's relevant to your area</h2>
-  <p class="section-sub">Third Eye is built to let you drill down from state level all the way to your own locality.</p>
-
-  <div class="explore-flow" aria-label="Location drill-down: Tamil Nadu state, then District, then Locality, then Government Orders">
-    <div class="explore-node active">
-      <span class="explore-node-icon" aria-hidden="true">🗺</span>
-      <span class="explore-node-label">Tamil Nadu</span>
-      <span class="explore-node-badge active-badge">Live</span>
-    </div>
-    <span class="explore-arrow" aria-hidden="true">→</span>
-    <a class="explore-node active" href="/orders">
-      <span class="explore-node-icon" aria-hidden="true">🏙</span>
-      <span class="explore-node-label">District</span>
-      <span class="explore-node-badge active-badge">Live</span>
-    </a>
-    <span class="explore-arrow" aria-hidden="true">→</span>
-    <div class="explore-node future">
-      <span class="explore-node-icon" aria-hidden="true">📍</span>
-      <span class="explore-node-label">Locality</span>
-      <span class="explore-node-badge future-badge">Coming Soon</span>
-    </div>
-    <span class="explore-arrow" aria-hidden="true">→</span>
-    <a class="explore-node active" href="/orders">
-      <span class="explore-node-icon" aria-hidden="true">📋</span>
-      <span class="explore-node-label">Government Orders</span>
-      <span class="explore-node-badge active-badge">Live</span>
-    </a>
-  </div>
-  <p class="section-sub" style="margin-top:8px; font-size:13px;">
-    <a href="/orders">Browse verified Government Orders →</a>
-    Locality-level search is on our roadmap.
-  </p>
-</section>
-
-<!-- ═══════════════════════ SECTION 7: BUILT ON OFFICIAL INFO ═══════════════════════ -->
-<section class="section tight" id="sources" aria-labelledby="sources-heading">
-  <div class="section-kicker" aria-hidden="true">Built On Official Information</div>
-  <h2 id="sources-heading" class="section-title reveal">Where does the information come from?</h2>
-  <p class="section-sub">Third Eye uses publicly available records published by government departments and authorized public sources.</p>
-  <p class="section-sub" style="margin-bottom:20px; font-size:14px;">Every record displays:</p>
-
-  <div class="principle-list reveal reveal-stagger" role="list" aria-label="What every record shows">
-    <div class="principle-item" role="listitem">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>
-      <span>Source Document</span>
-    </div>
-    <div class="principle-item" role="listitem">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>
-      <span>Department</span>
-    </div>
-    <div class="principle-item" role="listitem">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>
-      <span>Publication Date</span>
-    </div>
-    <div class="principle-item" role="listitem">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>
-      <span>Reference Details</span>
-    </div>
-  </div>
-</section>
-
-<!-- ═══════════════════════ SECTION: COVERAGE ═══════════════════════ -->
-<section class="section tight" id="coverage" aria-labelledby="coverage-heading">
-  <div class="section-kicker" aria-hidden="true">Coverage</div>
-  <h2 id="coverage-heading" class="section-title reveal">Currently live in Tamil Nadu</h2>
-  <p class="section-sub">More states are on the way.</p>
-
-  <div class="coverage-row reveal reveal-stagger" role="list" aria-label="States and their coverage status">
-    <div class="coverage-chip active" role="listitem">
-      <span class="dot" aria-hidden="true"></span> Tamil Nadu — Active
-    </div>
-    <div class="coverage-chip future" role="listitem">
-      <span class="dot" aria-hidden="true"></span> Andhra Pradesh — Planned
-    </div>
-    <div class="coverage-chip future" role="listitem">
-      <span class="dot" aria-hidden="true"></span> Karnataka — Planned
-    </div>
-    <div class="coverage-chip future" role="listitem">
-      <span class="dot" aria-hidden="true"></span> Kerala — Planned
-    </div>
-  </div>
-
-  <div class="tn-map" aria-label="Map of South India with Tamil Nadu highlighted" role="img">{{ tn_map() }}</div>
-  <p class="section-sub" style="margin-top:4px; font-size:12px;">Illustrative regional layout, not a surveyed map.</p>
-</section>
-
-<!-- ═══════════════════════ SECTION 8: CITIZEN BENEFITS ═══════════════════════ -->
-<section class="section" id="benefits" aria-labelledby="benefits-heading">
-  <div class="section-kicker" aria-hidden="true">Why Use Third Eye</div>
-  <h2 id="benefits-heading" class="section-title reveal">Built for citizens, not insiders</h2>
-
-  <div class="card-grid reveal reveal-stagger" role="list" aria-label="Benefits of using Third Eye">
-    <article class="feature-card benefit-card" role="listitem" tabindex="0">
-      <div class="icon emoji" aria-hidden="true">🔍</div>
-      <h3>Easy Discovery</h3>
-      <p>Find information without visiting multiple government websites or reading lengthy PDFs.</p>
-    </article>
-    <article class="feature-card benefit-card" role="listitem" tabindex="0">
-      <div class="icon emoji" aria-hidden="true">📍</div>
-      <h3>Local Focus</h3>
-      <p>View information directly relevant to your district and area — filtered for you.</p>
-    </article>
-    <article class="feature-card benefit-card" role="listitem" tabindex="0">
-      <div class="icon emoji" aria-hidden="true">📄</div>
-      <h3>Official Sources</h3>
-      <p>Every record links back to its original government document — fully traceable.</p>
-    </article>
-    <article class="feature-card benefit-card" role="listitem" tabindex="0">
-      <div class="icon emoji" aria-hidden="true">👥</div>
-      <h3>Citizen Friendly</h3>
-      <p>Simple, clear language and presentation — no technical or bureaucratic jargon.</p>
-    </article>
-  </div>
-</section>
-
-<!-- ═══════════════════════ SECTION 9: VISION ═══════════════════════ -->
-<section class="section tight vision-section" id="about" aria-labelledby="vision-heading">
-  <div class="section-kicker" aria-hidden="true">Vision</div>
-  <h2 id="vision-heading" class="section-title vision-quote">
-    An informed citizen is an empowered citizen.
-  </h2>
-  <p class="section-sub vision-body">
-    Third Eye aims to make public information easier to discover, understand, and access.
-    The goal is simple: help citizens understand what development initiatives have been
-    officially published for their communities.
-  </p>
-</section>
-
-<!-- ═══════════════════════ SECTION 10: FINAL CTA ═══════════════════════ -->
-<section class="section" id="cta" aria-labelledby="cta-heading">
-  <div class="cta-band">
-    <div class="cta-band-icon" aria-hidden="true">{{ mark(56, 'ctaMark') }}</div>
-    <h2 id="cta-heading" class="section-title reveal" style="margin-top:20px;">Curious about your area?</h2>
-    <p class="section-sub">Discover public information relevant to your locality — using only official government records.</p>
-    <div class="actions" style="margin-bottom:0;" role="group" aria-label="Call to action buttons">
-      <a class="btn-lg btn-primary pulse-cta" href="#explore" id="cta-explore-btn">
-        <span aria-hidden="true">🔍</span> Explore My Area
+<section class="lp-section" id="subjects" aria-labelledby="category-heading">
+  <div class="lp-wrap">
+    <div class="lp-head"><div><h2 id="category-heading">Browse by subject</h2><p>Grouped by words in each order's subject. An order can appear in more than one group.</p></div></div>
+    <div class="lp-subjects">
+      {% for c in subjects %}
+      {% if c.count %}
+      <a class="lp-subject subj-{{ c.key }}" href="/orders?cat={{ c.key }}">
+        <span class="lp-subject-icon">{{ category_icon(c.key) }}</span>
+        <span><strong>{{ c.label }}</strong><small>{{ c.count }} order{{ 's' if c.count != 1 else '' }}</small></span>
+        {{ art.icon('arrow', 22) }}
       </a>
-      <a class="btn-lg btn-secondary" href="/citizen/login" id="cta-login-btn">Login</a>
+      {% else %}
+      <div class="lp-subject is-empty subj-{{ c.key }}">
+        <span class="lp-subject-icon">{{ category_icon(c.key) }}</span>
+        <span><strong>{{ c.label }}</strong><small>No orders yet</small></span>
+      </div>
+      {% endif %}
+      {% endfor %}
     </div>
   </div>
 </section>
 
-<!-- ═══════════════════════ FOOTER ═══════════════════════ -->
-<footer class="site-footer" role="contentinfo">
-  <div class="footer-brand">
-    {{ mark(22, 'footMark') }}
-    <strong>Third Eye</strong>
+<section class="lp-section" id="explore" aria-labelledby="explore-heading">
+  <div class="lp-wrap">
+    <div class="lp-districts">
+      <div class="lp-flat">{{ maps.tamil_nadu(shapes, district_counts, selected_district) }}</div>
+      <div class="lp-districts-side">
+        <h2 id="explore-heading">Explore by district</h2>
+        {% if district_counts %}
+        <p><strong>{{ district_counts|length }} of {{ districts|length }}</strong> districts are named in published orders. These are brighter on the map, and the number shows how many orders name each one.</p>
+        {% else %}
+        <p>All {{ districts|length }} districts are ready. A district lights up, with its count, as soon as a published order names it.</p>
+        {% endif %}
+        <div class="lp-filter" data-chip-filter hidden>
+          {{ art.icon('search', 20) }}
+          <input type="search" id="district-filter" aria-label="Search the district list" placeholder="Search {{ districts|length }} districts" autocomplete="off" spellcheck="false">
+        </div>
+        <ul class="lp-chips" aria-label="Districts">
+          {% for d in districts %}
+          <li><a href="/?district={{ d|urlencode }}#district" data-name="{{ d }}" data-also="{{ spellings[d] }}" class="{{ 'has-orders' if district_counts.get(d) }}" {% if selected_district == d %}aria-current="true"{% endif %}>{{ d }}{% if district_counts.get(d) %}<b>{{ district_counts[d] }}<span class="lp-sr"> order{{ 's' if district_counts[d] != 1 else '' }}</span></b>{% endif %}</a></li>
+          {% endfor %}
+        </ul>
+        <p class="lp-none" data-chip-none role="status"></p>
+        <a class="lp-link" href="/districts">Compare districts {{ art.icon('arrow', 18) }}</a>
+      </div>
+    </div>
   </div>
-  <p class="footer-tagline">The Citizen's Third Eye — Making government information accessible to everyone.</p>
-  <nav class="footer-nav" aria-label="Footer navigation">
-    <a href="#home">Home</a>
-    <a href="#how">How It Works</a>
-    <a href="#coverage">Coverage</a>
-    <a href="#about">About</a>
-    <a href="/login">Administrator Sign In</a>
-  </nav>
-  <p class="footer-copy">© 2026 Third Eye. Built on official Tamil Nadu government records.</p>
+</section>
+
+<section class="lp-section lp-how" id="how" aria-labelledby="how-heading">
+  <div class="lp-wrap">
+    <div class="lp-head"><div><h2 id="how-heading">How it works</h2><p>Transparency starts with awareness. An order shows what was approved. It does not show whether the work was done.</p></div></div>
+    <ol class="lp-steps">
+      <li><span class="lp-step-icon step-1">{{ art.icon('laptop', 36) }}</span><div><b class="lp-step-n">1</b><h3>Collected from the source</h3><p>Orders come only from official government websites. The original PDF is kept unchanged.</p></div></li>
+      <li><span class="lp-step-icon step-2">{{ art.icon('person', 36) }}</span><div><b class="lp-step-n">2</b><h3>Checked by a person</h3><p>Details are read from the document, and a reviewer compares them with the page they came from.</p></div></li>
+      <li><span class="lp-step-icon step-3">{{ art.icon('shield', 36) }}</span><div><b class="lp-step-n">3</b><h3>Published with evidence</h3><p>Every order links to its original PDF and shows the page each detail came from.</p></div></li>
+    </ol>
+  </div>
+</section>
+
+<section class="lp-closing" aria-labelledby="closing-heading">
+  <div class="lp-closing-art" aria-hidden="true">{{ art.building() }}{{ art.trees('left') }}{{ art.trees('right') }}{{ art.hills('foot') }}</div>
+  <div class="lp-wrap">
+    <div class="lp-message">
+      <h2 id="closing-heading"><span>Your district.</span> <span>Your information.</span> <span>Your right to know.</span></h2>
+      <p>Better informed citizens. Stronger communities.{% if not current_user and not current_citizen %} Reading is free for everyone. A free account lets you download and save orders.{% endif %}</p>
+      <div class="lp-message-actions">
+        <a class="lp-btn lp-btn-light" href="#top" data-map-open data-map-scroll>Explore your district {{ art.icon('arrow', 20) }}</a>
+        {% if not current_user and not current_citizen %}<a class="lp-btn lp-btn-outline" href="/register">Create free account</a>{% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="site-footer lp-footer" role="contentinfo">
+  <div class="lp-wrap lp-footer-grid">
+    <div>
+      <div class="lp-footer-brand">{{ art.eye_mark(38, 'eyeFoot') }} <strong>Third Eye</strong></div>
+      <p>The Citizen's Third Eye</p>
+    </div>
+    <nav class="footer-nav" aria-label="Footer navigation">
+      <a href="/orders">Government Orders</a>
+      <a href="/my-area">My Area</a>
+      <a href="/districts">Districts</a>
+      <a href="/timeline">Timeline</a>
+      <a href="/#how">How it works</a>
+      <a href="/login">Administrator Sign In</a>
+    </nav>
+  </div>
+  <p class="lp-wrap footer-copy">Data sourced from official Tamil Nadu Government publications. This is not a complete list of Government Orders, and Third Eye is not a government website. © 2026 Third Eye.</p>
+  <p class="lp-wrap footer-copy">Map boundaries: {{ shapes.credit }} The islands of Lakshadweep are too small to see at this size, so dots mark where they are.</p>
 </footer>
 
-<script src="/static/theme.js?v=17" defer></script>
+<script src="{{ asset('theme.js') }}" defer></script>
+<script src="{{ asset('landing.js') }}" defer></script>
+<script src="{{ asset('location-match.js') }}" defer></script>
+<script src="{{ asset('location.js') }}" defer></script>
 </body>
 </html>

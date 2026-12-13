@@ -7,103 +7,101 @@
 <meta name="description" content="{{ record.subject[:160] if record.subject else 'A verified Tamil Nadu Government Order, backed by the original document.' }}">
 <meta name="theme-color" content="#1d4ed8">
 {% if record.go_url_slug %}<link rel="canonical" href="/go/{{ record.go_url_slug }}">{% endif %}
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/theme.css?v=17">
+<link rel="stylesheet" href="{{ asset('theme.css') }}">
 {% from "_partials.html" import mark, theme_init_script, public_header %}
 {{ theme_init_script() }}
 </head>
 <body>
 
 {{ public_header(current_user=current_user, current_citizen=current_citizen) }}
+<main id="main" class="home">
+{% set pdf = '/orders/' ~ record.record_id ~ '/pdf' %}
+{% macro page_ref(n) %}<a href="{{ pdf }}#page={{ n }}" target="_blank" rel="noopener">Page {{ n }} of the original document</a>{% endmacro %}
 
-<section class="section tight" aria-labelledby="record-heading">
-  <p style="text-align:center;"><a href="/orders" class="muted" style="font-size:14px;">← Back to Government Orders</a></p>
-
-  <div class="panel">
-    <div style="display:flex; gap:12px; align-items:baseline; flex-wrap:wrap;">
-      <h1 id="record-heading" style="margin:0; font-size:24px;">{{ record.go_identifier or record.go_number or ('Record #' ~ record.record_id) }}</h1>
+<article class="home-section order-page" aria-labelledby="record-heading">
+  <p class="order-back"><a href="/orders">← All orders</a></p>
+  <header>
+    <p class="home-kicker">{{ record.department or 'Government Order' }}</p>
+    <h1 id="record-heading" class="page-title">{{ record.go_identifier or record.go_number or ('Record #' ~ record.record_id) }}</h1>
+    {% if record.subject %}<p class="order-subject">{{ record.subject }}</p>{% endif %}
+    <p class="order-pills">
       <span class="pill ok">Verified</span>
-      <span class="pill {{ 'ok' if confidence_label == 'High Confidence' else ('warn' if confidence_label == 'Medium Confidence' else 'neutral') }}"
-            title="Third Eye's publication confidence rating for this record, based on metadata completeness, PDF availability, OCR quality, reviewer approval, and permanent URL availability.">
-        {{ confidence_label }}
-      </span>
-      <span class="muted">{{ record.department }}</span>
-    </div>
-    {% if record.subject %}<p style="margin:10px 0 0; font-size:16px;">{{ record.subject }}</p>{% endif %}
-    {% if republish_status and republish_status.has_history %}
-    <p class="muted" style="margin:8px 0 0; font-size:13px;">
-      Updated on: {{ republish_status.last_republished_at[:10] }}
-      <details style="display:inline; margin-left:6px;">
-        <summary style="display:inline; cursor:pointer;">Revision History Available</summary>
-        <div style="margin-top:6px;">
-          {% for h in republish_history %}
-          <div>v{{ h.version }} &mdash; {{ h.republished_at[:10] }}</div>
-          {% endfor %}
-        </div>
-      </details>
+      <span class="pill {{ 'ok' if confidence_label == 'High Confidence' else ('warn' if confidence_label == 'Medium Confidence' else 'neutral') }}">{{ confidence_label }}</span>
     </p>
+    {% if republish_status and republish_status.has_history %}
+    <details class="order-history"><summary>Updated on: {{ republish_status.last_republished_at[:10] }} · Revision History Available</summary>
+      {% for h in republish_history %}<div>v{{ h.version }} &mdash; {{ h.republished_at[:10] }}</div>{% endfor %}
+    </details>
     {% endif %}
-    <table style="margin-top:14px;">
-      <tr><th style="width:150px;">Date</th><td>{{ record.go_date or 'Not stated' }}</td></tr>
-      {% if record.district %}<tr><th>District</th><td>{{ record.district }}</td></tr>{% endif %}
-      <tr><th>Source</th><td class="mono"><a href="{{ record.source_url }}" rel="noreferrer noopener nofollow">{{ record.source_url }}</a></td></tr>
-      <tr><th>Document</th><td class="mono">{{ record.file_name }}</td></tr>
-    </table>
+  </header>
 
-    <div class="orders-detail-actions">
-      {% if current_citizen %}
-      <form method="post" action="/orders/{{ record.record_id }}/save">
-        <button type="submit" class="btn-lg save-toggle {{ 'is-saved' if is_saved else '' }}">
-          {{ '★ Saved' if is_saved else '☆ Save this record' }}
-        </button>
-      </form>
-      {% endif %}
-      <a class="btn-lg btn-secondary" href="/orders/{{ record.record_id }}/download/pdf">⬇ Download PDF</a>
-      <a class="btn-lg btn-secondary" href="/orders/{{ record.record_id }}/download/text">⬇ Download OCR Text</a>
-      <a class="btn-lg btn-secondary" href="/orders/{{ record.record_id }}/download/metadata">⬇ Download Metadata</a>
-      {% if not current_user and not current_citizen %}
-      <span class="muted" style="font-size:12.5px; align-self:center;">Downloads require a free account — you'll be asked to sign in.</span>
-      {% endif %}
-    </div>
+  <dl class="order-facts">
+    <div><dt>Date of order</dt><dd>{{ record.go_date|day if record.go_date else 'Not recorded' }}</dd></div>
+    {% if record.amount %}<div><dt>Amount</dt><dd>{{ record.amount|rupees }}{% if record.districts|length > 1 %}<small>Covers {{ record.districts|length }} districts, not divided</small>{% endif %}</dd></div>{% endif %}
+    {% if record.statewide %}<div><dt>Applies to</dt><dd>The whole State</dd></div>{% endif %}
+    {% if record.districts %}<div><dt>District{{ "s" if record.districts|length > 1 }} named</dt><dd>{{ record.districts|join(", ") }}</dd></div>{% endif %}
+  </dl>
+
+  <div class="orders-detail-actions">
+    <a class="btn-lg btn-primary" href="{{ pdf }}" target="_blank" rel="noopener">Open original PDF</a>
+    <a class="btn-lg btn-secondary" href="/orders/{{ record.record_id }}/download/pdf">Download PDF</a>
+    {% if current_citizen %}
+    <form method="post" action="/orders/{{ record.record_id }}/save">
+      <button type="submit" class="btn-lg save-toggle {{ 'is-saved' if is_saved else 'btn-secondary' }}">{{ '★ Saved' if is_saved else '☆ Save this order' }}</button>
+    </form>
+    {% endif %}
   </div>
+  {% if not current_user and not current_citizen %}<p class="muted home-note">Reading is free. Downloads need a free account.</p>{% endif %}
 
-  <div class="split">
-    <div class="panel">
-      <h2>Original document</h2>
-      <iframe src="/orders/{{ record.record_id }}/pdf" title="Original PDF"></iframe>
-      <p class="muted" style="margin-bottom:0;">
-        Served byte-for-byte from the government source.
-        <a href="/orders/{{ record.record_id }}/pdf">Open in new tab</a>
-      </p>
-    </div>
-
-    <div class="panel">
-      <h2>What this record says, and where it comes from</h2>
-      {% for group, names in [('Core details', core_fields), ('Additional details', optional_fields)] %}
-      <h3 style="font-size:13px; color:var(--muted); margin:14px 0 6px;">{{ group }}</h3>
-      <table>
-        {% for name in names %}
+  <div class="order-columns">
+    <section class="panel" aria-labelledby="evidence-heading">
+      <h2 id="evidence-heading">What this order says, and where</h2>
+      <dl class="evidence-list">
+      {% for name in core_fields + optional_fields %}
         {% set f = record.fields.get(name) %}
-        <tr>
-          <th style="width:120px;">{{ name.replace('_', ' ')|title }}</th>
-          <td>
-            {% if f %}
-              <div><strong>{{ f.value }}</strong></div>
-              <div class="muted" style="font-size:12px; margin-top:2px;">Page {{ f.source_page }} of the original document</div>
-              <div class="evidence">&ldquo;{{ f.source_text }}&rdquo;</div>
+        <div>
+          <dt>{{ {'go_number': 'Order number', 'go_date': 'Date', 'budget': 'Amount', 'scheme_name': 'Scheme', 'programme_name': 'Programme'}.get(name, name|title) }}</dt>
+          <dd>
+            {% if name == 'district' and record.districts|length > 1 or (name == 'district' and record.districts and not f) %}
+              <strong>{{ record.districts|join(', ') }}</strong>
+              {% for e in district_evidence %}
+              <div class="evidence-ref">{{ page_ref(e.page) }}{% if district_evidence|length > 1 %} · {{ e.districts|join(', ') }}{% endif %}</div>
+              <blockquote class="evidence">{{ e.text }}</blockquote>
+              {% endfor %}
+            {% elif name == 'district' and record.statewide %}
+              <strong>The whole State</strong>
+              {% if statewide_evidence %}<div class="evidence-ref">{{ page_ref(statewide_evidence.evidence_page) }}</div>
+              <blockquote class="evidence">{{ statewide_evidence.evidence_text }}</blockquote>{% endif %}
+            {% elif f %}
+              <strong>{{ (f.value|rupees or f.value) if name == 'budget' else (f.value|day if name == 'go_date' else f.value) }}</strong>
+              <div class="evidence-ref">{{ page_ref(f.source_page) }}</div>
+              {% if f.source_text.startswith('[Human correction') or f.source_text.startswith('Corrected by') %}
+              <p class="muted evidence-note">Set by a reviewer after reading the document.</p>
+              {% else %}<blockquote class="evidence">{{ f.source_text }}</blockquote>{% endif %}
             {% else %}
-              <span class="pill neutral">Not stated in this document</span>
+              <span class="muted">Not recorded. Please read the original document.</span>
             {% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </table>
+          </dd>
+        </div>
       {% endfor %}
-    </div>
+      </dl>
+    </section>
+
+    <section class="panel order-pdf" aria-labelledby="pdf-heading">
+      <h2 id="pdf-heading">Original document</h2>
+      <iframe src="{{ pdf }}" title="Original PDF" loading="lazy"></iframe>
+    </section>
   </div>
-</section>
+
+  <section class="panel order-source" aria-labelledby="source-heading">
+    <h2 id="source-heading">Source</h2>
+    <p>From <a href="{{ record.source_url }}" rel="noreferrer noopener nofollow">{{ record.source_url }}</a>. Kept exactly as received, {{ record.page_count }} page{{ 's' if record.page_count != 1 else '' }}.</p>
+    <p class="muted">File: {{ record.file_name }}<br>SHA-256: <span class="mono">{{ record.sha256 }}</span></p>
+    <p>Also available with an account: <a href="/orders/{{ record.record_id }}/download/text">text read from the pages</a> and <a href="/orders/{{ record.record_id }}/download/metadata">recorded details</a>.</p>
+  </section>
+</article>
+
+</main>
 
 <footer class="site-footer" role="contentinfo">
   <div class="footer-brand">
@@ -119,6 +117,6 @@
   <p class="footer-copy">© 2026 Third Eye. Built on official Tamil Nadu government records.</p>
 </footer>
 
-<script src="/static/theme.js?v=17" defer></script>
+<script src="{{ asset('theme.js') }}" defer></script>
 </body>
 </html>

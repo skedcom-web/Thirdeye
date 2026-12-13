@@ -21,31 +21,52 @@
 </svg>
 {% endmacro %}
 
-{# Standard <head> theme-init snippet: applies the saved theme before first
-   paint (avoids a flash of the default theme). Kept as an inline script,
-   not deferred, so it runs before CSS/layout settle. #}
+{# Applies the theme before first paint. A file, not inline, so public pages
+   can forbid inline scripts (workbench/delivery.py). #}
 {% macro theme_init_script() %}
-<script>
-(function(){try{var t=localStorage.getItem("thirdeye-theme");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();
-</script>
+<link rel="icon" type="image/svg+xml" href="{{ asset('icon.svg') }}">
+<script src="{{ asset('theme-init.js') }}"></script>
+{% endmacro %}
+
+{# The one card for an order. `districts` is a list; `amount` covers all of
+   them, so it says so when there are several. #}
+{% macro order_card(href, number, day, subject, department=none, districts=[], amount=none, statewide=false) %}
+<a class="order-card" data-order-card href="{{ href }}">
+  <span class="order-card-top">
+    <span class="order-card-number">{{ number or "Government Order" }}</span>
+    {% if day %}<time datetime="{{ day }}">{{ day|day }}</time>{% endif %}
+  </span>
+  <span class="order-card-subject">{{ subject or "Subject not recorded" }}</span>
+  <span class="order-card-foot">
+    {% if department %}<span>{{ department }}</span>{% endif %}
+    {% if districts|length == 1 %}<span>{{ districts[0] }}</span>{% elif districts %}<span>{{ districts|length }} districts</span>{% elif statewide %}<span>Whole State</span>{% endif %}
+    {% if amount %}<strong>{{ amount|inr }}{% if districts|length > 1 %} <small>for all {{ districts|length }}</small>{% endif %}</strong>{% endif %}
+  </span>
+</a>
+{% endmacro %}
+
+{# The same card from a public.PublicRecord. #}
+{% macro record_card(r) %}
+{{ order_card('/go/' ~ r.go_url_slug if r.go_url_slug else '/orders/' ~ r.record_id, r.go_identifier or r.go_number, r.go_date, r.subject,
+              r.department, r.districts, r.amount, r.statewide) }}
+{% endmacro %}
+
+{# One icon style for subject groups (keys: intelligence.CATEGORY_LABELS). #}
+{% macro category_icon(key) %}
+{% set paths = {
+  "roads": "M7 3 4 21M17 3l3 18M12 4v3m0 4v3m0 4v2",
+  "health": "M4 21V7l8-4 8 4v14M4 21h16M12 9v6M9 12h6",
+  "edu": "m3 9 9-5 9 5-9 5-9-5Zm4 3v5c3 2 7 2 10 0v-5M21 9v6",
+  "water": "M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.500 6-11 6-11Z",
+  "agri": "M12 21v-9m0 0c0-4-3-6-7-6 0 4 3 6 7 6Zm0 3c0-4 3-6 7-6 0 4-3 6-7 6Z",
+  "community": "m3 11 9-7 9 7M5 10v11h14V10M10 21v-6h4v6",
+} %}
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ paths.get(key, paths.community) }}"/></svg>
 {% endmacro %}
 
 {# Progress ring: an SVG donut showing done/total, no JS required -- the
    dash offset is computed here in Jinja from the same numbers the KPI
    cards already display. #}
-{# Illustrative South India outline, Tamil Nadu highlighted -- used by both
-   the citizen landing page's hero visual and its Coverage section, so the
-   markup lives in one place instead of being duplicated per use. Not a
-   surveyed map; approximate shapes for orientation only. #}
-{% macro tn_map() %}
-<svg viewBox="0 0 360 260" role="img" aria-hidden="true">
-  <g><polygon class="state-outline" points="70,20 170,10 200,60 160,90 90,80" /><text class="state-label" x="120" y="52">Karnataka</text></g>
-  <g><polygon class="state-outline" points="200,60 300,50 320,110 260,140 160,90" /><text class="state-label" x="235" y="90">Andhra Pradesh</text></g>
-  <g><polygon class="state-outline highlighted" points="90,80 160,90 260,140 220,230 120,220 60,150" /><text class="state-label highlighted" x="145" y="165">Tamil Nadu</text></g>
-  <g><polygon class="state-outline" points="60,150 90,80 70,20 30,60 20,140" /><text class="state-label" x="35" y="120">Kerala</text></g>
-</svg>
-{% endmacro %}
-
 {# Theme switcher: three icon buttons in one rounded pill -- Light / Dark /
    Glass, matching a real reference product's header control exactly rather
    than a dropdown menu. Each button carries the same [data-theme-btn]
@@ -68,51 +89,49 @@
 </div>
 {% endmacro %}
 
-{# Phase 4A: shared header (nav + scrolling registration banner) for every
-   public-facing page (landing, /orders, /orders/{id}, /register,
-   /citizen/login, /dashboard). Takes the two optional identities a public
-   page can have -- current_user (staff) and current_citizen -- and renders
-   the right nav state for whichever (if either) is logged in. Centralizing
-   this once means the six public templates can never drift out of sync on
-   nav links, unlike the copy-pasted header this replaced. #}
-{% macro public_header(current_user=none, current_citizen=none) %}
-{% if not current_user and not current_citizen %}
-<div class="citizen-banner" role="note">
-  <span>🎓 Government Orders are free to browse. Register to download, save searches, and track your area.</span>
-  <a href="/register" class="citizen-banner-cta">Start Now <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
-</div>
-{% endif %}
+{# The one header for every public page. On phones and tablets only the logo,
+   search and menu button show; everything else is inside the menu. The
+   landing page passes `art` (_landing_art.html) for its richer version: the
+   eye mark with tagline and menu icons, and no note strip below. #}
+{% macro public_header(current_user=none, current_citizen=none, art=none) %}
+<a class="skip-link" href="#main">Skip to content</a>
 <header class="site-header" id="top">
-  <a class="brand" href="/">{{ mark(30, 'headMark') }} Third Eye</a>
-  <button class="nav-toggle" data-nav-toggle aria-label="Open navigation" aria-expanded="false" aria-controls="main-nav">
+  {% if art %}<a class="brand" href="/">{{ art.eye_mark(46) }}<span>Third Eye<small>The Citizen's Third Eye</small></span></a>
+  {% else %}<a class="brand" href="/">{{ mark(28, 'headMark') }} Third Eye</a>{% endif %}
+  <a class="header-icon" href="/orders#f-q" aria-label="Search Government Orders">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+  </a>
+  <button type="button" class="nav-toggle" data-nav-toggle aria-label="Open menu" aria-expanded="false" aria-controls="main-nav">
     <span class="hamburger-bar"></span>
     <span class="hamburger-bar"></span>
     <span class="hamburger-bar"></span>
   </button>
   <nav id="main-nav" aria-label="Main navigation">
-    <a href="/" class="nav-link">Home</a>
-    <a href="/my-area" class="nav-link">My Area</a>
-    <a href="/#explore" class="nav-link">Explore</a>
-    <a href="/orders" class="nav-link">Districts</a>
-    <a href="/timeline" class="nav-link">Timeline</a>
-    <a href="/taluks" class="nav-link">Taluks</a>
-    <a href="/villages" class="nav-link">Villages</a>
+    {% for href, label, ico in [("/", "Home", "home"), ("/my-area", "My Area", "person"), ("/orders", "Orders", "file"),
+                               ("/districts", "Districts", "pin"), ("/timeline", "Timeline", "calendar"), ("/#how", "How it works", "info")] %}
+    <a href="{{ href }}" class="nav-link"{% if art and href == "/" %} aria-current="page"{% endif %}>{% if art %}<span class="nav-ico">{{ art.icon(ico, 24) }}</span>{% endif %}{{ label }}</a>
+    {% endfor %}
+    <div class="header-end">
+      {{ theme_picker() }}
+      {% if current_user %}
+      <a class="btn-lg btn-secondary btn-nav-cta" href="/admin" aria-label="Go to Admin dashboard">Admin →</a>
+      {% elif current_citizen %}
+      <a class="btn-lg btn-secondary btn-nav-cta" href="/dashboard">Dashboard</a>
+      <form method="post" action="/citizen/logout">
+        <button type="submit" class="btn-lg btn-secondary btn-nav-cta">Logout</button>
+      </form>
+      {% else %}
+      <a class="nav-link" href="/login">Staff</a>
+      <a class="btn-lg btn-primary btn-nav-cta" href="/citizen/login">Login</a>
+      {% endif %}
+    </div>
   </nav>
-  <div class="header-end">
-    {{ theme_picker() }}
-    {% if current_user %}
-    <a class="btn-lg btn-secondary btn-nav-cta" href="/admin" aria-label="Go to Admin dashboard">Admin →</a>
-    {% elif current_citizen %}
-    <a class="btn-lg btn-secondary btn-nav-cta" href="/dashboard">Dashboard</a>
-    <form method="post" action="/citizen/logout" style="display:inline;">
-      <button type="submit" class="btn-lg btn-secondary">Logout</button>
-    </form>
-    {% else %}
-    <a class="nav-link" href="/login">Admin</a>
-    <a class="btn-lg btn-primary btn-nav-cta" href="/citizen/login">Login</a>
-    {% endif %}
-  </div>
 </header>
+{% if not art and not current_user and not current_citizen %}
+<p class="citizen-banner" role="note">
+  Free to browse. <a href="/register">Register</a> to download and save orders.
+</p>
+{% endif %}
 {% endmacro %}
 
 {# Prev/Next pager for any list capped to a page at a time. `qs` is a

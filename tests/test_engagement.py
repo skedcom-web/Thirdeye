@@ -47,11 +47,11 @@ NOW = datetime.now(timezone.utc)
 # log_event
 # ---------------------------------------------------------------------------
 def test_log_event_inserts_a_row(conn):
-    engagement.log_event(conn, visitor_id="v1", event_type="my_area_view", path="/my-area", district="Chennai")
+    engagement.log_event(conn, visitor_id="v1", event_type="my_area_view", path="/my-area")
     row = conn.execute("SELECT * FROM engagement_events").fetchone()
     assert row["visitor_id"] == "v1"
     assert row["event_type"] == "my_area_view"
-    assert row["district"] == "Chennai"
+    assert row["district"] is None
     assert row["query_used"] == 0
 
 

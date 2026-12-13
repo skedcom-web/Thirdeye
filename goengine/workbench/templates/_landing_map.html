@@ -1,0 +1,51 @@
+{# The India and Tamil Nadu maps on the landing page. Shapes come from
+   map_shapes.json, drawn from the Local Government Directory boundaries by
+   tools/maps/build_map_shapes.py; counts come from the published orders.
+   Every district is an ordinary link to the existing district choice. #}
+
+{% macro shapes(m) %}
+<svg class="map-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs>
+  {% for d in m.tamil_nadu.districts %}<path id="tn-{{ loop.index0 }}" d="{{ d.path }}"/>{% endfor %}
+  <path id="tn-edge" d="{{ m.tamil_nadu.outline }}"/>
+  <linearGradient id="g-land" x1="0" y1="0" x2=".7" y2="1"><stop style="stop-color:var(--map-a)"/><stop offset="1" style="stop-color:var(--map-b)"/></linearGradient>
+  <linearGradient id="g-home" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#e14bff"/><stop offset="1" stop-color="#8a1df0"/></linearGradient>
+</defs></svg>
+{% endmacro %}
+
+{% macro districts(m, counts, selected) %}
+<use class="map-glow" href="#tn-edge"/>
+{% for pass in (0, 1) %}{% for d in m.tamil_nadu.districts %}{% if (d.name == 'Chennai') == (pass == 1) %}
+{% set n = counts.get(d.name, 0) %}
+<a class="map-d{{ ' has-orders' if n }}" href="/?district={{ d.name|urlencode }}#district" data-district="{{ d.name }}" data-count="{{ n }}" data-x="{{ d.x }}" data-y="{{ d.y }}" aria-label="{{ d.name }}, {{ n or 'no' }} published order{{ 's' if n != 1 }}"{% if d.name == selected %} aria-current="true"{% endif %}><use href="#tn-{{ loop.index0 }}"/>{% if pass %}<circle class="map-reach" cx="{{ d.x }}" cy="{{ d.y }}" r="30"/>{% endif %}</a>
+{% endif %}{% endfor %}{% endfor %}
+<use class="map-edge" href="#tn-edge"/>
+<use class="map-top" data-map-top{% for d in m.tamil_nadu.districts %}{% if d.name == selected %} href="#tn-{{ loop.index0 }}"{% endif %}{% endfor %}/>
+{% endmacro %}
+
+{# India, with Tamil Nadu ready to open into its districts. #}
+{% macro india(m, counts, selected) %}
+{% set w, h, t = m.india.width, m.india.height, m.tamil_nadu %}
+{% set tw, th = t.width * t.scale, t.height * t.scale %}
+{% set z = [w / tw, h / th]|min * 0.97 %}
+{% set cx, cy = t.x + tw * 0.5, t.y + th * 0.5 %}
+<svg class="map-stage" viewBox="0 0 {{ w }} {{ h }}" role="group" aria-label="Map of India with Tamil Nadu highlighted" data-map>
+  <g class="map-world" style="--zoom: {{ z|round(4) }}; --x: {{ (w / 2 - z * cx)|round(2) }}px; --y: {{ (h / 2 - z * cy)|round(2) }}px">
+    <g class="map-india">
+      <path class="map-halo" d="{{ m.india.outline }}"/>
+      <path class="map-land" d="{{ m.india.states|join }}"/>
+      <path class="map-coast" d="{{ m.india.outline }}"/>
+      <path class="map-isles" d="{% for x, y in m.india.lakshadweep %}M{{ x }} {{ y }}h0{% endfor %}"><title>Lakshadweep</title></path>
+      <g class="map-rings" aria-hidden="true">{% for i in range(3) %}<circle cx="{{ cx }}" cy="{{ cy }}" r="{{ th * 0.62 }}" style="--i: {{ i }}; transform-origin: {{ cx }}px {{ cy }}px"/>{% endfor %}</g>
+      <a class="map-home" href="#explore" data-map-open aria-label="Explore Tamil Nadu and its {{ t.districts|length }} districts"><path class="map-home-glow" d="{{ m.india.tamil_nadu }}"/><path class="map-home-land" d="{{ m.india.tamil_nadu }}"/></a>
+    </g>
+    <g class="map-tn" transform="translate({{ t.x }} {{ t.y }}) scale({{ t.scale }})">{{ districts(m, counts, selected) }}</g>
+  </g>
+</svg>
+<a class="map-pin" href="#explore" data-map-open tabindex="-1" aria-hidden="true" style="left: {{ ((t.x + tw * 0.80) / w * 100)|round(2) }}%; top: {{ ((t.y + th * 0.34) / h * 100)|round(2) }}%"><span>Tamil Nadu</span></a>
+<div class="map-tip" data-map-tip hidden></div>
+{% endmacro %}
+
+{% macro tamil_nadu(m, counts, selected) %}
+<svg class="map-flat" viewBox="0 0 {{ m.tamil_nadu.width }} {{ m.tamil_nadu.height }}" role="group" aria-label="Map of Tamil Nadu's {{ m.tamil_nadu.districts|length }} districts" data-map>{{ districts(m, counts, selected) }}</svg>
+<div class="map-tip" data-map-tip hidden></div>
+{% endmacro %}

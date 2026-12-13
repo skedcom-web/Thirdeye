@@ -18,7 +18,7 @@ from fastapi import FastAPI, Form, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from .. import assessment, audit, intelligence, pipeline, public, record_publication, registers, registry, repository, review
+from .. import assessment, audit, district_rules, intelligence, pipeline, public, record_publication, registers, registry, repository, review
 from ..certification import calibration as calib
 from ..certification import categorize
 from ..certification import failures as failure_intel
@@ -29,6 +29,7 @@ from ..db import init_db
 from ..discovery import crawler
 from ..extraction import metadata as meta
 from ..extraction import tables as tableengine
+from ..extraction.patterns import TN_DISTRICTS
 from ..extraction.text import load_pages
 from ..fetching import FetchError
 from ..operations import auth
@@ -55,6 +56,9 @@ from .deps import (
     get_fetcher,
     templates,
 )
+from . import delivery
+from .maps import map_shapes, search_names
+from .security import LoginLimiter, safe_next
 
 
 def _jurisdiction_conditions(conn: sqlite3.Connection, record_id: int) -> list:
@@ -132,6 +136,26 @@ def _post_login_destination(user: auth.User) -> str:
     if user.role == auth.ROLE_AUDITOR:
         return "/audit"
     return "/ops/dashboard"  # platform_admin, state_admin, read_only
+
+
+def _client_address(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _login_wait_message(seconds: int) -> str:
+    minutes = max(1, (seconds + 59) // 60)
+    return f"Too many sign-in attempts. Please try again in {minutes} minute{'s' if minutes != 1 else ''}."
+
+
+def _audit_login_wait(conn: sqlite3.Connection, realm: str, began: list[str], user_id: int | None) -> None:
+    """One entry per wait, not per failure. Never records what was typed:
+    people sometimes type a password into the name box."""
+    for limit in began:
+        audit.record(
+            conn, action="login.wait_started", entity_type="user" if realm == "staff" else "citizen_user",
+            entity_id=user_id if limit != "address" else None, actor="login-limiter",
+            detail={"login": realm, "limit": limit, "known_account": user_id is not None},
+        )
 
 
 def _landing_stats(conn: sqlite3.Connection, settings: Settings) -> dict:
@@ -212,8 +236,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Thirdeye Operations Control Center", version="0.3.1")
     app.state.settings = resolved
+    app.state.login_limiter = LoginLimiter()
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.add_middleware(VisitorCookieMiddleware)
+    delivery.install(app)
 
     # -----------------------------------------------------------------------
     # Container readiness probe (Docker HEALTHCHECK / compose healthcheck).
@@ -288,7 +314,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def login_form(request: Request, conn: Conn, next: str = ""):
         if not auth.has_any_users(conn):
             return RedirectResponse("/setup", status_code=303)
-        return templates.TemplateResponse(request, "login.html", {"next": next})
+        return templates.TemplateResponse(request, "login.html", {"next": safe_next(next) or ""})
 
     @app.post("/login")
     def login_submit(
@@ -298,18 +324,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         password: Annotated[str, Form()],
         next: Annotated[str, Form()] = "",
     ):
+        limiter, address = request.app.state.login_limiter, _client_address(request)
+        wait = limiter.attempt("staff", username, address)
+        if wait:
+            return templates.TemplateResponse(
+                request, "login.html", {"error": _login_wait_message(wait), "next": safe_next(next) or ""},
+                status_code=429, headers={"Retry-After": str(wait)},
+            )
         user = auth.authenticate(conn, username.strip(), password)
         if user is None:
+            began = limiter.failed("staff", username, address)
+            if began:
+                row = conn.execute("SELECT id FROM users WHERE username = ?", (username.strip(),)).fetchone()
+                _audit_login_wait(conn, "staff", began, int(row["id"]) if row else None)
             return templates.TemplateResponse(
-                request, "login.html", {"error": "Invalid username or password", "next": next},
+                request, "login.html", {"error": "Invalid username or password", "next": safe_next(next) or ""},
                 status_code=401,
             )
+        limiter.succeeded("staff", username, address)
         token = auth.create_session(conn, user)
         # `next` is only trusted when it's a real deep link a protected page
         # redirected from (require_login sets it to request.url.path); an
         # empty value, or literally "/" -- the public landing page -- means
         # "no specific destination", so route by role instead.
-        destination = next if next and next != "/" else _post_login_destination(user)
+        # It arrives in a link or form, so it must also be a path on this site.
+        target = safe_next(next)
+        destination = target if target and target != "/" else _post_login_destination(user)
         response = RedirectResponse(destination, status_code=303)
         response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax", secure=COOKIE_SECURE)
         return response
@@ -327,17 +367,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Phase 3.1 -- public landing page and role-routed /admin entry point
     # -----------------------------------------------------------------------
     @app.get("/", response_class=HTMLResponse)
-    def landing(request: Request, conn: Conn, config: Config, current_user: CurrentUser, current_citizen: CurrentCitizen):
+    def landing(
+        request: Request, conn: Conn, config: Config, current_user: CurrentUser, current_citizen: CurrentCitizen,
+        district: str | None = None,
+    ):
+        """Everything shown comes from published orders. A district is only
+        ever the visitor's own choice in the form, never inferred."""
+        district = district_rules.canonical(district)
+        if district not in TN_DISTRICTS:
+            district = None
+        counts = {c["key"]: c["count"] for c in intelligence.citizen_category_counts(conn)}
         return templates.TemplateResponse(
             request, "landing.html",
             {
                 "current_user": current_user,
                 "current_citizen": current_citizen,
                 "stats": _landing_stats(conn, config),
-                # Feature 1 (4.1.1): Homepage Intelligence Preview -- reuses
-                # the same real, newest-first, already-approved-only feed
-                # My Area's Timeline Intelligence is built on; no new query.
-                "recent_actions": intelligence.timeline_feed(conn, limit=5),
+                "districts": TN_DISTRICTS,
+                "selected_district": district or "",
+                "district_total": public.search_count(conn, district=district) if district else 0,
+                "district_orders": intelligence.timeline_feed(conn, district=district, limit=4) if district else [],
+                "recent_actions": intelligence.timeline_feed(conn, limit=6),
+                # Every subject group, with its real count (0 when no published
+                # order matches), so the page keeps its shape while empty.
+                "subjects": [{"key": key, "label": label, "count": counts.get(key, 0)}
+                             for key, label in intelligence.CATEGORY_LABELS.items()],
+                "shapes": map_shapes(),
+                "spellings": {d: "|".join(search_names(d)) for d in TN_DISTRICTS},
+                "district_counts": {r["district"]: r["project_count"] for r in intelligence.district_ranking(conn)},
             },
         )
 
@@ -374,31 +431,35 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         district: str | None = None,
         q: str | None = None,
         cat: str | None = None,
+        scope: str | None = None,
         page: int = 1,
     ):
         page = max(page, 1)
         limit = 20
+        district = district_rules.canonical(district)
+        cat = cat if cat in intelligence.CATEGORY_LABELS else None
         records, total = public.search(
             conn,
             department_bucket=department or None,
             district=district or None,
             q=q or None,
+            category=cat,
+            statewide=scope == "statewide",
             limit=limit,
             offset=(page - 1) * limit,
         )
         if current_user is None:
-            # A `cat=` click-through from My Area's category cards pre-fills
-            # `q` with a keyword -- that's category engagement, not the
-            # citizen typing a search, so it must not also count as
-            # "Search Usage" (query_used stays False for it).
+            # A `cat=` click-through from a category card is category
+            # engagement, not the citizen typing a search, so it must not
+            # also count as "Search Usage" (query_used stays False for it).
             ops_engagement.log_event(
                 conn, visitor_id=visitor_id, event_type=ops_engagement.EVENT_ORDERS_VIEW,
-                path="/orders", district=district or None, query_used=bool(q) and not cat,
+                path="/orders", query_used=bool(q) and not cat,
             )
             if cat:
                 ops_engagement.log_event(
                     conn, visitor_id=visitor_id, event_type=ops_engagement.EVENT_CATEGORY_CLICK,
-                    path="/orders", district=district or None, category=cat,
+                    path="/orders", category=cat,
                 )
         return templates.TemplateResponse(
             request,
@@ -415,6 +476,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "selected_department": department or "",
                 "selected_district": district or "",
                 "q": q or "",
+                "selected_category": cat or "",
+                "selected_scope": "statewide" if scope == "statewide" else "",
+                "category_label": intelligence.CATEGORY_LABELS.get(cat or "", ""),
             },
         )
 
@@ -432,6 +496,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         the series code already embedded in canonical_go_id (e.g.
         "HFW-MS-GO41/2022" -> "MS") rather than adding a column for it."""
         view = view if view in ("year", "department", "go_type") else "year"
+        district = district_rules.canonical(district)
         # A generous single page rather than /orders' 20-per-page limit --
         # grouping needs the whole matching set to make sense as sections,
         # not just one page of it. Fine at this repository's current scale;
@@ -459,7 +524,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if current_user is None:
             ops_engagement.log_event(
                 conn, visitor_id=visitor_id, event_type=ops_engagement.EVENT_ORDERS_VIEW,
-                path="/timeline", district=district or None, query_used=bool(q),
+                path="/timeline", query_used=bool(q),
             )
 
         return templates.TemplateResponse(
@@ -470,6 +535,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "view": view,
                 "groups": sorted_groups,
                 "total": total,
+                "shown": len(records),
                 "filters": public.filter_options(conn),
                 "selected_department": department or "",
                 "selected_district": district or "",
@@ -488,7 +554,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         goengine/intelligence.py's module docstring for the trust boundary
         and what's deliberately NOT fabricated (project status, locations
         finer than district, generated summaries)."""
-        district = district or None
+        district = district_rules.canonical(district)
         summary = intelligence.area_summary(conn, district=district)
         timeline = intelligence.timeline_feed(conn, district=district, limit=30) if summary else []
         finance = intelligence.financial_breakdown(conn, district=district) if summary else None
@@ -496,7 +562,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if current_user is None:
             ops_engagement.log_event(
                 conn, visitor_id=visitor_id, event_type=ops_engagement.EVENT_MY_AREA_VIEW,
-                path="/my-area", district=district,
+                path="/my-area",
             )
             # Timeline/Financial Intelligence are sections *within* this one
             # page (4.0's own IA decision), not separate routes -- these are
@@ -505,12 +571,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if timeline:
                 ops_engagement.log_event(
                     conn, visitor_id=visitor_id, event_type=ops_engagement.EVENT_TIMELINE_VIEW,
-                    path="/my-area", district=district,
+                    path="/my-area",
                 )
             if finance:
                 ops_engagement.log_event(
                     conn, visitor_id=visitor_id, event_type=ops_engagement.EVENT_FINANCIAL_VIEW,
-                    path="/my-area", district=district,
+                    path="/my-area",
                 )
 
         return templates.TemplateResponse(
@@ -525,6 +591,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "finance": finance,
                 "timeline": timeline,
                 "empty_message": intelligence.EMPTY_STATE_MESSAGE,
+                "statewide_total": public.search_count(conn, statewide=True) if district else 0,
+                "statewide_orders": public.search(conn, statewide=True, limit=3)[0] if district else [],
             },
         )
 
@@ -559,12 +627,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if current_user is None:
             ops_engagement.log_event(
                 conn, visitor_id=visitor_id, event_type=ops_engagement.EVENT_GO_DETAIL_VIEW,
-                path=f"/orders/{record_id}", district=record.district, record_id=record_id,
+                path=f"/orders/{record_id}", record_id=record_id,
             )
             if ref == "timeline":
                 ops_engagement.log_event(
                     conn, visitor_id=visitor_id, event_type=ops_engagement.EVENT_TIMELINE_CLICK,
-                    path=f"/orders/{record_id}", district=record.district, record_id=record_id,
+                    path=f"/orders/{record_id}", record_id=record_id,
                 )
         return templates.TemplateResponse(
             request,
@@ -575,6 +643,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "record": record,
                 "core_fields": meta.CORE_FIELDS,
                 "optional_fields": meta.OPTIONAL_FIELDS,
+                "district_evidence": district_rules.evidence(conn, record_id),
+                "statewide_evidence": conn.execute(
+                    "SELECT evidence_page, evidence_text FROM go_jurisdiction WHERE record_id = ?", (record_id,)
+                ).fetchone() if record.statewide else None,
                 "is_saved": ops_citizen.is_saved(conn, current_citizen.id, record_id) if current_citizen else False,
                 # Phase 3.6 Initiative E -- citizen-friendly label only, the
                 # numeric Quality Score behind it never reaches this template.
@@ -652,7 +724,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def citizen_register_form(request: Request, current_citizen: CurrentCitizen, next: str = ""):
         if current_citizen is not None:
             return RedirectResponse("/dashboard", status_code=303)
-        return templates.TemplateResponse(request, "citizen_auth.html", {"next": next, "default_tab": "register"})
+        return templates.TemplateResponse(request, "citizen_auth.html", {"next": safe_next(next) or "", "default_tab": "register"})
 
     @app.post("/register")
     def citizen_register_submit(
@@ -669,7 +741,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if password != confirm_password:
             return templates.TemplateResponse(
                 request, "citizen_auth.html",
-                {"error": "Passwords do not match", "next": next, "default_tab": "register"}, status_code=400,
+                {"error": "Passwords do not match", "next": safe_next(next) or "", "default_tab": "register"}, status_code=400,
             )
         try:
             citizen_id = ops_citizen.register(
@@ -679,11 +751,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except ops_citizen.CitizenError as exc:
             return templates.TemplateResponse(
                 request, "citizen_auth.html",
-                {"error": str(exc), "next": next, "default_tab": "register"}, status_code=400,
+                {"error": str(exc), "next": safe_next(next) or "", "default_tab": "register"}, status_code=400,
             )
         new_citizen = ops_citizen.get_citizen(conn, citizen_id)
         token = ops_citizen.create_session(conn, new_citizen)
-        destination = next if next and next != "/" else "/dashboard"
+        target = safe_next(next)
+        destination = target if target and target != "/" else "/dashboard"
         response = RedirectResponse(destination, status_code=303)
         response.set_cookie(CITIZEN_SESSION_COOKIE, token, httponly=True, samesite="lax", secure=COOKIE_SECURE)
         return response
@@ -692,7 +765,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def citizen_login_form(request: Request, current_citizen: CurrentCitizen, next: str = ""):
         if current_citizen is not None:
             return RedirectResponse("/dashboard", status_code=303)
-        return templates.TemplateResponse(request, "citizen_auth.html", {"next": next, "default_tab": "login"})
+        return templates.TemplateResponse(request, "citizen_auth.html", {"next": safe_next(next) or "", "default_tab": "login"})
 
     @app.post("/citizen/login")
     def citizen_login_submit(
@@ -702,15 +775,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         password: Annotated[str, Form()],
         next: Annotated[str, Form()] = "",
     ):
-        found = ops_citizen.authenticate(conn, email, password)
-        if found is None:
+        limiter, address = request.app.state.login_limiter, _client_address(request)
+        wait = limiter.attempt("citizen", email, address)
+        if wait:
             return templates.TemplateResponse(
                 request, "citizen_auth.html",
-                {"error": "Invalid email or password", "next": next, "default_tab": "login"},
+                {"error": _login_wait_message(wait), "next": safe_next(next) or "", "default_tab": "login"},
+                status_code=429, headers={"Retry-After": str(wait)},
+            )
+        found = ops_citizen.authenticate(conn, email, password)
+        if found is None:
+            began = limiter.failed("citizen", email, address)
+            if began:
+                row = conn.execute("SELECT id FROM citizen_users WHERE email = ?", (email.strip().lower(),)).fetchone()
+                _audit_login_wait(conn, "citizen", began, int(row["id"]) if row else None)
+            return templates.TemplateResponse(
+                request, "citizen_auth.html",
+                {"error": "Invalid email or password", "next": safe_next(next) or "", "default_tab": "login"},
                 status_code=401,
             )
+        limiter.succeeded("citizen", email, address)
         token = ops_citizen.create_session(conn, found)
-        destination = next if next and next != "/" else "/dashboard"
+        target = safe_next(next)
+        destination = target if target and target != "/" else "/dashboard"
         response = RedirectResponse(destination, status_code=303)
         response.set_cookie(CITIZEN_SESSION_COOKIE, token, httponly=True, samesite="lax", secure=COOKIE_SECURE)
         return response
@@ -911,6 +998,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "assessment": assessment.current(conn, record_id),
                 "jurisdiction": conn.execute("SELECT * FROM go_jurisdiction WHERE record_id = ?", (record_id,)).fetchone(),
                 "jurisdiction_conditions": _jurisdiction_conditions(conn, record_id),
+                "all_districts": TN_DISTRICTS,
+                "named_districts": district_rules.districts_by_record(conn, [record_id]).get(record_id, []),
                 "finance": _financial_view(conn, record_id),
                 "understanding": _understanding_view(conn, record_id),
                 "jurisdiction_districts": conn.execute(
@@ -997,6 +1086,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except review.ReviewError as exc:
             return _record_error_redirect(record_id, str(exc))
         return RedirectResponse(f"/records/{record_id}", status_code=303)
+
+    @app.post("/records/{record_id}/jurisdiction")
+    def post_jurisdiction(record_id: int, conn: Conn, current_user: RequireReview, scope: Annotated[str, Form()],
+                          districts: Annotated[list[str], Form()] = [], page: Annotated[str, Form()] = "",
+                          quote: Annotated[str, Form()] = "", note: Annotated[str, Form()] = ""):
+        try:
+            review.decide_jurisdiction(conn, record_id, scope, reviewer=current_user.username, districts=districts,
+                                       page=int(page) if page.strip().isdecimal() else None, quote=quote, note=note.strip() or None)
+            assessment.assess_and_store(conn, record_id, actor=current_user.username)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except review.ReviewError as exc:
+            return _record_error_redirect(record_id, str(exc))
+        return RedirectResponse(f"/records/{record_id}#jurisdiction-decision", status_code=303)
 
     # -----------------------------------------------------------------------
     # BP02: GO registers (staff only)
