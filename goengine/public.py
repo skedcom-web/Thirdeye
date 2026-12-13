@@ -320,15 +320,6 @@ def filter_options(conn: sqlite3.Connection) -> dict:
         """,
         (STATUS_APPROVED,),
     ).fetchall()
-    published_ids = {
-        int(r["id"]) for r in conn.execute(
-            "SELECT id FROM go_records WHERE status = ? AND publication_status = 'published'", (STATUS_APPROVED,)
-        ).fetchall()
-    }
-    districts = {
-        name for record_id, names in district_rules.districts_by_record(conn).items()
-        if record_id in published_ids for name in names
-    }
     years = conn.execute(
         "SELECT DISTINCT go_year FROM go_records WHERE status = ? AND publication_status = 'published' AND go_year IS NOT NULL ORDER BY go_year DESC",
         (STATUS_APPROVED,),
@@ -338,6 +329,6 @@ def filter_options(conn: sqlite3.Connection) -> dict:
             {"key": r["bucket"], "label": DEPARTMENT_LABELS.get(r["bucket"], r["bucket"].title())}
             for r in departments
         ],
-        "districts": sorted(districts),
+        "districts": district_rules.published_districts(conn),
         "years": [int(r["go_year"]) for r in years],
     }

@@ -14,10 +14,11 @@ the same district when filtering and shown under one public name.
 from __future__ import annotations
 
 import sqlite3
+from functools import lru_cache
 from typing import Iterable
 
 from .extraction.patterns import DISTRICT_ALIASES, TN_DISTRICTS, normalize_district
-from .review import NON_VALUE_STATUSES
+from .review import NON_VALUE_STATUSES, published_where
 
 # Spellings used by the seeded `districts` table. Kept out of the extraction
 # aliases on purpose: this module must not change what extraction reads.
@@ -43,6 +44,7 @@ PAIRS_SQL = f"""
 """
 
 
+@lru_cache(maxsize=4096)
 def canonical(name: str | None) -> str | None:
     """The public name of a district, or None for blanks and status words. A
     name that is not a known district is returned as given."""
@@ -57,11 +59,22 @@ def _spellings(district: str) -> tuple[str, ...]:
     return _SPELLINGS.get(name, (name.lower(),))
 
 
+def _naming(condition: str) -> str:
+    """Ids of orders with a stored district meeting `condition` (on {d})."""
+    return f"""
+        SELECT f.record_id FROM go_fields f
+         WHERE f.field_name = 'district' AND f.superseded_by IS NULL
+           AND f.normalized_value NOT IN ({_STATUS_WORDS}) AND {condition.format(d="LOWER(f.normalized_value)")}
+        UNION ALL
+        SELECT j.record_id FROM go_jurisdiction j JOIN go_jurisdiction_districts jd ON jd.jurisdiction_id = j.id
+         WHERE {condition.format(d="LOWER(jd.district)")}"""
+
+
 def names_district(district: str, alias: str = "r") -> tuple[str, list]:
     """SQL condition: the order names this district."""
     spellings = _spellings(district)
     marks = ", ".join("?" for _ in spellings)
-    return f"{alias}.id IN (SELECT p.record_id FROM ({PAIRS_SQL}) p WHERE LOWER(p.district) IN ({marks}))", list(spellings)
+    return f"{alias}.id IN ({_naming('{d} IN (' + marks + ')')})", [*spellings, *spellings]
 
 
 def names_only_district(district: str, alias: str = "r") -> tuple[str, list]:
@@ -70,8 +83,29 @@ def names_only_district(district: str, alias: str = "r") -> tuple[str, list]:
     sql, params = names_district(district, alias)
     spellings = _spellings(district)
     marks = ", ".join("?" for _ in spellings)
-    return (f"({sql} AND {alias}.id NOT IN (SELECT p.record_id FROM ({PAIRS_SQL}) p WHERE LOWER(p.district) NOT IN ({marks})))",
-            [*params, *spellings])
+    return (f"({sql} AND {alias}.id NOT IN ({_naming('{d} NOT IN (' + marks + ')')}))",
+            [*params, *spellings, *spellings])
+
+
+def published_names_sql() -> tuple[str, list]:
+    """SQL for (record_id, district) over published orders, one row per order
+    and public district name."""
+    known = [(spelling, name) for name, spellings in _SPELLINGS.items() for spelling in spellings]
+    values = ", ".join("(?, ?)" for _ in known)
+    sql = f"""
+        SELECT DISTINCT p.record_id AS record_id, COALESCE(m.name, p.district) AS district
+          FROM ({PAIRS_SQL}) p
+          JOIN go_records r ON r.id = p.record_id AND {published_where('r')}
+          LEFT JOIN (VALUES {values}) AS m(spelling, name) ON m.spelling = LOWER(p.district)"""
+    return sql, [v for pair in known for v in pair]
+
+
+def published_districts(conn: sqlite3.Connection) -> list[str]:
+    """Public names of every district named by at least one published order."""
+    rows = conn.execute(
+        f"SELECT DISTINCT p.district AS district FROM ({PAIRS_SQL}) p JOIN go_records r ON r.id = p.record_id WHERE {published_where('r')}"
+    ).fetchall()
+    return sorted({name for name in (canonical(row["district"]) for row in rows) if name})
 
 
 def districts_by_record(conn: sqlite3.Connection, record_ids: Iterable[int] | None = None) -> dict[int, list[str]]:

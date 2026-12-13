@@ -217,19 +217,23 @@ def citizen_category_counts(conn: sqlite3.Connection, district: str | None = Non
     real `subject` field, not an authoritative classification. Categories
     with zero matches are omitted rather than shown as an empty stat."""
     where, params = _approved_where(district)
+    # One pass over the subjects for all categories, not one per category.
+    columns = ", ".join(
+        "COUNT(*) FILTER (WHERE " + " OR ".join("f.normalized_value ILIKE ?" for _ in keywords) + f") AS {key}"
+        for key, keywords in SUBJECT_KEYWORDS.items()
+    )
+    counts = conn.execute(
+        f"""
+        SELECT {columns}
+          FROM go_records r
+          JOIN go_fields f ON f.record_id = r.id AND f.field_name = 'subject' AND f.superseded_by IS NULL
+         WHERE {where}
+        """,
+        [*(f"%{kw}%" for keywords in SUBJECT_KEYWORDS.values() for kw in keywords), *params],
+    ).fetchone()
     results = []
     for key, keywords in SUBJECT_KEYWORDS.items():
-        like_clauses = " OR ".join("f.normalized_value ILIKE ?" for _ in keywords)
-        like_params = [f"%{kw}%" for kw in keywords]
-        count = conn.execute(
-            f"""
-            SELECT COUNT(*) AS n
-              FROM go_records r
-              JOIN go_fields f ON f.record_id = r.id AND f.field_name = 'subject' AND f.superseded_by IS NULL
-             WHERE {where} AND ({like_clauses})
-            """,
-            [*params, *like_params],
-        ).fetchone()["n"]
+        count = counts[key]
         if count:
             results.append(
                 {
@@ -331,7 +335,6 @@ def timeline_feed(
         params,
     ).fetchall()
 
-    named = district_rules.districts_by_record(conn) if rows else {}
     entries = []
     for row in rows:
         parsed = _parse_date(row["go_date"])
@@ -345,11 +348,14 @@ def timeline_feed(
                 "subject": row["subject"],
                 "budget": _parse_amount(row["budget"]),
                 "go_date": parsed,
-                "district_count": len(named.get(int(row["record_id"]), [])),
             }
         )
     entries.sort(key=lambda e: e["go_date"], reverse=True)
-    return entries[offset : offset + limit]
+    page = entries[offset : offset + limit]
+    named = district_rules.districts_by_record(conn, [e["record_id"] for e in page])
+    for entry in page:
+        entry["district_count"] = len(named.get(int(entry["record_id"]), []))
+    return page
 
 
 def district_ranking(conn: sqlite3.Connection, *, sort: str = "funds") -> list[dict]:
@@ -360,25 +366,23 @@ def district_ranking(conn: sqlite3.Connection, *, sort: str = "funds") -> list[d
 
     `total_funds` counts only orders naming that district alone; orders
     shared with other districts are reported in `shared_orders`."""
+    named, params = district_rules.published_names_sql()
+    order = "total_funds" if sort == "funds" else "project_count"
     rows = conn.execute(
-        """
-        SELECT r.id AS record_id, safe_real(budget.normalized_value) AS amount
-          FROM go_records r
-          LEFT JOIN go_fields budget ON budget.record_id = r.id AND budget.field_name = 'budget' AND budget.superseded_by IS NULL
-         WHERE r.status = ? AND r.publication_status = 'published'
+        f"""
+        WITH named AS ({named}),
+             spread AS (SELECT record_id, COUNT(*) AS n FROM named GROUP BY record_id)
+        SELECT named.district AS district, COUNT(*) AS project_count,
+               COALESCE(SUM(CASE WHEN spread.n = 1 THEN safe_real(budget.normalized_value) END), 0) AS total_funds,
+               COUNT(*) FILTER (WHERE spread.n > 1) AS shared_orders
+          FROM named JOIN spread ON spread.record_id = named.record_id
+          LEFT JOIN go_fields budget ON budget.record_id = named.record_id AND budget.field_name = 'budget' AND budget.superseded_by IS NULL
+         GROUP BY named.district
+         ORDER BY {order} DESC, named.district
         """,
-        (STATUS_APPROVED,),
+        params,
     ).fetchall()
-    named = district_rules.districts_by_record(conn) if rows else {}
-    ranking: dict[str, dict] = {}
-    for row in rows:
-        names = named.get(int(row["record_id"]), [])
-        for name in names:
-            entry = ranking.setdefault(name, {"district": name, "project_count": 0, "total_funds": 0.0, "shared_orders": 0})
-            entry["project_count"] += 1
-            if len(names) == 1:
-                entry["total_funds"] += row["amount"] or 0.0
-            else:
-                entry["shared_orders"] += 1
-    key = "total_funds" if sort == "funds" else "project_count"
-    return sorted(ranking.values(), key=lambda e: (-e[key], e["district"]))
+    return [
+        {"district": r["district"], "project_count": r["project_count"], "total_funds": r["total_funds"], "shared_orders": r["shared_orders"]}
+        for r in rows
+    ]
