@@ -1180,3 +1180,91 @@ footer.site-footer {
   .trust-item { width: 100%; }
   .trust-divider { display: none; }
 }
+
+/* ---------------------------------------------------------------------- */
+/* Landing page (BP08): written for a phone first, then widened            */
+/* ---------------------------------------------------------------------- */
+.home { display: block; max-width: 1120px; margin: 0 auto; padding: 0 16px 40px; font-size: 16px; }
+.home-hero { padding: 28px 0 24px; text-align: center; }
+.home-kicker { margin: 0 0 10px; color: var(--accent); font-size: 13px; font-weight: 700; letter-spacing: .4px; }
+.home-hero h1 { margin: 0 auto 12px; max-width: 760px; font-size: clamp(29px, 7.6vw, 52px); line-height: 1.12; font-weight: 800; letter-spacing: -.02em; text-wrap: balance; }
+.home-lead { margin: 0 auto 20px; max-width: 560px; color: var(--muted); font-size: 17px; line-height: 1.5; }
+.home-promise { margin: 16px 0 0; color: var(--muted); font-size: 14px; }
+.district-form {
+  max-width: 560px; margin: 0 auto; padding: 16px; text-align: left; background: var(--panel);
+  border: 1px solid var(--panel-border); border-radius: 16px; box-shadow: var(--shadow-lg);
+}
+.district-form label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 700; }
+.district-form-row { display: grid; gap: 10px; }
+.district-form select { width: 100%; min-height: 48px; padding: 0 12px; font-size: 16px; }
+.district-form button { min-height: 48px; justify-content: center; border: 0; font: inherit; font-weight: 700; cursor: pointer; }
+.home-section { padding: 26px 0 6px; }
+.home-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.home-section-head h2 { margin: 0; font-size: 22px; line-height: 1.25; letter-spacing: -.01em; }
+.home-section-head a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; white-space: nowrap; }
+.home-section > .muted { margin: 0 0 12px; }
+.home-note { margin: 12px 0 0 !important; font-size: 14px; }
+.home-more { margin: 14px 0 0; }
+.home-more a { justify-content: center; }
+.home-empty { margin: 0; padding: 18px; background: var(--panel); border: 1px dashed var(--input-border); border-radius: var(--radius); line-height: 1.55; }
+
+.order-card {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 16px; color: inherit; text-decoration: none;
+  background: var(--panel); border: 1px solid var(--panel-border); border-radius: var(--radius); box-shadow: var(--shadow);
+  transition: box-shadow .16s ease, border-color .16s ease;
+}
+.order-card:hover { border-color: var(--accent); box-shadow: var(--shadow-lg); }
+.order-card:active { box-shadow: none; }
+.order-card-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 14px; }
+.order-card-number { font-weight: 800; color: var(--accent); overflow-wrap: anywhere; }
+.order-card-top time { color: var(--muted); white-space: nowrap; }
+.order-card-subject {
+  font-weight: 600; line-height: 1.42; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden;
+}
+.order-card-foot { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: auto; color: var(--muted); font-size: 14px; }
+.order-card-foot strong { color: var(--ink); }
+.order-card-foot small { font-weight: 400; color: var(--muted); font-size: 13px; }
+.order-grid { display: grid; gap: 12px; }
+.order-row {
+  display: grid; grid-auto-flow: column; grid-auto-columns: min(84%, 340px); gap: 12px; overflow-x: auto;
+  scroll-snap-type: x proximity; margin: 0 -16px; padding: 4px 16px 14px; scroll-padding: 16px; overscroll-behavior-x: contain;
+}
+.order-row > * { scroll-snap-align: start; }
+
+.category-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.category-card {
+  display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 12px; color: inherit; text-decoration: none; font-size: 15px;
+  line-height: 1.3; background: var(--panel); border: 1px solid var(--panel-border); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.category-card:hover { border-color: var(--accent); }
+.category-card .icon { display: inline-flex; flex: 0 0 40px; height: 40px; align-items: center; justify-content: center; border-radius: 10px; }
+.count-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.count-card { padding: 14px 16px; background: var(--panel); border: 1px solid var(--panel-border); border-radius: var(--radius); }
+.count-card .metric-n { font-size: 28px; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.count-card .metric-date { font-size: 20px; line-height: 1.7; }
+.count-card .metric-l { color: var(--muted); font-size: 14px; }
+.how-steps { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.how-steps li { position: relative; padding: 2px 0 0 46px; line-height: 1.5; counter-increment: step; }
+.how-steps li::before {
+  content: counter(step); position: absolute; left: 0; top: 0; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent); font-weight: 800;
+}
+@media (min-width: 560px) {
+  .district-form-row { grid-template-columns: 1fr auto; }
+  .order-grid { grid-template-columns: 1fr 1fr; }
+  .category-grid { grid-template-columns: repeat(3, 1fr); }
+  .count-grid { grid-template-columns: repeat(4, 1fr); }
+}
+@media (min-width: 900px) {
+  .home { padding: 0 32px 56px; }
+  .home-hero { padding: 64px 0 36px; }
+  .home-section { padding: 36px 0 8px; }
+  .home-section-head h2 { font-size: 27px; }
+  .order-row { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); grid-auto-columns: auto; margin: 0; padding: 0; overflow: visible; }
+  .how-steps { grid-template-columns: repeat(3, 1fr); gap: 28px; }
+}
+@media (max-width: 359px) { .category-grid { grid-template-columns: 1fr; } }
+/* Comfortable targets for plain text links in the public shell. */
+.site-header nav > a.nav-link, .footer-nav a { display: inline-flex; align-items: center; min-height: 44px; }
+.citizen-banner a { display: inline-block; padding: 4px 2px; }

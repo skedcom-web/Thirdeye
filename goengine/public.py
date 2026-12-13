@@ -131,7 +131,7 @@ def _build_record(row: sqlite3.Row, fields: dict[str, dict], districts: list[str
 
 
 def _filters(
-    *, department_bucket: str | None, district: str | None, q: str | None
+    *, department_bucket: str | None, district: str | None, q: str | None, category: str | None = None
 ) -> tuple[str, str, list]:
     """Returns (extra_joins, where_sql, params) shared by search()'s count
     and page queries, so the two can never drift out of sync with each
@@ -147,6 +147,16 @@ def _filters(
         condition, district_params = district_rules.names_district(district)
         where.append(condition)
         params.extend(district_params)
+    if category:
+        # The same keyword set the category counts use, so a card's number and
+        # the list behind it always agree.
+        from .intelligence import SUBJECT_KEYWORDS
+
+        keywords = SUBJECT_KEYWORDS.get(category, ())
+        likes = " OR ".join("f.normalized_value ILIKE ?" for _ in keywords) or "FALSE"
+        where.append(f"EXISTS (SELECT 1 FROM go_fields f WHERE f.record_id = r.id AND f.field_name = 'subject' "
+                     f"AND f.superseded_by IS NULL AND ({likes}))")
+        params.extend(f"%{keyword}%" for keyword in keywords)
     if q:
         q_stripped = q.strip()
         dept_code_match = _DEPARTMENT_CODE_GO_QUERY_RE.match(q_stripped)
@@ -208,11 +218,12 @@ def search(
     department_bucket: str | None = None,
     district: str | None = None,
     q: str | None = None,
+    category: str | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> tuple[list[PublicRecord], int]:
     """Approved records only, newest first. Returns (records, total_count)."""
-    joins, where_sql, params = _filters(department_bucket=department_bucket, district=district, q=q)
+    joins, where_sql, params = _filters(department_bucket=department_bucket, district=district, q=q, category=category)
 
     total = conn.execute(
         f"SELECT COUNT(*) AS n FROM go_records r JOIN documents d ON d.id = r.document_id{joins} WHERE {where_sql}",

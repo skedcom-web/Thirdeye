@@ -1,5 +1,5 @@
 /* Third Eye front-end behavior: theme persistence, count-up metrics,
-   cursor spotlight, mobile nav toggle. No framework, no build step. */
+   mobile nav toggle. No framework, no build step. */
 (function () {
   "use strict";
 
@@ -53,6 +53,23 @@
       });
       document.addEventListener("keydown", function (e) {
         if (e.key === "Escape" && isOpen()) { set(false); toggle.focus(); }
+      });
+    });
+  }
+
+  // The landing page's district choice is remembered on this device only.
+  function wireDistrictChoice() {
+    var form = document.querySelector("[data-district-form]");
+    if (!form) return;
+    var field = form.querySelector("select"), KEY = "thirdeye-district", saved = "";
+    try { saved = localStorage.getItem(KEY) || ""; } catch (e) { /* storage unavailable */ }
+    if (!field.value && saved) field.value = saved;
+    form.addEventListener("submit", function () {
+      try { localStorage.setItem(KEY, field.value); } catch (e) { /* storage unavailable */ }
+    });
+    document.querySelectorAll("[data-district-clear]").forEach(function (link) {
+      link.addEventListener("click", function () {
+        try { localStorage.removeItem(KEY); } catch (e) { /* storage unavailable */ }
       });
     });
   }
@@ -173,18 +190,6 @@
     setTimeout(attempt, delay);
   }
 
-  function wireSpotlight() {
-    var hero = document.querySelector(".hero");
-    if (!hero || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    hero.addEventListener("pointermove", function (e) {
-      var rect = hero.getBoundingClientRect();
-      var x = ((e.clientX - rect.left) / rect.width) * 100;
-      var y = ((e.clientY - rect.top) / rect.height) * 100;
-      hero.style.setProperty("--spot-x", x + "%");
-      hero.style.setProperty("--spot-y", y + "%");
-    });
-  }
-
   function countUp(el) {
     var target = parseFloat(el.getAttribute("data-count-to") || "0");
     var duration = 1100;
@@ -244,9 +249,9 @@
     wireThemeToggle();
     wireMobileNav();
     wireAutosubmit();
+    wireDistrictChoice();
     wireDeptMultiselect();
     wireAutoRefresh();
-    wireSpotlight();
     wireCountUp();
     wireScrollReveal();
   });

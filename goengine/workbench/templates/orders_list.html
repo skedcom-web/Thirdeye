@@ -20,10 +20,11 @@
   <h1 id="orders-heading" class="section-title">Government Orders</h1>
   <p class="section-sub">
     {{ total }} verified Government Order{{ 's' if total != 1 else '' }} — every one reviewed by hand
-    and backed by the original document.
+    and backed by the original document.{% if category_label %} Showing orders whose subject mentions {{ category_label|lower }} words.{% endif %}
   </p>
 
   <form method="get" action="/orders" class="panel orders-filter-bar">
+    {% if selected_category %}<input type="hidden" name="cat" value="{{ selected_category }}">{% endif %}
     <div>
       <label class="field-label" for="f-dept">Department</label>
       <select name="department" id="f-dept" data-autosubmit>
@@ -47,7 +48,7 @@
       <input type="text" name="q" id="f-q" value="{{ q }}" placeholder="GO number or subject, e.g. Health or G.O. No.36">
     </div>
     <button type="submit" class="btn-lg btn-secondary">Search</button>
-    {% if selected_department or selected_district or q %}
+    {% if selected_department or selected_district or q or selected_category %}
     <a href="/orders" class="muted" style="font-size:13px; align-self:center;">Clear filters</a>
     {% endif %}
   </form>
@@ -82,18 +83,18 @@
 
   <div class="orders-pagination">
     {% if page > 1 %}
-    <a class="btn-lg btn-secondary" href="/orders?{% if selected_department %}department={{ selected_department }}&{% endif %}{% if selected_district %}district={{ selected_district }}&{% endif %}{% if q %}q={{ q }}&{% endif %}page={{ page - 1 }}">← Previous</a>
+    <a class="btn-lg btn-secondary" href="/orders?{% if selected_department %}department={{ selected_department }}&{% endif %}{% if selected_district %}district={{ selected_district }}&{% endif %}{% if q %}q={{ q }}&{% endif %}{% if selected_category %}cat={{ selected_category }}&{% endif %}page={{ page - 1 }}">← Previous</a>
     {% endif %}
     <span class="muted">Page {{ page }}</span>
     {% if has_next %}
-    <a class="btn-lg btn-secondary" href="/orders?{% if selected_department %}department={{ selected_department }}&{% endif %}{% if selected_district %}district={{ selected_district }}&{% endif %}{% if q %}q={{ q }}&{% endif %}page={{ page + 1 }}">Next →</a>
+    <a class="btn-lg btn-secondary" href="/orders?{% if selected_department %}department={{ selected_department }}&{% endif %}{% if selected_district %}district={{ selected_district }}&{% endif %}{% if q %}q={{ q }}&{% endif %}{% if selected_category %}cat={{ selected_category }}&{% endif %}page={{ page + 1 }}">Next →</a>
     {% endif %}
   </div>
   {% else %}
   <div class="panel orders-empty">
     <p style="font-size:18px; font-weight:600; margin:0 0 8px;">No verified Government Orders published yet</p>
     <p class="muted" style="margin:0;">
-      {% if selected_department or selected_district or q %}
+      {% if selected_department or selected_district or q or selected_category %}
       No records match these filters — try broadening your search.
       {% else %}
       Third Eye's reviewers are still working through the queue. Check back soon.

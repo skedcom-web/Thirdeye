@@ -34,8 +34,8 @@ def test_public_pages_use_no_outside_resource_and_no_inline_script(client, path)
 @pytest.mark.parametrize("path", PUBLIC)
 def test_public_pages_share_one_header_with_landmarks(client, path):
     html = client.get(path).text
-    assert html.count('<main id="main">') == 1 and html.count("</main>") == 1
-    assert html.index('class="skip-link" href="#main"') < html.index("<header") < html.index('<main id="main">') < html.index("<footer")
+    assert html.count('<main id="main"') == 1 and html.count("</main>") == 1
+    assert html.index('class="skip-link" href="#main"') < html.index("<header") < html.index('<main id="main"') < html.index("<footer")
     assert html.count('class="site-header"') == 1 and "/taluks" not in html[html.index("<header"):html.index("</header>")]
 
 

@@ -184,9 +184,10 @@ def test_timeline_feed_newest_first_with_only_verified_fields(conn, parsed_docum
     assert go_dates == sorted(go_dates, reverse=True)
 
     for entry in entries:
-        # district_count (BP07): how many districts the order names, so a
-        # shared amount can be labelled as covering all of them.
-        assert set(entry) == {"record_id", "department", "department_label", "subject", "budget", "go_date", "district_count"}
+        # districts/district_count (BP07): what the order names, so a shared
+        # amount can be labelled; go_identifier (BP08): the card's heading.
+        assert set(entry) == {"record_id", "department", "department_label", "subject", "budget", "go_date", "go_identifier", "districts",
+                              "district_count"}
         assert isinstance(entry["go_date"], date)
 
 

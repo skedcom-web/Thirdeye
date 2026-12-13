@@ -47,10 +47,12 @@ def _orders(count: int, *, long: bool = False) -> list[dict]:
 def _context(total: int, recent: list[dict]) -> dict:
     return {
         "current_user": None, "current_citizen": None, "recent_actions": recent,
+        "selected_district": "Sample District 1" if recent else "", "district_orders": recent[:4], "district_total": len(recent[:4]),
         "stats": {"total_published": total, "departments_covered": min(total, 5), "years_covered": min(total, 7),
                   "latest_publication_date": "2000-01-27" if total else None},
         "districts": [f"Sample District {i}" for i in range(1, 39)] if total else [],
-        "categories": [],
+        "categories": [{"key": k, "label": f"Sample subject {i}", "count": i} for i, k in enumerate(
+            ("roads", "health", "edu", "water", "agri", "community"), 1)] if total else [],
     }
 
 

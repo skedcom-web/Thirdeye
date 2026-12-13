@@ -29,6 +29,7 @@ from ..db import init_db
 from ..discovery import crawler
 from ..extraction import metadata as meta
 from ..extraction import tables as tableengine
+from ..extraction.patterns import TN_DISTRICTS
 from ..extraction.text import load_pages
 from ..fetching import FetchError
 from ..operations import auth
@@ -365,17 +366,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Phase 3.1 -- public landing page and role-routed /admin entry point
     # -----------------------------------------------------------------------
     @app.get("/", response_class=HTMLResponse)
-    def landing(request: Request, conn: Conn, config: Config, current_user: CurrentUser, current_citizen: CurrentCitizen):
+    def landing(
+        request: Request, conn: Conn, config: Config, current_user: CurrentUser, current_citizen: CurrentCitizen,
+        district: str | None = None,
+    ):
+        """Everything shown comes from published orders. A district is only
+        ever the visitor's own choice in the form, never inferred."""
+        district = district_rules.canonical(district)
+        if district not in TN_DISTRICTS:
+            district = None
         return templates.TemplateResponse(
             request, "landing.html",
             {
                 "current_user": current_user,
                 "current_citizen": current_citizen,
                 "stats": _landing_stats(conn, config),
-                # Feature 1 (4.1.1): Homepage Intelligence Preview -- reuses
-                # the same real, newest-first, already-approved-only feed
-                # My Area's Timeline Intelligence is built on; no new query.
-                "recent_actions": intelligence.timeline_feed(conn, limit=5),
+                "districts": TN_DISTRICTS,
+                "selected_district": district or "",
+                "district_total": public.search_count(conn, district=district) if district else 0,
+                "district_orders": intelligence.timeline_feed(conn, district=district, limit=4) if district else [],
+                "recent_actions": intelligence.timeline_feed(conn, limit=6),
+                "categories": intelligence.citizen_category_counts(conn),
             },
         )
 
@@ -417,19 +428,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         page = max(page, 1)
         limit = 20
         district = district_rules.canonical(district)
+        cat = cat if cat in intelligence.CATEGORY_LABELS else None
         records, total = public.search(
             conn,
             department_bucket=department or None,
             district=district or None,
             q=q or None,
+            category=cat,
             limit=limit,
             offset=(page - 1) * limit,
         )
         if current_user is None:
-            # A `cat=` click-through from My Area's category cards pre-fills
-            # `q` with a keyword -- that's category engagement, not the
-            # citizen typing a search, so it must not also count as
-            # "Search Usage" (query_used stays False for it).
+            # A `cat=` click-through from a category card is category
+            # engagement, not the citizen typing a search, so it must not
+            # also count as "Search Usage" (query_used stays False for it).
             ops_engagement.log_event(
                 conn, visitor_id=visitor_id, event_type=ops_engagement.EVENT_ORDERS_VIEW,
                 path="/orders", district=district or None, query_used=bool(q) and not cat,
@@ -454,6 +466,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "selected_department": department or "",
                 "selected_district": district or "",
                 "q": q or "",
+                "selected_category": cat or "",
+                "category_label": intelligence.CATEGORY_LABELS.get(cat or "", ""),
             },
         )
 

@@ -241,11 +241,6 @@ def citizen_category_counts(conn: sqlite3.Connection, district: str | None = Non
                     "label": CATEGORY_LABELS[key],
                     "icon": CATEGORY_ICONS[key],
                     "count": count,
-                    # First keyword of the set, used to build a representative
-                    # "see the actual orders" link (/orders?q=...) -- not a
-                    # complete re-expression of the OR'd match, but every
-                    # result it shows is real and auditable.
-                    "key_example": keywords[0],
                 }
             )
     return results
@@ -318,7 +313,7 @@ def timeline_feed(
     where, params = _approved_where(district)
     rows = conn.execute(
         f"""
-        SELECT r.id AS record_id, dep.normalized_value AS department,
+        SELECT r.id AS record_id, r.go_identifier AS go_identifier, dep.normalized_value AS department,
                dc.department_bucket AS department_bucket,
                subj.normalized_value AS subject,
                budget.normalized_value AS budget,
@@ -343,6 +338,7 @@ def timeline_feed(
         entries.append(
             {
                 "record_id": row["record_id"],
+                "go_identifier": row["go_identifier"],
                 "department": row["department"],
                 "department_label": DEPARTMENT_LABELS.get(row["department_bucket"], "Other"),
                 "subject": row["subject"],
@@ -354,7 +350,8 @@ def timeline_feed(
     page = entries[offset : offset + limit]
     named = district_rules.districts_by_record(conn, [e["record_id"] for e in page])
     for entry in page:
-        entry["district_count"] = len(named.get(int(entry["record_id"]), []))
+        entry["districts"] = named.get(int(entry["record_id"]), [])
+        entry["district_count"] = len(entry["districts"])
     return page
 
 

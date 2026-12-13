@@ -100,7 +100,7 @@
   </p>
   <div class="card-grid reveal reveal-stagger" role="list" aria-label="Government Orders by category">
     {% for c in categories %}
-    <a class="feature-card" role="listitem" href="/orders?{% if selected_district %}district={{ selected_district }}&{% endif %}q={{ c.key_example }}&cat={{ c.key }}">
+    <a class="feature-card" role="listitem" href="/orders?{% if selected_district %}district={{ selected_district }}&{% endif %}cat={{ c.key }}">
       <div class="icon emoji cat-{{ c.key }}" aria-hidden="true">{{ c.icon }}</div>
       <h3>{{ c.label }}</h3>
       <p>{{ c.count }} government order{{ 's' if c.count != 1 else '' }} mentioning {{ c.label|lower }}</p>
