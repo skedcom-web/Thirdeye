@@ -54,6 +54,22 @@ def _context(total: int, recent: list[dict]) -> dict:
         "subjects": [{"key": k, "label": f"Sample subject {i}", "count": i if total else 0} for i, k in enumerate(
             ("roads", "health", "edu", "water", "agri", "community"), 1)],
         "district_counts": {f"Sample District {i}": i for i in range(1, 8)} if total else {},
+        "spellings": {f"Sample District {i}": f"sample district {i}" for i in range(1, 39)},
+        "shapes": _squares(),
+    }
+
+
+def _squares() -> dict:
+    """Plain squares in place of the real maps, so no real district ever
+    appears beside a made-up count."""
+    box = "M{} {}l90 0 0 90-90 0z".format
+    return {
+        "credit": "demonstration squares, not a map.",
+        "india": {"width": 870, "height": 1000, "states": [box(300, 300)], "tamil_nadu": box(300, 780),
+                  "outline": box(300, 300), "lakshadweep": []},
+        "tamil_nadu": {"width": 700, "height": 800, "x": 300, "y": 780, "scale": .12, "outline": "M0 0l700 0 0 800-700 0z",
+                       "districts": [{"name": f"Sample District {i + 1}", "path": box(i % 7 * 100, i // 7 * 100),
+                                      "x": i % 7 * 100 + 45, "y": i // 7 * 100 + 45} for i in range(38)]},
     }
 
 
@@ -83,6 +99,8 @@ def render(context: dict) -> str:
     html = re.sub(r'<script src="/static/theme-init\.js"></script>', lambda _: f"<script>{init}</script>", html)
     html = re.sub(r'<link rel="stylesheet" href="/static/theme\.css[^"]*">', lambda _: f"<style>{css}</style>", html)
     html = re.sub(r'<script src="/static/theme\.js[^"]*" defer></script>', lambda _: f"<script>{js}</script>", html)
+    page_js = (WORKBENCH / "static" / "landing.js").read_text(encoding="utf-8")
+    html = re.sub(r'<script src="/static/landing\.js[^"]*" defer></script>', lambda _: f"<script>{page_js}</script>", html)
     html = re.sub(r'<link[^>]+https://[^>]+>|<link rel="icon"[^>]*>', "", html)
     html = re.sub(r'(href|action)="/[^"]*"', r'\1="#"', html)
     html = re.sub(r"(<a\b[^>]*data-order-card[^>]*>)", lambda m: m.group(1) + TAG, html)

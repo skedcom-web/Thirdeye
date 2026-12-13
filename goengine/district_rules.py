@@ -54,7 +54,8 @@ def canonical(name: str | None) -> str | None:
     return _OTHER_SPELLINGS.get(text.lower()) or normalize_district(text) or text
 
 
-def _spellings(district: str) -> tuple[str, ...]:
+def spellings(district: str) -> tuple[str, ...]:
+    """Every stored or typed form of a district's name, in lower case."""
     name = canonical(district) or district.strip()
     return _SPELLINGS.get(name, (name.lower(),))
 
@@ -72,19 +73,19 @@ def _naming(condition: str) -> str:
 
 def names_district(district: str, alias: str = "r") -> tuple[str, list]:
     """SQL condition: the order names this district."""
-    spellings = _spellings(district)
-    marks = ", ".join("?" for _ in spellings)
-    return f"{alias}.id IN ({_naming('{d} IN (' + marks + ')')})", [*spellings, *spellings]
+    names = spellings(district)
+    marks = ", ".join("?" for _ in names)
+    return f"{alias}.id IN ({_naming('{d} IN (' + marks + ')')})", [*names, *names]
 
 
 def names_only_district(district: str, alias: str = "r") -> tuple[str, list]:
     """SQL condition: the order names this district and no other. Only such an
     order's amount may be counted towards a district total."""
     sql, params = names_district(district, alias)
-    spellings = _spellings(district)
-    marks = ", ".join("?" for _ in spellings)
+    names = spellings(district)
+    marks = ", ".join("?" for _ in names)
     return (f"({sql} AND {alias}.id NOT IN ({_naming('{d} NOT IN (' + marks + ')')}))",
-            [*params, *spellings, *spellings])
+            [*params, *names, *names])
 
 
 def confirmed_statewide(alias: str = "r") -> str:

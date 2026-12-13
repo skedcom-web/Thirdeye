@@ -17,6 +17,11 @@
   "laptop": "M5 5h14v10.500H5V5ZM2.500 19h19",
   "shield": "M12 3 4.500 6v5.500c0 4.700 3.100 7.900 7.500 9.500 4.400-1.600 7.500-4.800 7.500-9.500V6L12 3Zm-3.500 9 2.500 2.500 4.500-5",
   "download": "M12 4v11M7 10.500l5 5 5-5M4.500 20h15",
+  "search": "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM16.200 16.200 20.500 20.500",
+  "people": "M9 11.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7ZM2.500 19.500c.6-3.500 3.200-5.200 6.500-5.200s5.900 1.700 6.500 5.200M15.500 4.800a3.500 3.500 0 0 1 0 6.500M17.500 14.600c2.200.6 3.600 2.200 4 4.900",
+  "layers": "m12 3 9 4.700-9 4.700-9-4.700L12 3ZM3.500 12.200 12 16.700l8.500-4.500M3.500 16.400 12 21l8.500-4.600",
+  "back": "M19.500 12h-15M11 5.500 4.500 12l6.500 6.500",
+  "spark": "M12 3.500 14 10l6.500 2-6.500 2-2 6.500L10 14l-6.500-2L10 10l2-6.500Z",
   "check": "m5 12.500 4.500 4.500L19 7.500",
 } %}
 <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ paths[name] }}"/></svg>
@@ -29,45 +34,6 @@
   <path d="M39.500 35.500A19 19 0 1 1 41 15.500" stroke="url(#{{ id }})" stroke-width="5" stroke-linecap="round"/>
   <path d="M11 24.500c5-8.300 11-11 17-9.500 5.500 1.400 10 5 14.500 9.500-4.500 4.500-9 8.100-14.500 9.500-6 1.500-12-1.200-17-9.500Z" stroke="url(#{{ id }})" stroke-width="2.600" stroke-linejoin="round"/>
   <circle cx="26" cy="24.500" r="5.600" fill="url(#{{ id }})"/><circle cx="28" cy="22.600" r="1.700" fill="#fff"/>
-</svg>
-{% endmacro %}
-
-{# A fan of three order sheets inside a ring of light. #}
-{% macro documents() %}
-<svg class="art-docs" viewBox="0 0 560 500" fill="none" aria-hidden="true">
-  <defs>
-    <linearGradient id="sheet1" x1="170" y1="60" x2="390" y2="440" gradientUnits="userSpaceOnUse"><stop style="stop-color:var(--art-sheet-a)"/><stop offset="1" style="stop-color:var(--art-sheet-b)"/></linearGradient>
-    <linearGradient id="sheet2" x1="260" y1="40" x2="450" y2="420" gradientUnits="userSpaceOnUse"><stop style="stop-color:var(--art-sheet-c)"/><stop offset="1" style="stop-color:var(--art-sheet-d)"/></linearGradient>
-    <linearGradient id="ring" x1="40" y1="180" x2="530" y2="330" gradientUnits="userSpaceOnUse"><stop stop-color="#22d3ee"/><stop offset=".45" stop-color="#a78bfa"/><stop offset="1" stop-color="#f472d0"/></linearGradient>
-    <linearGradient id="ribbon" x1="350" y1="270" x2="520" y2="330" gradientUnits="userSpaceOnUse"><stop stop-color="#0f8a5f"/><stop offset="1" stop-color="#075e49"/></linearGradient>
-    <radialGradient id="halo" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(270 0 0 240 300 250)"><stop style="stop-color:var(--art-halo)"/><stop offset="1" style="stop-color:var(--art-halo);stop-opacity:0"/></radialGradient>
-  </defs>
-  <ellipse cx="300" cy="250" rx="270" ry="240" fill="url(#halo)"/>
-  <g class="art-ring"><path d="M508 196C470 120 330 108 208 152 92 194 26 268 60 322" stroke="url(#ring)" stroke-width="5" stroke-linecap="round" opacity=".55"/></g>
-  <g class="art-float art-float-slow">
-    <g transform="rotate(17 330 250)"><rect x="232" y="62" width="228" height="322" rx="16" fill="url(#sheet2)" opacity=".62"/><path d="M262 120h150M262 148h120" stroke="var(--art-line)" stroke-width="7" stroke-linecap="round" opacity=".35"/></g>
-    <g transform="rotate(9 320 250)"><rect x="206" y="58" width="236" height="334" rx="16" fill="url(#sheet2)"/><path d="M236 116h160M236 144h130" stroke="var(--art-line)" stroke-width="7" stroke-linecap="round" opacity=".4"/></g>
-  </g>
-  <g class="art-float">
-    <g transform="rotate(-5 290 250)">
-      <path d="M186 54h172c6 0 11 2 15 6l34 34c4 4 6 9 6 15v276c0 11-9 20-20 20H186c-11 0-20-9-20-20V74c0-11 9-20 20-20Z" fill="url(#sheet1)"/>
-      <path d="M364 55v34c0 9 7 16 16 16h32" style="fill:var(--art-fold)"/>
-      <path d="M186 54h172c6 0 11 2 15 6l34 34c4 4 6 9 6 15v276c0 11-9 20-20 20H186c-11 0-20-9-20-20V74c0-11 9-20 20-20Z" stroke="#fff" stroke-opacity=".75" stroke-width="2"/>
-      {# abstract seal #}
-      <g stroke="var(--art-ink)" stroke-width="2.200" opacity=".8"><circle cx="284" cy="118" r="26"/><circle cx="284" cy="118" r="19" stroke-dasharray="2.500 4"/><path d="m274 118 7 7 14-15" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round"/></g>
-      <text x="289" y="178" text-anchor="middle" font-size="21" font-weight="700" fill="var(--art-ink)" font-family="inherit">Government Order</text>
-      <g stroke="var(--art-line)" stroke-width="8" stroke-linecap="round" opacity=".62"><path d="M200 212h178M200 235h150M200 258h166M200 298h110M200 321h176M200 344h140M200 367h96"/></g>
-    </g>
-  </g>
-  <g class="art-ring"><path d="M60 322c34 54 160 66 286 28 122-37 196-98 162-154" stroke="url(#ring)" stroke-width="7" stroke-linecap="round"/><path d="M60 322c34 54 160 66 286 28 122-37 196-98 162-154" stroke="url(#ring)" stroke-width="20" stroke-linecap="round" opacity=".18"/></g>
-  <g class="art-ribbon">
-    <g transform="rotate(-8 440 300)">
-      <rect x="350" y="268" width="182" height="62" rx="15" fill="url(#ribbon)" stroke="#34e5a4" stroke-width="2"/>
-      <circle cx="383" cy="299" r="15" fill="#34e5a4"/><path d="m376 299.500 5 5 9-10" stroke="#064e3b" stroke-width="3.600" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="410" y="307" font-size="23" font-weight="700" fill="#fff" font-family="inherit">Checked</text>
-    </g>
-  </g>
-  <g class="art-spark" fill="#fff"><path d="m118 120 4 11 11 4-11 4-4 11-4-11-11-4 11-4 4-11Z"/><path d="m492 92 3 8 8 3-8 3-3 8-3-8-8-3 8-3 3-8Z"/><circle cx="84" cy="214" r="3"/><circle cx="524" cy="396" r="3"/><circle cx="148" cy="412" r="2.500"/></g>
 </svg>
 {% endmacro %}
 
@@ -140,5 +106,34 @@
   <path d="M40 106h48l10 16h64l10-16h48l-12 54a8 8 0 0 1-8 6H60a8 8 0 0 1-8-6l-12-54Z" fill="url(#tray)" stroke="#fff" stroke-opacity=".5"/>
   <defs><linearGradient id="tray" x1="40" y1="106" x2="220" y2="166" gradientUnits="userSpaceOnUse"><stop stop-color="#4f46e5"/><stop offset="1" stop-color="#a21caf"/></linearGradient></defs>
   <g class="art-lens"><circle cx="186" cy="62" r="24" fill="#fff" fill-opacity=".25" stroke="#22d3ee" stroke-width="6"/><path d="m204 80 18 18" stroke="#22d3ee" stroke-width="9" stroke-linecap="round"/></g>
+</svg>
+{% endmacro %}
+
+{# An invented temple tower in evening light. Not the State emblem, and not a
+   picture of any particular temple. #}
+{% macro tower() %}
+<svg class="art-tower" viewBox="0 0 300 430" fill="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="stone" x1="40" y1="40" x2="260" y2="420" gradientUnits="userSpaceOnUse"><stop style="stop-color:var(--art-stone-a)"/><stop offset="1" style="stop-color:var(--art-stone-b)"/></linearGradient>
+    <linearGradient id="stone-side" x1="150" y1="0" x2="300" y2="0" gradientUnits="userSpaceOnUse"><stop style="stop-color:var(--art-stone-c);stop-opacity:0"/><stop offset="1" style="stop-color:var(--art-stone-c)"/></linearGradient>
+  </defs>
+  {% for i in range(5) %}<path d="M{{ 106 + i * 22 }} 40c-5-7-3-12 0-15 3 3 5 8 0 15ZM{{ 103 + i * 22 }} 40h6v8h-6z" fill="var(--art-stone-a)"/>{% endfor %}
+  <path d="M88 76c0-20 22-30 62-30s62 10 62 30H88Z" fill="url(#stone)"/><path d="M100 74c4-12 20-19 50-19s46 7 50 19" stroke="var(--art-stone-c)" stroke-width="2" opacity=".6"/>
+  {% for t in range(7) %}
+  {% set y, half = 76 + t * 38, 62 + t * 9.5 %}
+  <path d="M{{ 150 - half }} {{ y }}h{{ half * 2 }}l8 38H{{ 150 - half - 8 }}l8-38Z" fill="url(#stone)"/>
+  <rect x="{{ 146 - half }}" y="{{ y - 3 }}" width="{{ half * 2 + 8 }}" height="6" rx="2" fill="var(--art-stone-a)"/>
+  <rect x="{{ 143 - half }}" y="{{ y + 31 }}" width="{{ half * 2 + 14 }}" height="4" fill="var(--art-stone-c)" opacity=".55"/>
+  <path d="M{{ 138 }} {{ y + 31 }}V{{ y + 14 }}a12 12 0 0 1 24 0v{{ 17 }}h-24Z" fill="var(--art-stone-d)"/>
+  {% set n = 3 + t // 2 %}{% set step = (half - 20) / n %}
+  {% for i in range(n) %}{% for side in (-1, 1) %}
+  {% set x = 150 + side * (24 + step * (i + 0.5)) %}
+  <path d="M{{ x - step * 0.3 }} {{ y + 31 }}V{{ y + 15 }}q{{ step * 0.3 }}-9 {{ step * 0.6 }} 0v16h-{{ step * 0.6 }}Z" fill="var(--art-stone-c)" opacity=".8"/><circle cx="{{ x }}" cy="{{ y + 17 }}" r="2.300" fill="var(--art-stone-a)"/>
+  {% endfor %}{% endfor %}
+  {% endfor %}
+  <path d="M18 342h264v78H18z" fill="url(#stone)"/><path d="M10 338h280v8H10zM6 418h288v10H6z" fill="var(--art-stone-a)"/>
+  <path d="M124 418v-44a26 26 0 0 1 52 0v44h-52Z" fill="var(--art-stone-d)"/>
+  {% for x in (32, 58, 84, 194, 220, 246) %}<rect x="{{ x }}" y="354" width="14" height="64" rx="3" fill="var(--art-stone-c)" opacity=".6"/>{% endfor %}
+  <path d="M150 46c40 0 62 10 62 30l58 266h12v86H150V46Z" fill="url(#stone-side)" opacity=".55"/>
 </svg>
 {% endmacro %}

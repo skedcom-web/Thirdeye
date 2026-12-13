@@ -57,6 +57,7 @@ from .deps import (
     templates,
 )
 from . import delivery
+from .maps import map_shapes, search_names
 from .security import LoginLimiter, safe_next
 
 
@@ -391,6 +392,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # order matches), so the page keeps its shape while empty.
                 "subjects": [{"key": key, "label": label, "count": counts.get(key, 0)}
                              for key, label in intelligence.CATEGORY_LABELS.items()],
+                "shapes": map_shapes(),
+                "spellings": {d: "|".join(search_names(d)) for d in TN_DISTRICTS},
                 "district_counts": {r["district"]: r["project_count"] for r in intelligence.district_ranking(conn)},
             },
         )

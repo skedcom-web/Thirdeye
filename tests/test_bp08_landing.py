@@ -44,7 +44,7 @@ def test_a_chosen_district_shows_its_orders_under_the_public_name(client, conn):
     section = html[html.index('id="district"'):html.index('id="recent-actions"')]
     assert "Orders that name Madurai" in re.sub(r"<[^>]+>", "", section) and "1 published order names this district." in section
     assert section.count("data-order-card") == 1 and "/my-area?district=Madurai" in section
-    assert '<option value="Madurai" selected>' in html
+    assert re.search(r'<option value="Madurai"[^>]* selected>', html)
 
 
 @pytest.mark.parametrize("value", ["Atlantis", "<script>alert(1)</script>", "NOT_APPLICABLE", ""])
@@ -124,3 +124,41 @@ def test_only_the_landing_page_loads_the_new_design(client):
     for path in ("/orders", "/my-area", "/districts", "/timeline", "/login", "/register"):
         html = client.get(path).text
         assert "/static/landing.css" not in html and 'class="lp"' not in html and "nav-ico" not in html
+
+
+# --- BP08-LP02: India, Tamil Nadu, district -------------------------------------------------------
+def _map(html: str, which: str) -> str:
+    start = html.index(f'class="{which}"')
+    return html[start:html.index("</svg>", start)]
+
+
+@pytest.mark.parametrize("which", ["map-stage", "map-flat"])
+def test_each_map_links_all_districts_to_the_existing_choice(client, conn, which):
+    _publish_all(conn)
+    links = re.findall(r'<a class="map-d([^"]*)" href="([^"]+)" data-district="([^"]+)" data-count="(\d+)"', _map(client.get("/").text, which))
+    assert sorted(name for _, _, name, _ in links) == sorted(TN_DISTRICTS)
+    assert all(href == f"/?district={name}#district" for _, href, name, _ in links)
+    ranking = {r["district"]: r["project_count"] for r in intelligence.district_ranking(conn)}
+    assert {name: int(n) for _, _, name, n in links if int(n)} == ranking
+    assert all(("has-orders" in cls) == (name in ranking) for cls, _, name, _ in links)
+
+
+def test_the_map_opens_on_india_and_a_chosen_district_opens_tamil_nadu(client):
+    html = client.get("/").text
+    assert 'data-view="india"' in html and 'aria-current="true"' not in _map(html, "map-stage")
+    assert html.count('class="map-home"') == 1  # Tamil Nadu is the only state that can be chosen
+    chosen = client.get("/", params={"district": "Trichy"}).text
+    assert 'data-view="tn"' in chosen
+    assert re.findall(r'data-district="(\w+)"[^>]*aria-current="true"', _map(chosen, "map-stage")) == ["Tiruchirappalli"]
+
+
+def test_older_spellings_can_be_searched(client):
+    html = client.get("/").text
+    for name, also in (("Tiruchirappalli", "trichy"), ("Thoothukudi", "tuticorin"), ("Kanniyakumari", "kanyakumari")):
+        assert also in re.search(rf'<option value="{name}" data-also="([^"]*)"', html).group(1).split("|")
+
+
+def test_the_page_contacts_no_other_site(client):
+    html = client.get("/").text
+    assert not re.findall(r'(?:src|href)="(?:https?:)?//', html) 
+    assert "Map boundaries: Local Government Directory, Government of India, via DataMeet. For illustration only." in html
