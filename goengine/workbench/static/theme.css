@@ -58,7 +58,8 @@
   --ink-contrast-ink: #f3f0ff;
   --mark-a: #7c3aed;
   --mark-b: #4338ca;
-  --font-sans: "Inter", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  /* The device's own fonts: nothing to download, and Tamil uses its Tamil face. */
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Tamil", "Nirmala UI", Helvetica, Arial, sans-serif;
 }
 
 :root[data-theme="dark"] {
@@ -138,6 +139,7 @@
   --mark-a: #7c3aed;
   --mark-b: #2563eb;
   --glass-blur: blur(20px);
+  --menu-bg: #f6f7fe; /* a menu over page text must be solid */
 }
 :root[data-theme="glass"] body { background-image: var(--page-grad); background-attachment: fixed; }
 
@@ -348,8 +350,8 @@ pre.pagetext {
 }
 .site-header .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; color: var(--ink); text-decoration: none; }
 .site-header nav { display: flex; align-items: center; gap: 22px; margin-left: 8px; }
-.site-header nav a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; }
-.site-header nav a:hover { color: var(--ink); }
+.site-header nav a.nav-link { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; }
+.site-header nav a.nav-link:hover { color: var(--ink); }
 .site-header .spacer { flex: 1; }
 .site-header .cta { display: flex; align-items: center; gap: 12px; }
 .nav-toggle {
@@ -391,40 +393,43 @@ a.btn-secondary.btn-nav-cta { background: var(--bg-elevated); border: 1px solid 
 }
 .header-end > a.nav-link:hover { background: var(--neutral-soft); border-color: var(--muted); color: var(--ink); }
 .nav-toggle { display: none; }
-/* Public header (.site-header) and the admin shell (header.app-header) get
-   their OWN independent hamburger thresholds -- they were sharing one
-   breakpoint, but the public header's content genuinely needs much more
-   room (measured empirically: brand + 6 nav links + the labeled theme
-   pill + Admin/Login pills need ~1331px on one row -- 1160px was found to
-   still overflow by testing the actual boundary, not by estimating; 1400px
-   leaves real margin above that). Sharing that wider threshold with the
-   admin shell would have made admin staff see their nav collapse into a
-   hamburger on perfectly ordinary 1200-1400px laptop screens, an unrelated
-   regression -- the admin header's own content was never measured to need
-   that much room, so it keeps its original, unrelated 860px threshold. */
-@media (max-width: 1400px) {
+/* Public header: one 60px row on every screen. Below 1180px the links, theme
+   choice and sign-in sit inside the menu. The admin shell below keeps its
+   own, separate 860px threshold. */
+.site-header .header-icon { display: none; }
+.site-header nav { flex: 1; }
+@media (max-width: 1179px) {
+  .site-header { gap: 8px; padding-top: 8px; padding-bottom: 8px; min-height: 60px; }
+  .site-header .header-icon {
+    display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px;
+    margin-left: auto; color: var(--ink); border-radius: 10px;
+  }
+  .site-header .nav-toggle { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 10px; }
   .site-header nav { display: none; }
-  .site-header .nav-toggle { display: inline-flex; }
   .site-header.nav-open nav {
-    display: flex; position: absolute; top: 100%; left: 0; right: 0; flex-direction: column;
-    align-items: flex-start; background: var(--bg-elevated); padding: 16px 24px;
-    border-bottom: 1px solid var(--panel-border); gap: 14px; max-height: calc(100vh - 60px); overflow-y: auto; z-index: 49;
+    display: flex; position: absolute; top: 100%; left: 0; right: 0; margin: 0; flex-direction: column;
+    align-items: stretch; gap: 0; background: var(--menu-bg, var(--bg-elevated)); padding: 8px 16px 20px;
+    border-bottom: 1px solid var(--panel-border); box-shadow: var(--shadow-lg);
+    max-height: calc(100vh - 60px); max-height: calc(100dvh - 60px); overflow-y: auto; z-index: 49;
   }
-  .site-header.nav-open .theme-pill { flex-wrap: wrap; }
-  /* Theme picker + login/admin actions used to sit inline in the header bar
-     next to the brand and hamburger button -- on a phone-width screen that
-     content (3 theme buttons + a CTA button) simply doesn't fit and pushed
-     the whole header wider than the viewport, causing the entire page to
-     scroll horizontally (confirmed empirically: 468px of content in a
-     375px viewport). Wrapping the header itself and dropping .header-end
-     onto its own centered row keeps every control on-screen without
-     touching the nav-open dropdown or duplicating any markup. */
-  .site-header { flex-wrap: wrap; row-gap: 10px; }
-  .site-header .header-end {
-    flex-basis: 100%; order: 3; margin-left: 0;
-    justify-content: center; flex-wrap: wrap; row-gap: 10px;
-  }
+  .site-header.nav-open nav > a { display: flex; align-items: center; min-height: 48px; font-size: 16px; color: var(--ink); border-bottom: 1px solid var(--panel-border); }
+  .site-header.nav-open .header-end { flex-wrap: wrap; margin: 16px 0 0; }
+  .site-header.nav-open .theme-pill { flex-basis: 100%; }
+  .site-header.nav-open .theme-pill button { flex: 1; }
+  .site-header.nav-open .header-end > a, .site-header.nav-open .header-end > form { flex: 1; justify-content: center; text-align: center; min-height: 44px; }
+  .site-header.nav-open .header-end form button { width: 100%; justify-content: center; }
 }
+@media (prefers-reduced-motion: no-preference) {
+  .site-header.nav-open nav { animation: nav-drop-in .18s ease; }
+}
+.skip-link {
+  position: absolute; left: 12px; top: -60px; z-index: 100; padding: 12px 18px; border-radius: 0 0 10px 10px;
+  background: var(--ink-contrast); color: var(--ink-contrast-ink); font-weight: 700;
+}
+.skip-link:focus { top: 0; }
+/* Keep a heading reached from a link clear of the sticky header. */
+[id] { scroll-margin-top: 76px; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 860px) {
   header.app-header nav { display: none; }
   header.app-header .nav-toggle { display: inline-flex; }
@@ -1012,17 +1017,10 @@ a.explore-node { text-decoration: none; color: inherit; }
    confident line and a clear next action. --accent-grad + --accent-ink
    (the same guaranteed-contrast pairing .btn-primary uses). */
 .citizen-banner {
-  background: var(--accent-grad); color: var(--accent-ink);
-  padding: 11px 20px; font-size: 13.5px; font-weight: 600;
-  display: flex; align-items: center; justify-content: center; gap: 16px; flex-wrap: wrap; text-align: center;
+  margin: 0; padding: 8px 16px; font-size: 13.5px; text-align: center; color: var(--muted);
+  background: var(--accent-soft); border-bottom: 1px solid var(--panel-border);
 }
-.citizen-banner-cta {
-  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
-  background: rgba(255,255,255,.2); color: #fff; text-decoration: none;
-  padding: 6px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
-  transition: background .15s ease;
-}
-.citizen-banner-cta:hover { background: rgba(255,255,255,.32); }
+.citizen-banner a { font-weight: 700; }
 
 /* Auth pages (login.html/citizen_login.html/register.html/setup.html) --
    a modal popup over a blurred, dimmed backdrop, matching a real reference
@@ -1114,9 +1112,9 @@ body.auth-page::before {
    IntersectionObserver in theme.js's wireScrollReveal(). .reveal-stagger's
    children each get a progressively longer delay via CSS nth-child, so a
    card grid or timeline animates in as a cascade rather than all at once. */
-.reveal { opacity: 0; transform: translateY(22px); transition: opacity .7s cubic-bezier(.2,.8,.2,1), transform .7s cubic-bezier(.2,.8,.2,1); }
-.reveal.revealed { opacity: 1; transform: none; }
-.reveal-stagger.revealed > * { opacity: 0; transform: translateY(18px); animation: reveal-stagger-in .6s cubic-bezier(.2,.8,.2,1) forwards; }
+.js .reveal { opacity: 0; transform: translateY(22px); transition: opacity .7s cubic-bezier(.2,.8,.2,1), transform .7s cubic-bezier(.2,.8,.2,1); }
+.js .reveal.revealed { opacity: 1; transform: none; }
+.js .reveal-stagger.revealed > * { opacity: 0; transform: translateY(18px); animation: reveal-stagger-in .6s cubic-bezier(.2,.8,.2,1) forwards; }
 .reveal-stagger.revealed > *:nth-child(1) { animation-delay: .05s; }
 .reveal-stagger.revealed > *:nth-child(2) { animation-delay: .12s; }
 .reveal-stagger.revealed > *:nth-child(3) { animation-delay: .19s; }
@@ -1125,7 +1123,7 @@ body.auth-page::before {
 .reveal-stagger.revealed > *:nth-child(6) { animation-delay: .40s; }
 @keyframes reveal-stagger-in { to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .reveal, .reveal-stagger.revealed > * { opacity: 1; transform: none; transition: none; animation: none; }
+  .js .reveal, .js .reveal-stagger.revealed > * { opacity: 1; transform: none; transition: none; animation: none; }
 }
 
 footer.site-footer {

@@ -55,6 +55,7 @@ from .deps import (
     get_fetcher,
     templates,
 )
+from . import delivery
 from .security import LoginLimiter, safe_next
 
 
@@ -236,6 +237,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.login_limiter = LoginLimiter()
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.add_middleware(VisitorCookieMiddleware)
+    delivery.install(app)
 
     # -----------------------------------------------------------------------
     # Container readiness probe (Docker HEALTHCHECK / compose healthcheck).

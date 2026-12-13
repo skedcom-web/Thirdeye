@@ -6,16 +6,14 @@
 <title>My Area — Third Eye</title>
 <meta name="description" content="See what the government has approved, funded, and published for your district — backed by original Government Orders.">
 <meta name="theme-color" content="#1d4ed8">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/theme.css?v=17">
+<link rel="stylesheet" href="{{ asset('theme.css') }}">
 {% from "_partials.html" import mark, theme_init_script, public_header %}
 {{ theme_init_script() }}
 </head>
 <body>
 
 {{ public_header(current_user=current_user, current_citizen=current_citizen) }}
+<main id="main">
 
 {% set bucket_color = {
   "health": "var(--bad)",
@@ -38,7 +36,7 @@
   <form method="get" action="/my-area" class="panel orders-filter-bar" style="max-width:420px;">
     <div style="flex:1;">
       <label class="field-label" for="ma-district">District</label>
-      <select name="district" id="ma-district" onchange="this.form.submit()">
+      <select name="district" id="ma-district" data-autosubmit>
         <option value="">All of Tamil Nadu</option>
         {% for d in districts %}
         <option value="{{ d }}" {% if selected_district == d %}selected{% endif %}>{{ d }}</option>
@@ -202,6 +200,8 @@
   {% endif %}
 </section>
 
+</main>
+
 <footer class="site-footer" role="contentinfo">
   <div class="footer-brand">
     {{ mark(22, 'footMark') }}
@@ -216,6 +216,6 @@
   <p class="footer-copy">© 2026 Third Eye. Built on official Tamil Nadu government records.</p>
 </footer>
 
-<script src="/static/theme.js?v=17" defer></script>
+<script src="{{ asset('theme.js') }}" defer></script>
 </body>
 </html>

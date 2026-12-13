@@ -6,16 +6,14 @@
 <title>Timeline Explorer — Third Eye</title>
 <meta name="description" content="Browse Tamil Nadu Government Orders by year, department, or GO type without needing to search.">
 <meta name="theme-color" content="#1d4ed8">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/theme.css?v=17">
+<link rel="stylesheet" href="{{ asset('theme.css') }}">
 {% from "_partials.html" import mark, theme_init_script, public_header %}
 {{ theme_init_script() }}
 </head>
 <body>
 
 {{ public_header(current_user=current_user, current_citizen=current_citizen) }}
+<main id="main">
 
 <section class="section tight" aria-labelledby="timeline-heading">
   <div class="section-kicker" aria-hidden="true">Timeline Explorer</div>
@@ -38,7 +36,7 @@
     <input type="hidden" name="view" value="{{ view }}">
     <div>
       <label class="field-label" for="tl-dept">Department</label>
-      <select name="department" id="tl-dept" onchange="this.form.submit()">
+      <select name="department" id="tl-dept" data-autosubmit>
         <option value="">All departments</option>
         {% for dep in filters.departments %}
         <option value="{{ dep.key }}" {% if selected_department == dep.key %}selected{% endif %}>{{ dep.label }}</option>
@@ -47,7 +45,7 @@
     </div>
     <div>
       <label class="field-label" for="tl-district">District</label>
-      <select name="district" id="tl-district" onchange="this.form.submit()">
+      <select name="district" id="tl-district" data-autosubmit>
         <option value="">All districts</option>
         {% for d in filters.districts %}
         <option value="{{ d }}" {% if selected_district == d %}selected{% endif %}>{{ d }}</option>
@@ -98,6 +96,8 @@
   {% endif %}
 </section>
 
+</main>
+
 <footer class="site-footer" role="contentinfo">
   <div class="footer-brand">
     {{ mark(22, 'footMark') }}
@@ -113,6 +113,6 @@
   <p class="footer-copy">© 2026 Third Eye. Built on official Tamil Nadu government records.</p>
 </footer>
 
-<script src="/static/theme.js?v=17" defer></script>
+<script src="{{ asset('theme.js') }}" defer></script>
 </body>
 </html>

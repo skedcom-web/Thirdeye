@@ -7,16 +7,14 @@
 <meta name="description" content="{{ record.subject[:160] if record.subject else 'A verified Tamil Nadu Government Order, backed by the original document.' }}">
 <meta name="theme-color" content="#1d4ed8">
 {% if record.go_url_slug %}<link rel="canonical" href="/go/{{ record.go_url_slug }}">{% endif %}
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/theme.css?v=17">
+<link rel="stylesheet" href="{{ asset('theme.css') }}">
 {% from "_partials.html" import mark, theme_init_script, public_header %}
 {{ theme_init_script() }}
 </head>
 <body>
 
 {{ public_header(current_user=current_user, current_citizen=current_citizen) }}
+<main id="main">
 
 <section class="section tight" aria-labelledby="record-heading">
   <p style="text-align:center;"><a href="/orders" class="muted" style="font-size:14px;">← Back to Government Orders</a></p>
@@ -107,6 +105,8 @@
   </div>
 </section>
 
+</main>
+
 <footer class="site-footer" role="contentinfo">
   <div class="footer-brand">
     {{ mark(22, 'footMark') }}
@@ -121,6 +121,6 @@
   <p class="footer-copy">© 2026 Third Eye. Built on official Tamil Nadu government records.</p>
 </footer>
 
-<script src="/static/theme.js?v=17" defer></script>
+<script src="{{ asset('theme.js') }}" defer></script>
 </body>
 </html>

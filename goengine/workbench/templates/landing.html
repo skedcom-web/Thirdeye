@@ -6,56 +6,14 @@
 <title>Third Eye — The Citizen's Third Eye | Tamil Nadu Government Orders</title>
 <meta name="description" content="Third Eye helps citizens discover development projects, budgets, and public works officially approved for their locality — using authentic Tamil Nadu government records. No rumours, no assumptions, just official information.">
 <meta name="theme-color" content="#1d4ed8">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/theme.css?v=17">
-{% from "_partials.html" import mark, tn_map, theme_init_script, theme_picker %}
+<link rel="stylesheet" href="{{ asset('theme.css') }}">
+{% from "_partials.html" import mark, tn_map, theme_init_script, public_header %}
 {{ theme_init_script() }}
 </head>
 <body>
 
-<!-- ═══════════════════════ NAVIGATION ═══════════════════════ -->
-<header class="site-header" id="top">
-  <a class="brand" href="/">{{ mark(30, 'headMark') }} Third Eye</a>
-
-  <button class="nav-toggle" data-nav-toggle aria-label="Open navigation" aria-expanded="false" aria-controls="main-nav">
-    <span class="hamburger-bar"></span>
-    <span class="hamburger-bar"></span>
-    <span class="hamburger-bar"></span>
-  </button>
-
-  <nav id="main-nav" aria-label="Main navigation">
-    <a href="#home" class="nav-link">Home</a>
-    <a href="/my-area" class="nav-link">My Area</a>
-    <a href="#explore" class="nav-link">Explore</a>
-    <a href="/orders" class="nav-link">Districts</a>
-    <a href="/taluks" class="nav-link">Taluks</a>
-    <a href="/villages" class="nav-link">Villages</a>
-    <a href="#how" class="nav-link">How It Works</a>
-    <a href="#coverage" class="nav-link">Coverage</a>
-    <a href="#about" class="nav-link">About</a>
-  </nav>
-
-  <div class="header-end">
-    {{ theme_picker() }}
-    {% if current_user %}
-    <a class="btn-lg btn-secondary btn-nav-cta" href="/admin" aria-label="Go to Admin dashboard">Admin →</a>
-    {% elif current_citizen %}
-    <a class="btn-lg btn-secondary btn-nav-cta" href="/dashboard">Dashboard</a>
-    {% else %}
-    <a class="nav-link" href="/login">Admin</a>
-    <a class="btn-lg btn-primary btn-nav-cta" href="/citizen/login">Login</a>
-    {% endif %}
-  </div>
-</header>
-
-{% if not current_user and not current_citizen %}
-<div class="citizen-banner" role="note">
-  <span>📢 Register free to download Government Orders, receive updates, and access advanced citizen services.</span>
-  <a href="/register" class="citizen-banner-cta">Register Now <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
-</div>
-{% endif %}
+{{ public_header(current_user=current_user, current_citizen=current_citizen) }}
+<main id="main">
 
 <!-- ═══════════════════════ SECTION 1: HERO ═══════════════════════ -->
 <section class="hero" id="home" aria-labelledby="hero-heading">
@@ -132,15 +90,15 @@
   </h2>
   <div class="metric-row reveal reveal-stagger">
     <a class="glass-card" href="/orders" aria-label="View total published Government Orders">
-      <div class="metric-n" data-count-to="{{ stats.total_published }}" aria-live="polite">0</div>
+      <div class="metric-n" data-count-to="{{ stats.total_published }}">{{ stats.total_published }}</div>
       <div class="metric-l">📚 Total Published GOs</div>
     </a>
     <div class="glass-card" role="group" aria-label="Departments covered metric">
-      <div class="metric-n" data-count-to="{{ stats.departments_covered }}" aria-live="polite">0</div>
+      <div class="metric-n" data-count-to="{{ stats.departments_covered }}">{{ stats.departments_covered }}</div>
       <div class="metric-l">🏛 Departments Covered</div>
     </div>
     <div class="glass-card" role="group" aria-label="Years covered metric">
-      <div class="metric-n" data-count-to="{{ stats.years_covered }}" aria-live="polite">0</div>
+      <div class="metric-n" data-count-to="{{ stats.years_covered }}">{{ stats.years_covered }}</div>
       <div class="metric-l">📅 Years Covered</div>
     </div>
     <div class="glass-card" role="group" aria-label="Latest publication date metric">
@@ -209,32 +167,32 @@
   <h2 id="find-heading" class="section-title reveal">Public information, organized by what matters to you</h2>
 
   <div class="card-grid reveal reveal-stagger" role="list" aria-label="Categories of government information available">
-    <article class="feature-card" role="listitem" tabindex="0">
+    <article class="feature-card" role="listitem">
       <div class="icon emoji cat-roads" aria-hidden="true">🚧</div>
       <h3>Road Projects</h3>
       <p>See infrastructure-related development information approved for your area.</p>
     </article>
-    <article class="feature-card" role="listitem" tabindex="0">
+    <article class="feature-card" role="listitem">
       <div class="icon emoji cat-health" aria-hidden="true">🏥</div>
       <h3>Healthcare</h3>
       <p>Hospitals, PHCs, and health infrastructure serving your community.</p>
     </article>
-    <article class="feature-card" role="listitem" tabindex="0">
+    <article class="feature-card" role="listitem">
       <div class="icon emoji cat-edu" aria-hidden="true">🏫</div>
       <h3>Education</h3>
       <p>Schools and educational development initiatives in your locality.</p>
     </article>
-    <article class="feature-card" role="listitem" tabindex="0">
+    <article class="feature-card" role="listitem">
       <div class="icon emoji cat-water" aria-hidden="true">💧</div>
       <h3>Water &amp; Sanitation</h3>
       <p>Water supply, drainage, and sanitation programmes near you.</p>
     </article>
-    <article class="feature-card" role="listitem" tabindex="0">
+    <article class="feature-card" role="listitem">
       <div class="icon emoji cat-agri" aria-hidden="true">🌾</div>
       <h3>Agriculture</h3>
       <p>Government schemes and programs affecting rural communities.</p>
     </article>
-    <article class="feature-card" role="listitem" tabindex="0">
+    <article class="feature-card" role="listitem">
       <div class="icon emoji cat-community" aria-hidden="true">🏘</div>
       <h3>Community Development</h3>
       <p>Public facilities, parks, and local development works.</p>
@@ -378,22 +336,22 @@
   <h2 id="benefits-heading" class="section-title reveal">Built for citizens, not insiders</h2>
 
   <div class="card-grid reveal reveal-stagger" role="list" aria-label="Benefits of using Third Eye">
-    <article class="feature-card benefit-card" role="listitem" tabindex="0">
+    <article class="feature-card benefit-card" role="listitem">
       <div class="icon emoji" aria-hidden="true">🔍</div>
       <h3>Easy Discovery</h3>
       <p>Find information without visiting multiple government websites or reading lengthy PDFs.</p>
     </article>
-    <article class="feature-card benefit-card" role="listitem" tabindex="0">
+    <article class="feature-card benefit-card" role="listitem">
       <div class="icon emoji" aria-hidden="true">📍</div>
       <h3>Local Focus</h3>
       <p>View information directly relevant to your district and area — filtered for you.</p>
     </article>
-    <article class="feature-card benefit-card" role="listitem" tabindex="0">
+    <article class="feature-card benefit-card" role="listitem">
       <div class="icon emoji" aria-hidden="true">📄</div>
       <h3>Official Sources</h3>
       <p>Every record links back to its original government document — fully traceable.</p>
     </article>
-    <article class="feature-card benefit-card" role="listitem" tabindex="0">
+    <article class="feature-card benefit-card" role="listitem">
       <div class="icon emoji" aria-hidden="true">👥</div>
       <h3>Citizen Friendly</h3>
       <p>Simple, clear language and presentation — no technical or bureaucratic jargon.</p>
@@ -429,6 +387,8 @@
   </div>
 </section>
 
+</main>
+
 <!-- ═══════════════════════ FOOTER ═══════════════════════ -->
 <footer class="site-footer" role="contentinfo">
   <div class="footer-brand">
@@ -446,6 +406,6 @@
   <p class="footer-copy">© 2026 Third Eye. Built on official Tamil Nadu government records.</p>
 </footer>
 
-<script src="/static/theme.js?v=17" defer></script>
+<script src="{{ asset('theme.js') }}" defer></script>
 </body>
 </html>

@@ -24,10 +24,11 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from .. import intelligence
-from ..config import Settings
+from ..config import COOKIE_SECURE, Settings
 from ..db import connect
 from ..fetching import Fetcher, HttpFetcher
 from ..operations import agent_auth, auth, citizen
+from .delivery import asset
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -59,13 +60,15 @@ _VISITOR_COOKIE_MAX_AGE = 365 * 24 * 60 * 60
 
 class VisitorCookieMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
+        if request.url.path.startswith("/static/"):
+            return await call_next(request)  # a cookie would stop shared caching
         existing = request.cookies.get(VISITOR_COOKIE)
         request.state.visitor_id = existing or str(uuid.uuid4())
         response = await call_next(request)
         if existing is None:
             response.set_cookie(
                 VISITOR_COOKIE, request.state.visitor_id,
-                max_age=_VISITOR_COOKIE_MAX_AGE, httponly=True, samesite="lax",
+                max_age=_VISITOR_COOKIE_MAX_AGE, httponly=True, samesite="lax", secure=COOKIE_SECURE,
             )
         return response
 
@@ -79,6 +82,7 @@ VisitorId = Annotated[str, Depends(get_visitor_id)]
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 templates.env.filters["pct"] = lambda value: f"{float(value) * 100:.1f}%"
 templates.env.filters["inr"] = intelligence.format_inr
+templates.env.globals["asset"] = asset
 
 
 def get_settings(request: Request) -> Settings:

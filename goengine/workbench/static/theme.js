@@ -7,43 +7,59 @@
   var THEMES = ["light", "dark", "glass"];
 
   function applyTheme(name) {
-    if (THEMES.indexOf(name) === -1) name = "light";
+    if (THEMES.indexOf(name) === -1) return;
     document.documentElement.setAttribute("data-theme", name);
     // Force a synchronous style recalculation. Belt-and-braces: an
     // attribute-selector cascade change should repaint on its own, but this
     // guarantees it in any embedding context that defers style recalc for a
     // backgrounded/non-composited view.
     void document.documentElement.offsetHeight;
-    try { localStorage.setItem(STORAGE_KEY, name); } catch (e) { /* storage unavailable */ }
     document.querySelectorAll("[data-theme-btn]").forEach(function (btn) {
       btn.setAttribute("aria-pressed", String(btn.getAttribute("data-theme-btn") === name));
     });
   }
 
-  function initTheme() {
-    var saved = null;
-    try { saved = localStorage.getItem(STORAGE_KEY); } catch (e) { /* ignore */ }
-    applyTheme(saved || document.documentElement.getAttribute("data-theme") || "light");
-  }
-
   function wireThemeToggle() {
+    // theme-init.js already chose the theme; only a person's click is saved,
+    // so a device that switches to dark mode is still followed.
+    applyTheme(document.documentElement.getAttribute("data-theme") || "light");
     document.querySelectorAll("[data-theme-btn]").forEach(function (btn) {
       btn.addEventListener("click", function () {
-        applyTheme(btn.getAttribute("data-theme-btn"));
+        var name = btn.getAttribute("data-theme-btn");
+        applyTheme(name);
+        try { localStorage.setItem(STORAGE_KEY, name); } catch (e) { /* storage unavailable */ }
       });
     });
   }
 
   function wireMobileNav() {
-    // Generic over both header shells (marketing .site-header and the
-    // admin app-header) -- each page only ever has one of them.
+    // Generic over both header shells (public .site-header and the admin
+    // app-header) -- each page only ever has one of them.
     document.querySelectorAll("[data-nav-toggle]").forEach(function (toggle) {
       var header = toggle.closest(".site-header, .app-header");
       if (!header) return;
-      toggle.addEventListener("click", function () {
-        header.classList.toggle("nav-open");
-        toggle.setAttribute("aria-expanded", header.classList.contains("nav-open") ? "true" : "false");
+      function set(open) {
+        header.classList.toggle("nav-open", open);
+        toggle.setAttribute("aria-expanded", String(open));
+        toggle.setAttribute("aria-label", open ? "Close menu" : "Open menu");
+      }
+      function isOpen() { return header.classList.contains("nav-open"); }
+      toggle.addEventListener("click", function () { set(!isOpen()); });
+      header.addEventListener("click", function (e) {
+        if (isOpen() && e.target.closest("nav a[href]")) set(false);
       });
+      document.addEventListener("click", function (e) {
+        if (isOpen() && !header.contains(e.target)) set(false);
+      });
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && isOpen()) { set(false); toggle.focus(); }
+      });
+    });
+  }
+
+  function wireAutosubmit() {
+    document.querySelectorAll("[data-autosubmit]").forEach(function (field) {
+      field.addEventListener("change", function () { field.form.submit(); });
     });
   }
 
@@ -224,13 +240,10 @@
     els.forEach(function (el) { observer.observe(el); });
   }
 
-  // Apply theme immediately (this file is loaded with `defer`, so DOM
-  // exists, but we still run before paint-affecting layout settles).
-  initTheme();
-
   document.addEventListener("DOMContentLoaded", function () {
     wireThemeToggle();
     wireMobileNav();
+    wireAutosubmit();
     wireDeptMultiselect();
     wireAutoRefresh();
     wireSpotlight();

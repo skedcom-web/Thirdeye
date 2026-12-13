@@ -21,13 +21,10 @@
 </svg>
 {% endmacro %}
 
-{# Standard <head> theme-init snippet: applies the saved theme before first
-   paint (avoids a flash of the default theme). Kept as an inline script,
-   not deferred, so it runs before CSS/layout settle. #}
+{# Applies the theme before first paint. A file, not inline, so public pages
+   can forbid inline scripts (workbench/delivery.py). #}
 {% macro theme_init_script() %}
-<script>
-(function(){try{var t=localStorage.getItem("thirdeye-theme");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();
-</script>
+<script src="{{ asset('theme-init.js') }}"></script>
 {% endmacro %}
 
 {# Progress ring: an SVG donut showing done/total, no JS required -- the
@@ -68,23 +65,16 @@
 </div>
 {% endmacro %}
 
-{# Phase 4A: shared header (nav + scrolling registration banner) for every
-   public-facing page (landing, /orders, /orders/{id}, /register,
-   /citizen/login, /dashboard). Takes the two optional identities a public
-   page can have -- current_user (staff) and current_citizen -- and renders
-   the right nav state for whichever (if either) is logged in. Centralizing
-   this once means the six public templates can never drift out of sync on
-   nav links, unlike the copy-pasted header this replaced. #}
+{# The one header for every public page. On phones and tablets only the logo,
+   search and menu button show; everything else is inside the menu. #}
 {% macro public_header(current_user=none, current_citizen=none) %}
-{% if not current_user and not current_citizen %}
-<div class="citizen-banner" role="note">
-  <span>🎓 Government Orders are free to browse. Register to download, save searches, and track your area.</span>
-  <a href="/register" class="citizen-banner-cta">Start Now <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
-</div>
-{% endif %}
+<a class="skip-link" href="#main">Skip to content</a>
 <header class="site-header" id="top">
-  <a class="brand" href="/">{{ mark(30, 'headMark') }} Third Eye</a>
-  <button class="nav-toggle" data-nav-toggle aria-label="Open navigation" aria-expanded="false" aria-controls="main-nav">
+  <a class="brand" href="/">{{ mark(28, 'headMark') }} Third Eye</a>
+  <a class="header-icon" href="/orders#f-q" aria-label="Search Government Orders">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+  </a>
+  <button type="button" class="nav-toggle" data-nav-toggle aria-label="Open menu" aria-expanded="false" aria-controls="main-nav">
     <span class="hamburger-bar"></span>
     <span class="hamburger-bar"></span>
     <span class="hamburger-bar"></span>
@@ -92,27 +82,31 @@
   <nav id="main-nav" aria-label="Main navigation">
     <a href="/" class="nav-link">Home</a>
     <a href="/my-area" class="nav-link">My Area</a>
-    <a href="/#explore" class="nav-link">Explore</a>
-    <a href="/orders" class="nav-link">Districts</a>
+    <a href="/orders" class="nav-link">Orders</a>
+    <a href="/districts" class="nav-link">Districts</a>
     <a href="/timeline" class="nav-link">Timeline</a>
-    <a href="/taluks" class="nav-link">Taluks</a>
-    <a href="/villages" class="nav-link">Villages</a>
+    <a href="/#how" class="nav-link">How it works</a>
+    <div class="header-end">
+      {{ theme_picker() }}
+      {% if current_user %}
+      <a class="btn-lg btn-secondary btn-nav-cta" href="/admin" aria-label="Go to Admin dashboard">Admin →</a>
+      {% elif current_citizen %}
+      <a class="btn-lg btn-secondary btn-nav-cta" href="/dashboard">Dashboard</a>
+      <form method="post" action="/citizen/logout">
+        <button type="submit" class="btn-lg btn-secondary btn-nav-cta">Logout</button>
+      </form>
+      {% else %}
+      <a class="nav-link" href="/login">Staff</a>
+      <a class="btn-lg btn-primary btn-nav-cta" href="/citizen/login">Login</a>
+      {% endif %}
+    </div>
   </nav>
-  <div class="header-end">
-    {{ theme_picker() }}
-    {% if current_user %}
-    <a class="btn-lg btn-secondary btn-nav-cta" href="/admin" aria-label="Go to Admin dashboard">Admin →</a>
-    {% elif current_citizen %}
-    <a class="btn-lg btn-secondary btn-nav-cta" href="/dashboard">Dashboard</a>
-    <form method="post" action="/citizen/logout" style="display:inline;">
-      <button type="submit" class="btn-lg btn-secondary">Logout</button>
-    </form>
-    {% else %}
-    <a class="nav-link" href="/login">Admin</a>
-    <a class="btn-lg btn-primary btn-nav-cta" href="/citizen/login">Login</a>
-    {% endif %}
-  </div>
 </header>
+{% if not current_user and not current_citizen %}
+<p class="citizen-banner" role="note">
+  Free to browse. <a href="/register">Register</a> to download and save orders.
+</p>
+{% endif %}
 {% endmacro %}
 
 {# Prev/Next pager for any list capped to a page at a time. `qs` is a

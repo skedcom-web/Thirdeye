@@ -69,9 +69,12 @@ def render(context: dict) -> str:
 
     env = Environment(loader=FileSystemLoader(str(WORKBENCH / "templates")), autoescape=True)
     env.filters["inr"] = format_inr
+    env.globals["asset"] = lambda name: f"/static/{name}"
     html = env.get_template("landing.html").render(**context)
     css = (WORKBENCH / "static" / "theme.css").read_text(encoding="utf-8")
     js = (WORKBENCH / "static" / "theme.js").read_text(encoding="utf-8")
+    init = (WORKBENCH / "static" / "theme-init.js").read_text(encoding="utf-8")
+    html = re.sub(r'<script src="/static/theme-init\.js"></script>', lambda _: f"<script>{init}</script>", html)
     html = re.sub(r'<link rel="stylesheet" href="/static/theme\.css[^"]*">', lambda _: f"<style>{css}</style>", html)
     html = re.sub(r'<script src="/static/theme\.js[^"]*" defer></script>', lambda _: f"<script>{js}</script>", html)
     html = re.sub(r'<link[^>]+https://[^>]+>', "", html)
