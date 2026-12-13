@@ -37,6 +37,14 @@
   {% endif %}
 </div>
 
+{% set locked = pub_row.publication_status == 'published' %}
+{% if locked %}
+<div class="panel" id="published-lock" style="margin-bottom:16px; border-left:5px solid var(--warn);">
+  <p style="margin:0;"><span class="pill warn">published &middot; locked</span>
+    This order cannot be changed directly. Request a revision in the Republishing panel below, or withdraw it first.</p>
+</div>
+{% endif %}
+
 <div class="split">
   <!-- Original document -->
   <div class="panel">
@@ -87,7 +95,7 @@
           </details>
           {% endif %}
 
-          {% if can_review %}
+          {% if can_review and not locked %}
           <form class="inline" method="post" action="/records/{{ record.record_id }}/correct" style="margin-top:6px;">
             <input type="hidden" name="field_name" value="{{ name }}">
             <input type="text" name="new_value" placeholder="Correct {{ name }}&hellip;" required>
@@ -340,7 +348,9 @@
 <!-- Decision -->
 <div class="panel">
   <h2>Decision</h2>
-  {% if can_review %}
+  {% if locked %}
+  <p class="muted">This order is published. To approve or reject it again, withdraw it first.</p>
+  {% elif can_review %}
   <div class="split">
     <form method="post" action="/records/{{ record.record_id }}/approve">
       <p class="muted">Approving records your review decision as <strong>{{ current_user.username }}</strong>. <strong>It does not publish the GO</strong> &mdash; publication is a separate step below.</p>

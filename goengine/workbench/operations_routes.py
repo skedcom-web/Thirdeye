@@ -16,12 +16,14 @@ from urllib.parse import urlencode
 from fastapi import FastAPI, Form, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from .. import audit, registry, repository
+from .. import audit, district_rules, registry, repository
+from ..extraction.patterns import TN_DISTRICTS
 from ..db import utcnow
 from ..certification.sources import certification_history
 from ..operations import auth
 from ..operations import backup as ops_backup
 from ..operations import dedup as ops_dedup
+from ..operations import district_review as ops_district_review
 from ..operations import departments as ops_departments
 from ..operations import email as ops_email
 from ..operations import geography
@@ -612,6 +614,28 @@ def _register_review(app: FastAPI) -> None:
                 "bulk_rejected": request.query_params.get("bulk_rejected"),
                 "bulk_skipped": request.query_params.get("bulk_skipped"),
                 "bulk_failed": request.query_params.get("bulk_failed"),
+            },
+        )
+
+    @app.get("/ops/review/districts", response_class=HTMLResponse)
+    def review_districts(request: Request, conn: Conn, current_user: LoggedIn, district: str | None = None, page: int = 1):
+        """BP10 G3a: one district's orders in every state. Read-only."""
+        name = district_rules.canonical(district)
+        if district and name not in TN_DISTRICTS:
+            raise HTTPException(status_code=400, detail="unknown district")
+        page = max(page, 1)
+        records, total = ops_district_review.listing(conn, name, page) if name else ([], 0)
+        return templates.TemplateResponse(
+            request, "ops_review_districts.html",
+            {
+                "current_user": current_user,
+                "district": name or "",
+                "districts": TN_DISTRICTS,
+                "counts": ops_district_review.district_counts(conn),
+                "records": records,
+                "total": total,
+                "page": page,
+                "total_pages": max((total + ops_district_review.PAGE_SIZE - 1) // ops_district_review.PAGE_SIZE, 1),
             },
         )
 

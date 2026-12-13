@@ -162,7 +162,7 @@ def approve_revision(conn: sqlite3.Connection, revision_id: int, settings: Setti
             raise RepublishError(f"{field_name!r} is not editable via republish")
         review.correct_field(
             conn, record_id, field_name, change["new_value"],
-            reviewer=reviewer, note=f"Republish: {revision['reason']}",
+            reviewer=reviewer, note=f"Republish: {revision['reason']}", from_revision=True,
         )
 
     now = utcnow()

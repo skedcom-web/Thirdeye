@@ -29,6 +29,11 @@ def published_where(alias: str = "r") -> str:
     return f"{prefix}status = 'approved' AND {prefix}publication_status = 'published'"
 STATUS_REJECTED = "rejected"
 
+PUBLISHED_LOCKED = (
+    "This order is published, so it cannot be changed directly. "
+    "Request a revision below, or withdraw it from the public first."
+)
+
 # Phase 4.1 Refinement 7 -- Bulk Reject's expanded reason list (12, up from
 # the original blueprint's 6), mirroring operations/triage.py's own Non-GO
 # sub-categories for the reasons that overlap. Stored verbatim on the
@@ -177,6 +182,13 @@ def queue(
     ).fetchall()
 
 
+def _refuse_if_published(row: sqlite3.Row) -> None:
+    """What the public is reading is never changed under them (BP10). The only
+    ways are withdrawal, or a revision that a second person approves."""
+    if row["publication_status"] == "published":
+        raise ReviewError(PUBLISHED_LOCKED)
+
+
 def correct_field(
     conn: sqlite3.Connection,
     record_id: int,
@@ -187,6 +199,7 @@ def correct_field(
     source_page: int | None = None,
     source_text: str | None = None,
     note: str | None = None,
+    from_revision: bool = False,
 ) -> int:
     """Record a human correction as a new, superseding field row.
 
@@ -194,7 +207,9 @@ def correct_field(
     page, the one from the superseded row is carried over; for a field the
     extractor never found, a page is required.
     """
-    _require_record(conn, record_id)
+    row = _require_record(conn, record_id)
+    if not from_revision:  # only republish.approve_revision passes True
+        _refuse_if_published(row)
     if field_name not in ALL_FIELDS:
         raise ReviewError(f"unknown field {field_name!r}; expected one of {ALL_FIELDS}")
     if not reviewer:
@@ -285,6 +300,7 @@ def approve(
     entry Phase 1 exists to prevent.
     """
     row = _require_record(conn, record_id)
+    _refuse_if_published(row)
     if not reviewer:
         raise ReviewError("a reviewer identity is required to approve")
 
@@ -325,6 +341,7 @@ def reject(
     conn: sqlite3.Connection, record_id: int, *, reviewer: str, reason: str
 ) -> None:
     row = _require_record(conn, record_id)
+    _refuse_if_published(row)
     if not reviewer:
         raise ReviewError("a reviewer identity is required to reject")
     if not reason:
@@ -428,7 +445,7 @@ def accept_field(conn: sqlite3.Connection, record_id: int, field_name: str, *, r
     after seeing its evidence. Writes a superseding human row with the same
     value and the same evidence page/snippet (which is correct, since the
     value is unchanged); the original extracted row is preserved."""
-    _require_record(conn, record_id)
+    _refuse_if_published(_require_record(conn, record_id))
     if not reviewer:
         raise ReviewError("a reviewer identity is required")
     current = conn.execute(
@@ -467,7 +484,7 @@ def mark_field_status(conn: sqlite3.Connection, record_id: int, field_name: str,
         raise ReviewError(f"status must be one of {NON_VALUE_STATUSES}")
     if field_name in CORE_FIELDS:
         raise ReviewError(f"{field_name} is a core field; it cannot be marked {status.lower()}")
-    _require_record(conn, record_id)
+    _refuse_if_published(_require_record(conn, record_id))
     if not reviewer:
         raise ReviewError("a reviewer identity is required")
     current = conn.execute(

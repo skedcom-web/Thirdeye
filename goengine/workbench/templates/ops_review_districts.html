@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Orders by district &middot; Third Eye{% endblock %}
+{% block content %}
+
+<div class="occ-page-header">
+  <div>
+    <div class="occ-page-kicker">Operations Control Center</div>
+    <h1 class="occ-page-title">Orders by district{% if district %}: {{ district }}{% endif %}</h1>
+    <p class="muted" style="margin:4px 0 0; max-width:780px;">
+      Every order whose own evidence names the district, in any state. This page only shows information:
+      review, approve and publish from the record page, one order at a time.
+    </p>
+  </div>
+</div>
+
+<div class="panel" style="margin-bottom:16px;">
+  <form method="get" action="/ops/review/districts" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+    <label for="district">District</label>
+    <select name="district" id="district" required>
+      <option value="">Choose a district</option>
+      {% for name in districts %}
+      <option value="{{ name }}" {% if name == district %}selected{% endif %}>{{ name }} ({{ counts.get(name, 0) }})</option>
+      {% endfor %}
+    </select>
+    <button type="submit">Show</button>
+  </form>
+  <p class="muted" style="font-size:12px; margin:8px 0 0;">The number is how many orders, in any state, name the district.</p>
+</div>
+
+{% if district and not records %}
+<div class="panel"><p style="margin:0;">No order's evidence names {{ district }}.</p></div>
+{% endif %}
+
+{% if records %}
+<p class="muted">{{ total }} order{{ 's' if total != 1 }} naming {{ district }}{% if total_pages > 1 %} &middot; page {{ page }} of {{ total_pages }}{% endif %}</p>
+{% endif %}
+
+{% for r in records %}
+<div class="panel district-record" id="record-{{ r.id }}" style="margin-bottom:16px;">
+  <div style="display:flex; gap:12px; align-items:baseline; flex-wrap:wrap;">
+    <h2 style="margin:0;"><a href="/records/{{ r.id }}">Record #{{ r.id }}</a></h2>
+    <strong>{{ r.go_number or r.go_identifier or 'GO number not read' }}</strong>
+    <span class="muted">{{ r.go_date or 'date not read' }}</span>
+    <span>Review: <span class="pill {{ 'ok' if r.status == 'approved' else ('bad' if r.status == 'rejected' else 'warn') }}">{{ r.status }}</span></span>
+    <span>Publication: <span class="pill {{ 'ok' if r.publication_status == 'published' else 'neutral' }}">{{ r.publication_status }}</span></span>
+  </div>
+  <p style="margin:8px 0 4px;">{{ r.subject or 'Subject not read' }}</p>
+  <p class="muted" style="font-size:13px; margin:0 0 8px;">
+    Applies to: <strong>{{ district }}</strong>{% if r.others %}, with {{ r.others|join(', ') }}{% endif %}
+    {% if r.jurisdiction_type %}&middot; {{ r.jurisdiction_type.replace('_', ' ')|lower }}{% endif %}
+  </p>
+
+  {% for e in r.evidence %}
+  <div style="margin:8px 0;">
+    <div style="font-size:12px;"><span class="pill {{ 'ok' if e.kind in ('operative', 'reviewer') else 'warn' }}">{{ e.label }}</span>
+      <a href="/documents/{{ r.document_id }}/pdf?at={{ e.page }}#page={{ e.page }}" target="_blank" rel="noopener">page {{ e.page }} &#8599;</a></div>
+    <div class="evidence">&ldquo;{{ e.text }}&rdquo;</div>
+  </div>
+  {% else %}
+  <p><span class="pill bad">no quoted evidence</span></p>
+  {% endfor %}
+
+  <div style="margin-top:8px; font-size:13px;">
+    <strong>Blockers: {{ r.blockers|length }}</strong>
+    {% if r.blockers %}<ul style="margin:4px 0;">{% for b in r.blockers %}<li><span class="pill bad">{{ b.code }}</span> {{ b.message }}</li>{% endfor %}</ul>{% endif %}
+    <span style="display:block;"><strong>Warnings: {{ r.warnings|length }}</strong></span>
+    {% if r.warnings %}<ul style="margin:4px 0;">{% for w in r.warnings %}<li><span class="pill warn">{{ w.code }}</span> {{ w.message }}</li>{% endfor %}</ul>{% endif %}
+  </div>
+  <p style="margin:8px 0 0;"><a class="btn ghost" href="/records/{{ r.id }}">Open record for review</a></p>
+</div>
+{% endfor %}
+
+{% if total_pages > 1 %}
+<p>
+  {% if page > 1 %}<a href="/ops/review/districts?district={{ district|urlencode }}&page={{ page - 1 }}">&larr; Previous</a>{% endif %}
+  {% if page < total_pages %}<a href="/ops/review/districts?district={{ district|urlencode }}&page={{ page + 1 }}" style="margin-left:12px;">Next &rarr;</a>{% endif %}
+</p>
+{% endif %}
+{% endblock %}
