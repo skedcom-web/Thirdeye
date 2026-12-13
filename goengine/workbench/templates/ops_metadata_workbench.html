@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Missing Metadata Workbench · Third Eye{% endblock %}
+{% block title %}Missing Fields · Third Eye{% endblock %}
 {% block content %}
 
 <div class="occ-page-header">
   <div>
     <div class="occ-page-kicker">Operations Control Center</div>
-    <h1 class="occ-page-title">Missing Metadata Workbench</h1>
+    <h1 class="occ-page-title">Missing Fields</h1>
     <p class="muted" style="margin:4px 0 0;">
       Pending records missing a core field or their PDF -- approved and rejected records are already decided
       and don't appear here.
@@ -79,7 +79,7 @@
 {% else %}
 <div class="occ-empty-state">
   <div class="occ-empty-icon" aria-hidden="true">✅</div>
-  <p>Nothing missing metadata right now{% if selected_department %} in {{ selected_department }}{% endif %}.</p>
+  <p>No records are missing a field right now{% if selected_department %} in {{ selected_department }}{% endif %}.</p>
 </div>
 {% endif %}
 

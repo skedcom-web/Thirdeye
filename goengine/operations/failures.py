@@ -5,8 +5,8 @@ Reads real, already-recorded pipeline failures straight from the audit log
 audit.record() at the exact moment each stage fails ("crawl.failed",
 "document.download_failed", "extraction.ocr_failed", "parse.failed"). No new
 failure table: a parallel one would only risk drifting from what the audit
-log already says happened. Rejected go_records (a real, already-recorded
-review outcome) are surfaced too, as the Publication stage.
+log already says happened. A rejected record is not a failure (BP10 E2): it is
+a review decision, listed under All Records > Rejected.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ STAGE_DISCOVERY = "Discovery"
 STAGE_DOWNLOAD = "Download"
 STAGE_OCR = "OCR"
 STAGE_PARSING = "Parsing"
-STAGE_PUBLICATION = "Publication"
+STAGE_PUBLICATION = "Publication"  # lists nothing now; kept so an old address still opens
 
 ALL_STAGES = (STAGE_DISCOVERY, STAGE_DOWNLOAD, STAGE_OCR, STAGE_PARSING, STAGE_PUBLICATION)
 
@@ -128,22 +128,6 @@ def _parse_failures(conn: sqlite3.Connection) -> list[dict]:
     ]
 
 
-def _publication_failures(conn: sqlite3.Connection) -> list[dict]:
-    rows = conn.execute(
-        """
-        SELECT r.id, r.reviewed_at, r.review_note, s.department AS department, s.name AS source_name
-          FROM go_records r JOIN sources s ON s.id = r.source_id
-         WHERE r.status = 'rejected'
-        """
-    ).fetchall()
-    return [
-        _row(department=r["department"], source_name=r["source_name"], stage=STAGE_PUBLICATION,
-             error_message=r["review_note"] or "Rejected on review", timestamp=r["reviewed_at"],
-             sort_id=int(r["id"]))
-        for r in rows
-    ]
-
-
 def critical_extraction_failures(conn: sqlite3.Connection, *, department: str | None = None) -> list[dict]:
     """Phase 4.1 Refinement 2 -- records that parsed without any pipeline-
     stage error (so they don't show up in the sections above) but are still
@@ -172,7 +156,7 @@ def pipeline_failures(
     filters do -- on the real signal, not a fabricated one."""
     failures = (
         _discovery_failures(conn) + _download_failures(conn)
-        + _ocr_failures(conn) + _parse_failures(conn) + _publication_failures(conn)
+        + _ocr_failures(conn) + _parse_failures(conn)
     )
     if department:
         failures = [f for f in failures if f["department"] == department]

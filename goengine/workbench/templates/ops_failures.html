@@ -7,11 +7,23 @@
     <div class="occ-page-kicker">Operations Control Center · Phase 3.8</div>
     <h1 class="occ-page-title">Extraction Failure Workbench</h1>
     <p class="muted" style="margin:4px 0 0;">
-      Every real, already-recorded pipeline failure -- Discovery, Download, OCR, Parsing, and Publication --
+      Extraction failures: the pipeline could not produce usable data (discovery, download, OCR or parsing),
       read straight from the audit log. Nothing here is estimated.
+    </p>
+    <p class="muted" style="margin:4px 0 0;">
+      Not listed here: an <strong>approval blocker</strong> is a finding that stops approval (<a href="/ops/review?queue=needs_correction">Review Queue</a>);
+      a <strong>review rejection</strong> is a person's decision (<a href="/ops/registers?kind=rejected">All Records &rsaquo; Rejected</a>);
+      a <strong>publication blocker</strong> keeps an approved record from being published (<a href="/ops/registers?kind=queue">Waiting to Publish</a>).
     </p>
   </div>
 </div>
+
+{% if selected_stage == 'Publication' %}
+<div class="panel" id="publication-stage-note" role="status" style="margin-bottom:16px; border-left:5px solid var(--warn);">
+  <p style="margin:0;">Rejected records are no longer counted as failures: rejecting is a review decision.
+    <a href="/ops/registers?kind=rejected">See them under All Records &rsaquo; Rejected</a>, with the reason for each.</p>
+</div>
+{% endif %}
 
 <form method="get" action="/ops/failures" style="display:flex; gap:16px; align-items:flex-end; margin-bottom:16px;">
   <div>
@@ -27,7 +39,7 @@
     <label class="field-label" for="failure-stage">Stage</label>
     <select name="stage" id="failure-stage" onchange="this.form.submit()">
       <option value="">All stages</option>
-      {% for s in stages %}
+      {% for s in stages if s != 'Publication' or selected_stage == 'Publication' %}
       <option value="{{ s }}" {% if selected_stage == s %}selected{% endif %}>{{ s }}</option>
       {% endfor %}
     </select>

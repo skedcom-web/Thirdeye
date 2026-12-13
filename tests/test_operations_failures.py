@@ -79,15 +79,13 @@ def test_ocr_and_parse_failures_resolve_department_via_document(conn, settings, 
     assert all(r["department"] == "All Departments" for r in rows)
 
 
-def test_rejected_records_surface_as_publication_stage_failures(conn, settings, fetcher, source_id):
+def test_a_rejection_is_not_a_failure(conn, settings, fetcher, source_id):
     run_all(conn, settings, fetcher, only_due=False)
     record_id = conn.execute("SELECT id FROM go_records ORDER BY id LIMIT 1").fetchone()["id"]
     review.reject(conn, record_id, reviewer="admin", reason="wrong department listed")
 
     rows = failures.pipeline_failures(conn)
-    assert len(rows) == 1
-    assert rows[0]["stage"] == failures.STAGE_PUBLICATION
-    assert rows[0]["error_message"] == "wrong department listed"
+    assert rows == []  # a person's decision, listed under All Records > Rejected (BP10 E2)
 
 
 def test_department_and_stage_filters_narrow_results(conn, settings, source_id):

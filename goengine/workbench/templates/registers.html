@@ -55,7 +55,7 @@
       <th>Review</th><th>Publication</th>
       {% if kind == 'rejected' %}<th>Rejected by / when / reason</th>{% endif %}
       {% if kind in ('published',) %}<th>Published by / when</th>{% endif %}
-      {% if kind == 'queue' %}<th>Eligible?</th>{% endif %}
+      {% if kind == 'queue' %}<th>Publication blockers</th>{% endif %}
       {% if kind in ('all','pending','exceptions','approved') %}<th>Automated recommendation</th>{% endif %}
     </tr></thead>
     <tbody>

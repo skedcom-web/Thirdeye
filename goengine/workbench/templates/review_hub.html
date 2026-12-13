@@ -55,20 +55,21 @@
     {{ chip('needs_judgement', 'Needs Judgement', 'review-queue-needs-judgement-btn') }}
     {{ chip('needs_correction', 'Needs Correction', 'review-queue-needs-correction-btn') }}
     {{ chip('likely_non_go', 'Likely Non-GO', 'review-queue-likely-non-go-btn') }}
-    {{ chip('ocr_issues', 'OCR Issues', 'review-queue-ocr-issues-btn') }}
+    {{ chip('ocr_issues', 'Poor OCR', 'review-queue-ocr-issues-btn') }}
   </div>
   <div class="qf-group" role="group" aria-label="By attribute">
     <span class="qf-label">By attribute (may overlap)</span>
-    {{ chip('ocr', 'OCR Review', 'review-queue-ocr-btn') }}
-    {{ chip('metadata', 'Metadata Review', 'review-queue-metadata-btn') }}
-    {{ chip('failure', 'Failed Documents', 'review-queue-failures-btn') }}
+    {{ chip('ocr', 'Scanned Documents', 'review-queue-ocr-btn') }}
+    {{ chip('metadata', 'Low-confidence Fields', 'review-queue-metadata-btn') }}
+    {{ chip('failure', 'Benchmark Mismatches', 'review-queue-failures-btn') }}
   </div>
   <p class="muted qf-note">
     "By next step" filters leave out records missing most core fields; those are on
     <a href="/ops/failures">Extraction Failures</a>.
     {% if selected_queue == 'ready_for_approval' %}No warnings or blockers: these can be approved together.
     {% elif selected_queue == 'needs_judgement' %}Warnings only: open each one to check and give a reason.
-    {% elif selected_queue == 'needs_correction' %}Blocked: correct or reject.{% endif %}
+    {% elif selected_queue == 'needs_correction' %}Approval blockers: correct or reject.
+    {% elif selected_queue == 'failure' %}Records whose Golden Dataset benchmark values differ. These are not pipeline failures.{% endif %}
   </p>
 </nav>
 
@@ -95,14 +96,14 @@
   <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:4px;">
     <h2 style="margin:0;">
       {% if selected_queue == 'extraction' %}📄 Pending Review Queue
-      {% elif selected_queue == 'ocr' %}🔬 OCR Review Queue
-      {% elif selected_queue == 'metadata' %}📊 Metadata Review Queue
-      {% elif selected_queue == 'failure' %}⚠ Failed Documents
+      {% elif selected_queue == 'ocr' %}🔬 Scanned Documents
+      {% elif selected_queue == 'metadata' %}📊 Low-confidence Fields
+      {% elif selected_queue == 'failure' %}🧪 Benchmark Mismatches
       {% elif selected_queue == 'ready_for_approval' %}✅ Ready For Approval Workbench
       {% elif selected_queue == 'needs_judgement' %}⚖️ Needs Judgement Queue
       {% elif selected_queue == 'needs_correction' %}✏️ Needs Correction Queue
       {% elif selected_queue == 'likely_non_go' %}🚫 Likely Non-GO Queue
-      {% elif selected_queue == 'ocr_issues' %}🔬 OCR Issues Queue
+      {% elif selected_queue == 'ocr_issues' %}🔬 Poor OCR
       {% else %}Review Queue
       {% endif %}
     </h2>
