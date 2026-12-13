@@ -90,11 +90,14 @@
 {% endmacro %}
 
 {# The one header for every public page. On phones and tablets only the logo,
-   search and menu button show; everything else is inside the menu. #}
-{% macro public_header(current_user=none, current_citizen=none) %}
+   search and menu button show; everything else is inside the menu. The
+   landing page passes `art` (_landing_art.html) for its richer version: the
+   eye mark with tagline and menu icons, and no note strip below. #}
+{% macro public_header(current_user=none, current_citizen=none, art=none) %}
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="site-header" id="top">
-  <a class="brand" href="/">{{ mark(28, 'headMark') }} Third Eye</a>
+  {% if art %}<a class="brand" href="/">{{ art.eye_mark(46) }}<span>Third Eye<small>The Citizen's Third Eye</small></span></a>
+  {% else %}<a class="brand" href="/">{{ mark(28, 'headMark') }} Third Eye</a>{% endif %}
   <a class="header-icon" href="/orders#f-q" aria-label="Search Government Orders">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
   </a>
@@ -104,12 +107,10 @@
     <span class="hamburger-bar"></span>
   </button>
   <nav id="main-nav" aria-label="Main navigation">
-    <a href="/" class="nav-link">Home</a>
-    <a href="/my-area" class="nav-link">My Area</a>
-    <a href="/orders" class="nav-link">Orders</a>
-    <a href="/districts" class="nav-link">Districts</a>
-    <a href="/timeline" class="nav-link">Timeline</a>
-    <a href="/#how" class="nav-link">How it works</a>
+    {% for href, label, ico in [("/", "Home", "home"), ("/my-area", "My Area", "person"), ("/orders", "Orders", "file"),
+                               ("/districts", "Districts", "pin"), ("/timeline", "Timeline", "calendar"), ("/#how", "How it works", "info")] %}
+    <a href="{{ href }}" class="nav-link"{% if art and href == "/" %} aria-current="page"{% endif %}>{% if art %}<span class="nav-ico">{{ art.icon(ico, 24) }}</span>{% endif %}{{ label }}</a>
+    {% endfor %}
     <div class="header-end">
       {{ theme_picker() }}
       {% if current_user %}
@@ -126,7 +127,7 @@
     </div>
   </nav>
 </header>
-{% if not current_user and not current_citizen %}
+{% if not art and not current_user and not current_citizen %}
 <p class="citizen-banner" role="note">
   Free to browse. <a href="/register">Register</a> to download and save orders.
 </p>

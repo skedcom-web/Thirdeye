@@ -28,7 +28,7 @@ def _publish_all(conn):
 
 def test_empty_state_is_plain_and_shows_no_card(client):
     html = client.get("/").text
-    assert "No orders are published yet." in html and "data-order-card" not in html and "Browse by subject" not in html
+    assert "No orders are published yet." in html and "data-order-card" not in html and html.count("No orders yet") == 6 and "/orders?cat=" not in html
     chosen = client.get("/", params={"district": "Salem"}).text
     assert "No published order names Salem yet." in chosen
 
@@ -42,7 +42,7 @@ def test_a_chosen_district_shows_its_orders_under_the_public_name(client, conn):
     _publish_all(conn)
     html = client.get("/", params={"district": "madurai"}).text
     section = html[html.index('id="district"'):html.index('id="recent-actions"')]
-    assert "Orders that name Madurai" in section and "1 published order names this district." in section
+    assert "Orders that name Madurai" in re.sub(r"<[^>]+>", "", section) and "1 published order names this district." in section
     assert section.count("data-order-card") == 1 and "/my-area?district=Madurai" in section
     assert '<option value="Madurai" selected>' in html
 
@@ -77,3 +77,50 @@ def test_wording_makes_no_promise_the_app_cannot_keep(client):
     html = client.get("/").text.lower()
     for claim in ("what happened", "been delivered", "receive updates", "coming soon", "near you"):
         assert claim not in html
+
+
+# --- BP08-LP01: the visual redesign changes presentation, never the data -------------------------
+def test_every_subject_is_shown_with_its_real_count(client, conn):
+    _publish_all(conn)
+    html = client.get("/").text
+    counts = {c["key"]: c["count"] for c in intelligence.citizen_category_counts(conn)}
+    for key, label in intelligence.CATEGORY_LABELS.items():
+        card = html[html.index(f"subj-{key}"):][:900]
+        assert label.replace("&", "&amp;") in card
+        assert (f"{counts[key]} order" if key in counts else "No orders yet") in card
+    assert html.count("/orders?cat=") == len(counts)
+
+
+def test_district_chips_carry_the_ranking_counts(client, conn):
+    _publish_all(conn)
+    html = client.get("/").text
+    start = html.index('class="lp-chips"')
+    chips = html[start:html.index("</ul>", start)]
+    assert chips.count("<li>") == 38
+    shown = {d: int(n) for d, n in re.findall(r">([A-Za-z]+)<b>(\d+)<", chips)}
+    assert shown == {r["district"]: r["project_count"] for r in intelligence.district_ranking(conn)}
+
+
+def test_the_poster_s_sample_content_is_nowhere_on_the_page(client):
+    html = client.get("/").text
+    for sample in ("GO1992", "GO1081", "GO743", "2,000", "500 orders", "148 published", "1,60,49,371", "02 Nov 2026"):
+        assert sample not in html
+    assert "not a government website" in html
+
+
+def test_header_actions_follow_the_login(client, conn):
+    from conftest import login_as
+
+    html = client.get("/").text
+    assert 'href="/login"' in html and 'href="/citizen/login"' in html and 'href="/register"' in html
+    assert all(f'data-theme-btn="{t}"' in html for t in ("light", "dark", "glass"))
+    login_as(client, conn)
+    signed_in = client.get("/").text
+    assert 'href="/admin"' in signed_in and 'href="/register"' not in signed_in
+
+
+def test_only_the_landing_page_loads_the_new_design(client):
+    assert "/static/landing.css" in client.get("/").text
+    for path in ("/orders", "/my-area", "/districts", "/timeline", "/login", "/register"):
+        html = client.get(path).text
+        assert "/static/landing.css" not in html and 'class="lp"' not in html and "nav-ico" not in html

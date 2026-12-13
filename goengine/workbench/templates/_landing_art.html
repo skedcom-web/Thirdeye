@@ -1,0 +1,144 @@
+{# Illustrations and icons for the landing page (BP08-LP01). Drawn here as SVG,
+   coloured by the --art-* variables in landing.css so each theme recolours
+   the same picture. Decorative only: the building is an invented one, the
+   seal is abstract (never the State emblem), and no order number appears. #}
+
+{% macro icon(name, size=22) %}
+{% set paths = {
+  "home": "m3.5 11 8.500-7 8.500 7M6 9.500V20h12V9.500M10 20v-5.500h4V20",
+  "person": "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.500 20.500c.8-4 3.800-6 7.500-6s6.700 2 7.500 6",
+  "file": "M6 3h8l4.500 4.500V21H6V3Zm8 0v5h4.500M9 12.500h6.500M9 16.500h6.500",
+  "pin": "M12 21.500s7-6.300 7-12a7 7 0 1 0-14 0c0 5.700 7 12 7 12ZM12 12a2.600 2.600 0 1 0 0-5.200 2.600 2.600 0 0 0 0 5.200Z",
+  "calendar": "M4.500 6h15v14.500h-15V6Zm0 5h15M8.500 3.500V8M15.500 3.500V8M8.500 15h2M13.500 15h2",
+  "info": "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 11v5.500M12 7.600v.1",
+  "bank": "m3.500 9 8.500-5 8.500 5v1.500h-17V9ZM6 10.500V17M10 10.500V17M14 10.500V17M18 10.500V17M3.500 20.500h17M5 17h14",
+  "clock": "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5.300l3.600 2.200",
+  "arrow": "M4.500 12h15M13 5.500l6.500 6.500-6.500 6.500",
+  "laptop": "M5 5h14v10.500H5V5ZM2.500 19h19",
+  "shield": "M12 3 4.500 6v5.500c0 4.700 3.100 7.900 7.500 9.500 4.400-1.600 7.500-4.800 7.500-9.500V6L12 3Zm-3.500 9 2.500 2.500 4.500-5",
+  "download": "M12 4v11M7 10.500l5 5 5-5M4.500 20h15",
+  "check": "m5 12.500 4.500 4.500L19 7.500",
+} %}
+<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ paths[name] }}"/></svg>
+{% endmacro %}
+
+{# The eye mark: an iris inside an open orbit. #}
+{% macro eye_mark(size=44, id='eye') %}
+<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+  <defs><linearGradient id="{{ id }}" x1="6" y1="6" x2="42" y2="42" gradientUnits="userSpaceOnUse"><stop style="stop-color:var(--mark-1)"/><stop offset=".55" style="stop-color:var(--mark-2)"/><stop offset="1" style="stop-color:var(--mark-3)"/></linearGradient></defs>
+  <path d="M39.500 35.500A19 19 0 1 1 41 15.500" stroke="url(#{{ id }})" stroke-width="5" stroke-linecap="round"/>
+  <path d="M11 24.500c5-8.300 11-11 17-9.500 5.500 1.400 10 5 14.500 9.500-4.500 4.500-9 8.100-14.500 9.500-6 1.500-12-1.200-17-9.500Z" stroke="url(#{{ id }})" stroke-width="2.600" stroke-linejoin="round"/>
+  <circle cx="26" cy="24.500" r="5.600" fill="url(#{{ id }})"/><circle cx="28" cy="22.600" r="1.700" fill="#fff"/>
+</svg>
+{% endmacro %}
+
+{# A fan of three order sheets inside a ring of light. #}
+{% macro documents() %}
+<svg class="art-docs" viewBox="0 0 560 500" fill="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="sheet1" x1="170" y1="60" x2="390" y2="440" gradientUnits="userSpaceOnUse"><stop style="stop-color:var(--art-sheet-a)"/><stop offset="1" style="stop-color:var(--art-sheet-b)"/></linearGradient>
+    <linearGradient id="sheet2" x1="260" y1="40" x2="450" y2="420" gradientUnits="userSpaceOnUse"><stop style="stop-color:var(--art-sheet-c)"/><stop offset="1" style="stop-color:var(--art-sheet-d)"/></linearGradient>
+    <linearGradient id="ring" x1="40" y1="180" x2="530" y2="330" gradientUnits="userSpaceOnUse"><stop stop-color="#22d3ee"/><stop offset=".45" stop-color="#a78bfa"/><stop offset="1" stop-color="#f472d0"/></linearGradient>
+    <linearGradient id="ribbon" x1="350" y1="270" x2="520" y2="330" gradientUnits="userSpaceOnUse"><stop stop-color="#0f8a5f"/><stop offset="1" stop-color="#075e49"/></linearGradient>
+    <radialGradient id="halo" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(270 0 0 240 300 250)"><stop style="stop-color:var(--art-halo)"/><stop offset="1" style="stop-color:var(--art-halo);stop-opacity:0"/></radialGradient>
+  </defs>
+  <ellipse cx="300" cy="250" rx="270" ry="240" fill="url(#halo)"/>
+  <g class="art-ring"><path d="M508 196C470 120 330 108 208 152 92 194 26 268 60 322" stroke="url(#ring)" stroke-width="5" stroke-linecap="round" opacity=".55"/></g>
+  <g class="art-float art-float-slow">
+    <g transform="rotate(17 330 250)"><rect x="232" y="62" width="228" height="322" rx="16" fill="url(#sheet2)" opacity=".62"/><path d="M262 120h150M262 148h120" stroke="var(--art-line)" stroke-width="7" stroke-linecap="round" opacity=".35"/></g>
+    <g transform="rotate(9 320 250)"><rect x="206" y="58" width="236" height="334" rx="16" fill="url(#sheet2)"/><path d="M236 116h160M236 144h130" stroke="var(--art-line)" stroke-width="7" stroke-linecap="round" opacity=".4"/></g>
+  </g>
+  <g class="art-float">
+    <g transform="rotate(-5 290 250)">
+      <path d="M186 54h172c6 0 11 2 15 6l34 34c4 4 6 9 6 15v276c0 11-9 20-20 20H186c-11 0-20-9-20-20V74c0-11 9-20 20-20Z" fill="url(#sheet1)"/>
+      <path d="M364 55v34c0 9 7 16 16 16h32" style="fill:var(--art-fold)"/>
+      <path d="M186 54h172c6 0 11 2 15 6l34 34c4 4 6 9 6 15v276c0 11-9 20-20 20H186c-11 0-20-9-20-20V74c0-11 9-20 20-20Z" stroke="#fff" stroke-opacity=".75" stroke-width="2"/>
+      {# abstract seal #}
+      <g stroke="var(--art-ink)" stroke-width="2.200" opacity=".8"><circle cx="284" cy="118" r="26"/><circle cx="284" cy="118" r="19" stroke-dasharray="2.500 4"/><path d="m274 118 7 7 14-15" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <text x="289" y="178" text-anchor="middle" font-size="21" font-weight="700" fill="var(--art-ink)" font-family="inherit">Government Order</text>
+      <g stroke="var(--art-line)" stroke-width="8" stroke-linecap="round" opacity=".62"><path d="M200 212h178M200 235h150M200 258h166M200 298h110M200 321h176M200 344h140M200 367h96"/></g>
+    </g>
+  </g>
+  <g class="art-ring"><path d="M60 322c34 54 160 66 286 28 122-37 196-98 162-154" stroke="url(#ring)" stroke-width="7" stroke-linecap="round"/><path d="M60 322c34 54 160 66 286 28 122-37 196-98 162-154" stroke="url(#ring)" stroke-width="20" stroke-linecap="round" opacity=".18"/></g>
+  <g class="art-ribbon">
+    <g transform="rotate(-8 440 300)">
+      <rect x="350" y="268" width="182" height="62" rx="15" fill="url(#ribbon)" stroke="#34e5a4" stroke-width="2"/>
+      <circle cx="383" cy="299" r="15" fill="#34e5a4"/><path d="m376 299.500 5 5 9-10" stroke="#064e3b" stroke-width="3.600" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="410" y="307" font-size="23" font-weight="700" fill="#fff" font-family="inherit">Checked</text>
+    </g>
+  </g>
+  <g class="art-spark" fill="#fff"><path d="m118 120 4 11 11 4-11 4-4 11-4-11-11-4 11-4 4-11Z"/><path d="m492 92 3 8 8 3-8 3-3 8-3-8-8-3 8-3 3-8Z"/><circle cx="84" cy="214" r="3"/><circle cx="524" cy="396" r="3"/><circle cx="148" cy="412" r="2.500"/></g>
+</svg>
+{% endmacro %}
+
+{# An invented civic building with lit windows. #}
+{% macro building() %}
+<svg class="art-building" viewBox="0 0 760 300" fill="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="wall" x1="0" y1="90" x2="0" y2="290" gradientUnits="userSpaceOnUse"><stop style="stop-color:var(--art-wall-a)"/><stop offset="1" style="stop-color:var(--art-wall-b)"/></linearGradient>
+    <linearGradient id="dome" x1="320" y1="40" x2="440" y2="120" gradientUnits="userSpaceOnUse"><stop style="stop-color:var(--art-dome-a)"/><stop offset="1" style="stop-color:var(--art-dome-b)"/></linearGradient>
+  </defs>
+  {# pole and pennant #}
+  <path d="M380 6v34" stroke="var(--art-trim)" stroke-width="3" stroke-linecap="round"/><path d="M381 8c12-4 18 5 32 1v14c-14 4-20-5-32-1V8Z" fill="#a855f7"/>
+  {# dome #}
+  <rect x="366" y="40" width="28" height="16" rx="3" fill="var(--art-trim)"/>
+  <path d="M322 106c0-32 24-52 58-52s58 20 58 52H322Z" fill="url(#dome)"/>
+  <path d="M352 104c2-26 12-42 28-48M408 104c-2-26-12-42-28-48M380 55v50" stroke="var(--art-trim)" stroke-width="1.600" opacity=".55"/>
+  <rect x="314" y="104" width="132" height="9" rx="3" fill="var(--art-trim)"/>
+  <rect x="324" y="113" width="112" height="27" fill="url(#wall)"/>
+  {% for i in range(7) %}<rect x="{{ 332 + i * 15 }}" y="118" width="7" height="18" rx="3.500" fill="var(--art-window)"/>{% endfor %}
+  {# wings #}
+  <rect x="64" y="176" width="632" height="106" fill="url(#wall)"/>
+  <rect x="56" y="168" width="648" height="10" rx="3" fill="var(--art-trim)"/>
+  <rect x="64" y="226" width="632" height="4" fill="var(--art-trim)" opacity=".6"/>
+  {% for i in range(9) %}
+  <path d="M{{ 84 + i * 24 }} 218v-19a6 6 0 0 1 12 0v19h-12Z" fill="var(--art-window)"/><path d="M{{ 84 + i * 24 }} 272v-24a6 6 0 0 1 12 0v24h-12Z" fill="var(--art-window)" opacity=".8"/>
+  <path d="M{{ 472 + i * 24 }} 218v-19a6 6 0 0 1 12 0v19h-12Z" fill="var(--art-window)"/><path d="M{{ 472 + i * 24 }} 272v-24a6 6 0 0 1 12 0v24h-12Z" fill="var(--art-window)" opacity=".8"/>
+  {% endfor %}
+  {# end pavilions #}
+  {% for x in (38, 654) %}
+  <rect x="{{ x }}" y="158" width="68" height="124" fill="url(#wall)"/><path d="M{{ x - 6 }} 160h80l-12-14h-56l-12 14Z" fill="var(--art-trim)"/><path d="M{{ x + 18 }} 146c0-12 7-18 16-18s16 6 16 18h-32Z" fill="url(#dome)"/>
+  <path d="M{{ x + 14 }} 216v-24a8 8 0 0 1 16 0v24h-16ZM{{ x + 38 }} 216v-24a8 8 0 0 1 16 0v24h-16ZM{{ x + 24 }} 282v-34a10 10 0 0 1 20 0v34h-20Z" fill="var(--art-window)"/>
+  {% endfor %}
+  {# portico #}
+  <rect x="300" y="152" width="160" height="130" fill="url(#wall)"/>
+  <path d="M286 154 380 122l94 32H286Z" fill="url(#dome)"/><path d="M312 149 380 126l68 23H312Z" fill="var(--art-wall-b)" opacity=".55"/>
+  <rect x="288" y="153" width="184" height="9" rx="2" fill="var(--art-trim)"/>
+  <path d="M364 282v-62a16 16 0 0 1 32 0v62h-32Z" fill="var(--art-window)"/>
+  {% for i in range(6) %}<rect x="{{ 303 + i * 29 }}" y="164" width="10" height="112" rx="3" fill="var(--art-trim)"/>{% endfor %}
+  <path d="M282 276h196v7H282zM270 283h220v8H270zM24 282h712v10H24z" fill="var(--art-trim)"/>
+</svg>
+{% endmacro %}
+
+{% macro trees(side='left') %}
+<svg class="art-trees art-trees-{{ side }}" viewBox="0 0 300 260" fill="none" aria-hidden="true">
+  <g fill="var(--art-tree-b)"><circle cx="38" cy="150" r="58"/><circle cx="104" cy="178" r="52"/><circle cx="168" cy="208" r="42"/><path d="M0 140h60l70 60 50 30 10 30H0Z"/></g>
+  <g fill="var(--art-tree-a)"><circle cx="20" cy="122" r="36"/><circle cx="58" cy="136" r="26"/><circle cx="94" cy="162" r="26"/><circle cx="134" cy="184" r="20"/><circle cx="176" cy="200" r="18"/><circle cx="30" cy="186" r="22"/></g>
+  <g fill="var(--art-tree-c)" opacity=".75"><circle cx="10" cy="106" r="15"/><circle cx="48" cy="122" r="10"/><circle cx="90" cy="148" r="10"/><circle cx="130" cy="174" r="8"/><circle cx="172" cy="191" r="7"/></g>
+</svg>
+{% endmacro %}
+
+{% macro hills(id='hero') %}
+<svg class="art-hills" viewBox="0 0 1440 260" preserveAspectRatio="none" fill="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="hill-{{ id }}-a" x1="0" x2="1440" y1="0" y2="0" gradientUnits="userSpaceOnUse"><stop style="stop-color:var(--art-hill-a1)"/><stop offset="1" style="stop-color:var(--art-hill-a2)"/></linearGradient>
+    <linearGradient id="hill-{{ id }}-b" x1="0" x2="1440" y1="0" y2="0" gradientUnits="userSpaceOnUse"><stop style="stop-color:var(--art-hill-b1)"/><stop offset="1" style="stop-color:var(--art-hill-b2)"/></linearGradient>
+  </defs>
+  <path d="M0 120C210 60 380 70 600 120s420 60 840-40v180H0V120Z" fill="url(#hill-{{ id }}-a)"/>
+  <path d="M0 120C210 60 380 70 600 120s420 60 840-40" stroke="var(--art-crest)" stroke-width="2"/>
+  <path d="M0 180c260-50 470-10 700 10s470 10 740-60v130H0v-80Z" fill="url(#hill-{{ id }}-b)"/>
+  <path d="M0 180c260-50 470-10 700 10s470 10 740-60" stroke="var(--art-crest)" stroke-width="2" opacity=".7"/>
+</svg>
+{% endmacro %}
+
+{# For the empty state: sheets waiting in a tray. #}
+{% macro waiting() %}
+<svg class="art-waiting" viewBox="0 0 260 190" fill="none" aria-hidden="true">
+  <ellipse cx="130" cy="166" rx="112" ry="14" fill="var(--art-halo)" opacity=".35"/>
+  <g class="art-float art-float-slow"><rect x="92" y="18" width="92" height="122" rx="10" fill="var(--art-sheet-c)" transform="rotate(9 138 80)"/></g>
+  <g class="art-float"><rect x="78" y="16" width="96" height="126" rx="10" fill="var(--art-sheet-a)" stroke="#fff" stroke-opacity=".8" transform="rotate(-4 126 80)"/><g transform="rotate(-4 126 80)" stroke="var(--art-line)" stroke-width="6" stroke-linecap="round" opacity=".7"><path d="M94 44h44M94 60h62M94 76h52"/></g></g>
+  <path d="M40 106h48l10 16h64l10-16h48l-12 54a8 8 0 0 1-8 6H60a8 8 0 0 1-8-6l-12-54Z" fill="url(#tray)" stroke="#fff" stroke-opacity=".5"/>
+  <defs><linearGradient id="tray" x1="40" y1="106" x2="220" y2="166" gradientUnits="userSpaceOnUse"><stop stop-color="#4f46e5"/><stop offset="1" stop-color="#a21caf"/></linearGradient></defs>
+  <g class="art-lens"><circle cx="186" cy="62" r="24" fill="#fff" fill-opacity=".25" stroke="#22d3ee" stroke-width="6"/><path d="m204 80 18 18" stroke="#22d3ee" stroke-width="9" stroke-linecap="round"/></g>
+</svg>
+{% endmacro %}

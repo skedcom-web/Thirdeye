@@ -375,6 +375,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         district = district_rules.canonical(district)
         if district not in TN_DISTRICTS:
             district = None
+        counts = {c["key"]: c["count"] for c in intelligence.citizen_category_counts(conn)}
         return templates.TemplateResponse(
             request, "landing.html",
             {
@@ -386,7 +387,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "district_total": public.search_count(conn, district=district) if district else 0,
                 "district_orders": intelligence.timeline_feed(conn, district=district, limit=4) if district else [],
                 "recent_actions": intelligence.timeline_feed(conn, limit=6),
-                "categories": intelligence.citizen_category_counts(conn),
+                # Every subject group, with its real count (0 when no published
+                # order matches), so the page keeps its shape while empty.
+                "subjects": [{"key": key, "label": label, "count": counts.get(key, 0)}
+                             for key, label in intelligence.CATEGORY_LABELS.items()],
+                "district_counts": {r["district"]: r["project_count"] for r in intelligence.district_ranking(conn)},
             },
         )
 

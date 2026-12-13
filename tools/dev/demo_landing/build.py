@@ -50,9 +50,10 @@ def _context(total: int, recent: list[dict]) -> dict:
         "selected_district": "Sample District 1" if recent else "", "district_orders": recent[:4], "district_total": len(recent[:4]),
         "stats": {"total_published": total, "departments_covered": min(total, 5), "years_covered": min(total, 7),
                   "latest_publication_date": "2000-01-27" if total else None},
-        "districts": [f"Sample District {i}" for i in range(1, 39)] if total else [],
-        "categories": [{"key": k, "label": f"Sample subject {i}", "count": i} for i, k in enumerate(
-            ("roads", "health", "edu", "water", "agri", "community"), 1)] if total else [],
+        "districts": [f"Sample District {i}" for i in range(1, 39)] ,
+        "subjects": [{"key": k, "label": f"Sample subject {i}", "count": i if total else 0} for i, k in enumerate(
+            ("roads", "health", "edu", "water", "agri", "community"), 1)],
+        "district_counts": {f"Sample District {i}": i for i in range(1, 8)} if total else {},
     }
 
 
@@ -76,6 +77,8 @@ def render(context: dict) -> str:
     html = env.get_template("landing.html").render(**context)
     css = (WORKBENCH / "static" / "theme.css").read_text(encoding="utf-8")
     js = (WORKBENCH / "static" / "theme.js").read_text(encoding="utf-8")
+    page_css = (WORKBENCH / "static" / "landing.css").read_text(encoding="utf-8")
+    html = re.sub(r'<link rel="stylesheet" href="/static/landing\.css[^"]*">', lambda _: f"<style>{page_css}</style>", html)
     init = (WORKBENCH / "static" / "theme-init.js").read_text(encoding="utf-8")
     html = re.sub(r'<script src="/static/theme-init\.js"></script>', lambda _: f"<script>{init}</script>", html)
     html = re.sub(r'<link rel="stylesheet" href="/static/theme\.css[^"]*">', lambda _: f"<style>{css}</style>", html)
