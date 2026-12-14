@@ -23,7 +23,7 @@ from ..config import OCR_DPI
 from ..db import utcnow
 from . import ocr as O
 
-DETECTOR_VERSION = "ruled-grid-1.1"
+DETECTOR_VERSION = "ruled-grid-2.0"
 _DARK = 170          # grey level below which a pixel counts as ink
 _MIN_H = 0.05        # shortest horizontal rule, as a share of page width
 _MIN_V_PX = 90       # shortest vertical rule at 300 dpi (taller than a glyph)
@@ -91,8 +91,84 @@ def _find(parent: dict, i):
     return i
 
 
+def _build_grid(hs: list, vs: list, width: int, coverage: float = 0.6, ends_are_rows: bool = True) -> dict | None:
+    """The grid made by one set of horizontal and vertical rules. A cell
+    boundary exists where a rule covers `coverage` of the cell's side."""
+    if len(hs) < 2 or len(vs) < 2:
+        return None
+    xs = _cluster([v[0] for v in vs])
+    ends = [v[1] for v in vs] + [v[2] for v in vs]
+    if not ends_are_rows:  # broken verticals: only the table's own top and bottom bound a row
+        ends = [min(v[1] for v in vs), max(v[2] for v in vs)]
+    ys = _cluster([h[0] for h in hs] + ends)
+    if len(xs) < 3 or len(ys) < 2 or xs[-1] - xs[0] < width * 0.3:
+        return None  # a box or a single column is not a table
+    rows, cols = len(ys) - 1, len(xs) - 1
+
+    def has_vertical(x, top, bottom):
+        need = (bottom - top) * 0.6
+        return sum(max(0, min(bottom, y1) - max(top, y0)) for vx, y0, y1 in vs if abs(vx - x) <= _GAP * 2) >= need
+
+    def has_horizontal(y, left, right):
+        need = (right - left) * coverage
+        return sum(max(0, min(right, x1) - max(left, x0)) for hy, x0, x1 in hs if abs(hy - y) <= _GAP * 2) >= need
+
+    up = {(r, c): (r, c) for r in range(rows) for c in range(cols)}
+    for r in range(rows):
+        for c in range(cols):
+            if c + 1 < cols and not has_vertical(xs[c + 1], ys[r], ys[r + 1]):
+                up[_find(up, (r, c))] = _find(up, (r, c + 1))
+            if r + 1 < rows and not has_horizontal(ys[r + 1], xs[c], xs[c + 1]):
+                up[_find(up, (r, c))] = _find(up, (r + 1, c))
+    merged: dict = {}
+    for key in up:
+        merged.setdefault(_find(up, key), []).append(key)
+    cells = []
+    for keys in merged.values():
+        r0, r1 = min(k[0] for k in keys), max(k[0] for k in keys)
+        c0, c1 = min(k[1] for k in keys), max(k[1] for k in keys)
+        cells.append((r0, c0, r1 - r0 + 1, c1 - c0 + 1, len(keys) == (r1 - r0 + 1) * (c1 - c0 + 1)))
+    return {"xs": xs, "ys": ys, "cells": sorted(cells)}
+
+
+def _bridge(ink, gap: int = 21):
+    """Join the dashes of a broken horizontal rule: gaps up to 2 x `gap` px in a
+    row are filled. Lines of text stay recognisably thick and are not rules."""
+    import numpy as np
+
+    def spread(a):
+        total = np.cumsum(np.pad(a, ((0, 0), (gap + 1, gap))), axis=1, dtype=np.int32)
+        return (total[:, 2 * gap + 1:] - total[:, :-(2 * gap + 1)]) > 0
+
+    return ~spread(~spread(ink))
+
+
+def _frames(vertical: list, width: int) -> list[list]:
+    """Sets of vertical rules that stand side by side: the columns of one table,
+    whether or not its horizontal rules survived the scan."""
+    inside = [v for v in vertical if width * 0.03 < v[0] < width * 0.97]
+    parent = {i: i for i in range(len(inside))}
+    for i, (_, a0, a1) in enumerate(inside):
+        for j, (_, b0, b1) in enumerate(inside[:i]):
+            if min(a1, b1) - max(a0, b0) >= 0.6 * min(a1 - a0, b1 - b0):
+                parent[_find(parent, i)] = _find(parent, j)
+    groups: dict = {}
+    for i, v in enumerate(inside):
+        groups.setdefault(_find(parent, i), []).append(v)
+    out = []
+    for vs in groups.values():
+        xs = _cluster([v[0] for v in vs])
+        if len(xs) >= 3 and xs[-1] - xs[0] >= width * 0.3 and max(v[2] for v in vs) - min(v[1] for v in vs) >= 150:
+            out.append(vs)
+    return out
+
+
 def detect_grids(gray) -> list[dict]:
-    """[{xs, ys, cells: [(row, col, rowspan, colspan, rectangular)]}] in pixels."""
+    """[{xs, ys, cells: [(row, col, rowspan, colspan, rectangular)]}] in pixels.
+
+    First the grids whose rules connect. Where the vertical rules show a wider
+    or taller table than that found (broken or dashed horizontal rules split it
+    or lose it), the table is rebuilt from its vertical rules."""
     ink = gray < _DARK
     horizontal = _segments(ink, int(gray.shape[1] * _MIN_H))           # (y, x0, x1)
     vertical = _segments(ink.T, _MIN_V_PX)                             # (x, y0, y1)
@@ -108,40 +184,37 @@ def detect_grids(gray) -> list[dict]:
 
     grids = []
     for members in groups.values():
-        hs = [s for k, s in members if k == "h"]
-        vs = [s for k, s in members if k == "v"]
-        if len(hs) < 2 or len(vs) < 2:
-            continue
-        xs = _cluster([v[0] for v in vs])
-        ys = [y for y in _cluster([h[0] for h in hs] + [v[1] for v in vs] + [v[2] for v in vs])]
-        if len(xs) < 3 or len(ys) < 2 or xs[-1] - xs[0] < gray.shape[1] * 0.3:
-            continue  # a box or a single column is not a table
-        rows, cols = len(ys) - 1, len(xs) - 1
+        grid = _build_grid([s for k, s in members if k == "h"], [s for k, s in members if k == "v"], gray.shape[1])
+        if grid:
+            grids.append(grid)
 
-        def has_vertical(x, top, bottom):
-            need = (bottom - top) * 0.6
-            return sum(max(0, min(bottom, y1) - max(top, y0)) for vx, y0, y1 in vs if abs(vx - x) <= _GAP * 2) >= need
+    def area(x0, y0, x1, y1):
+        return max(0, x1 - x0) * max(0, y1 - y0)
 
-        def has_horizontal(y, left, right):
-            need = (right - left) * 0.6
-            return sum(max(0, min(right, x1) - max(left, x0)) for hy, x0, x1 in hs if abs(hy - y) <= _GAP * 2) >= need
-
-        up = {(r, c): (r, c) for r in range(rows) for c in range(cols)}
-        for r in range(rows):
-            for c in range(cols):
-                if c + 1 < cols and not has_vertical(xs[c + 1], ys[r], ys[r + 1]):
-                    up[_find(up, (r, c))] = _find(up, (r, c + 1))
-                if r + 1 < rows and not has_horizontal(ys[r + 1], xs[c], xs[c + 1]):
-                    up[_find(up, (r, c))] = _find(up, (r + 1, c))
-        merged: dict = {}
-        for key in up:
-            merged.setdefault(_find(up, key), []).append(key)
-        cells = []
-        for keys in merged.values():
-            r0, r1 = min(k[0] for k in keys), max(k[0] for k in keys)
-            c0, c1 = min(k[1] for k in keys), max(k[1] for k in keys)
-            cells.append((r0, c0, r1 - r0 + 1, c1 - c0 + 1, len(keys) == (r1 - r0 + 1) * (c1 - c0 + 1)))
-        grids.append({"xs": xs, "ys": ys, "cells": sorted(cells)})
+    for vs in _frames(vertical, gray.shape[1]):
+        xs = [v[0] for v in vs]
+        left, right = min(xs), max(xs)
+        top, bottom = min(v[1] for v in vs), max(v[2] for v in vs)
+        inside = [g for g in grids
+                  if area(max(left, g["xs"][0]), max(top, g["ys"][0]), min(right, g["xs"][-1]), min(bottom, g["ys"][-1])) > 0]
+        covered = sum(area(max(left, g["xs"][0]), max(top, g["ys"][0]), min(right, g["xs"][-1]), min(bottom, g["ys"][-1]))
+                      for g in inside)
+        ragged = sum(not c[4] for g in inside for c in g["cells"])
+        whole = covered >= 0.9 * area(left, top, right, bottom)
+        if whole and not ragged:
+            continue  # already read as a table
+        y0, x0 = max(0, top - 20), max(0, left - 20)
+        pieces = [(y + y0, a + x0, b + x0) for y, a, b in _segments(_bridge(ink[y0: bottom + 20, x0: right + 20]), 90)]
+        grid = _build_grid(pieces, vs, gray.shape[1], coverage=0.35, ends_are_rows=False)
+        # A table already read whole is only replaced by a reading with fewer
+        # ragged cells that loses none of them.
+        if grid and whole and not (len(inside) == 1 and not any(not c[4] for c in grid["cells"])
+                                   and len(grid["cells"]) >= len(inside[0]["cells"])
+                                   and len(grid["ys"]) <= 1.5 * len(inside[0]["ys"])):
+            grid = None
+        if grid:
+            grid["rebuilt"] = True
+            grids = [g for g in grids if g not in inside] + [grid]
     return sorted(grids, key=lambda g: g["ys"][0])
 
 
@@ -289,6 +362,24 @@ def _drop_blank_rows(cells: list[dict]) -> list[dict]:
     return out
 
 
+def _text_left_out(gray, grid: dict) -> bool:
+    """Is there writing beside the table, level with it, that the grid does not
+    take in? Then columns may be missing and the table is marked incomplete."""
+    xs, ys = grid["xs"], grid["ys"]
+    width = gray.shape[1]
+    top, bottom = ys[0] + 12, ys[-1] - 12
+    if bottom - top < 40:
+        return False
+    for left, right in ((int(width * 0.06), xs[0] - 30), (xs[-1] + 30, int(width * 0.94))):
+        if right - left < 40:
+            continue
+        strip = gray[top:bottom, left:right] < _DARK
+        # scan shadows and punch holes are solid or tiny; writing is in between
+        if 0.012 < strip.mean() < 0.3 and strip.sum() > 2500:
+            return True
+    return False
+
+
 def read_page(page_image, page_number: int, dpi: int = OCR_DPI) -> list[dict]:
     import io
 
@@ -362,6 +453,7 @@ def read_page(page_image, page_number: int, dpi: int = OCR_DPI) -> list[dict]:
             continue
         cells = _drop_blank_rows(cells)
         tables.append({"page": page_number, "index": index, "detector": DETECTOR_VERSION, "deskew_degrees": angle,
+                       "incomplete": _text_left_out(gray, grid),
                        "bbox": [round(v * scale, 1) for v in (xs[0], ys[0], xs[-1], ys[-1])],
                        "page_height": round(gray.shape[0] * scale, 1),
                        "column_positions": [round(x * scale, 1) for x in xs],
