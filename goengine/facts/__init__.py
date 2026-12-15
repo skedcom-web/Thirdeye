@@ -11,9 +11,11 @@ from __future__ import annotations
 from .amounts import amount_facts
 from .checks import run_checks
 from .costlines import cost_lines
+from .parties import find_parties
+from .places import find_places
 from .references import find_references
 
-READER_VERSION = "facts-1.0-g3b"
+READER_VERSION = "facts-1.1-g3c"
 
 
 def read_facts(pages: list, tables: list[dict] | None = None) -> dict:
@@ -24,4 +26,6 @@ def read_facts(pages: list, tables: list[dict] | None = None) -> dict:
             "references": find_references(pages),
             "amounts": amount_facts(pages),
             "cost_lines": lines,
+            "parties": find_parties(pages),
+            "places": find_places(pages),
             "checks": run_checks(pages, tables, lines)}
