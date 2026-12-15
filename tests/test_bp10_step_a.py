@@ -163,13 +163,13 @@ def test_record_page_offers_only_the_valid_actions(app, conn, ids):
     _approve(conn, approved)
     _reject(conn, rejected)
     client = _client(app, conn, auth.ROLE_PLATFORM_ADMIN)
-    decide = lambda i: {p.rsplit("/", 1)[1] for p in _posts(client, f"/records/{i}")} & {"approve", "reject", "reopen"}
+    decide = lambda i: {p.rsplit("/", 1)[1] for p in _posts(client, f"/records/{i}") if "/facts/" not in p} & {"approve", "reject", "reopen"}
     assert decide(pending) == {"approve", "reject"}
     assert decide(approved) == {"reopen"}
     assert decide(rejected) == {"reopen"}
     reviewer = _client(app, conn, auth.ROLE_REVIEWER)
     for record_id in (approved, rejected):
-        found = {p.rsplit("/", 1)[1] for p in _posts(reviewer, f"/records/{record_id}")}
+        found = {p.rsplit("/", 1)[1] for p in _posts(reviewer, f"/records/{record_id}") if "/facts/" not in p}
         assert not found & {"approve", "reject", "reopen"}
 
 

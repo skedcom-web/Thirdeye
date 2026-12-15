@@ -1,0 +1,34 @@
+{# BP10 G3c: only facts a person confirmed or corrected, on a published order. Autoescaped. #}
+{% if public_facts %}
+<section class="panel order-facts-reviewed" aria-labelledby="reviewed-facts-heading">
+  <h2 id="reviewed-facts-heading">Details checked against this order</h2>
+  {% if public_facts.references %}
+  <h3>References printed in this order</h3>
+  <ul class="fact-list">{% for r in public_facts.references %}
+    <li>The order cites <span class="mono">{{ r.printed }}</span> ({{ 'pages' if r.pages|length > 1 else 'page' }} {{ r.pages|join(', ') }}){% if r.kind %} &middot; {{ r.kind }}{% endif %}</li>{% endfor %}
+  </ul>{% endif %}
+  {% if public_facts.amounts %}
+  <h3>Amounts stated in this order</h3>
+  <table class="fact-public"><thead><tr><th>Kind</th><th>As printed</th><th>Rupees</th><th>Page</th></tr></thead><tbody>
+    {% for a in public_facts.amounts %}<tr><td>{{ a.label }}</td><td>{{ a.printed or '' }}</td><td>{{ '{:,.2f}'.format(a.rupees) }}</td><td>{{ page_ref(a.page) }}</td></tr>{% endfor %}
+  </tbody></table>
+  <p class="muted">Amounts of different kinds are never added together.</p>{% endif %}
+  {% if public_facts.cost_lines %}
+  <h3>Cost details</h3>
+  <table class="fact-public"><thead><tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Total</th><th>Page</th></tr></thead><tbody>
+    {% for l in public_facts.cost_lines.lines %}<tr><td>{{ l.description or '' }}</td><td>{{ l.quantity if l.quantity is not none else '' }}</td><td>{{ l.unit_price if l.unit_price is not none else '' }}</td><td>{{ l.line_total if l.line_total is not none else '' }}</td><td>{{ page_ref(l.page) }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% if public_facts.cost_lines.partial %}<p class="muted">This table is shown in part. See {{ 'pages' if public_facts.cost_lines.pages|length > 1 else 'page' }} {{ public_facts.cost_lines.pages|join(', ') }} of the order.</p>{% endif %}{% endif %}
+  {% if public_facts.parties %}
+  <h3>Organisations named</h3>
+  <ul class="fact-list">{% for p in public_facts.parties %}
+    <li><strong>{{ p.name }}</strong> &middot; {{ p.role }}{% if not p.firm %} in the order{% endif %} ({{ page_ref(p.page) }})</li>{% endfor %}
+  </ul>{% endif %}
+  {% if public_facts.places %}
+  <h3>Places named</h3>
+  <ul class="fact-list">{% for p in public_facts.places %}
+    <li>{{ p.name }} ({{ p.role|lower }}, {{ page_ref(p.page) }})</li>{% endfor %}
+  </ul>{% endif %}
+  <p class="muted">These details were checked against the order by a person. They do not show that a contract was awarded, money paid or work done.</p>
+</section>
+{% endif %}

@@ -93,6 +93,8 @@
     </section>
   </div>
 
+  {% include "_public_facts.html" %}
+
   <section class="panel order-source" aria-labelledby="source-heading">
     <h2 id="source-heading">Source</h2>
     <p>From <a href="{{ record.source_url }}" rel="noreferrer noopener nofollow">{{ record.source_url }}</a>. Kept exactly as received, {{ record.page_count }} page{{ 's' if record.page_count != 1 else '' }}.</p>

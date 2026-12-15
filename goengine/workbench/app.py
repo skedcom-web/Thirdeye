@@ -36,6 +36,8 @@ from ..operations import auth
 from ..operations import citizen as ops_citizen
 from ..operations import engagement as ops_engagement
 from ..operations import republish as ops_republish
+from ..facts import review as fact_review
+from ..facts import view as facts_view
 from .deps import (
     CITIZEN_SESSION_COOKIE,
     Config,
@@ -661,6 +663,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # Phase 3.9 Initiatives 6 & 7 -- version + date only, no
                 # reviewer identity or before/after values (those stay
                 # admin-only on /records/{id}).
+                "public_facts": facts_view.public(conn, record_id),
                 "republish_status": ops_republish.republish_status(conn, record_id),
                 "republish_history": [
                     {"version": r["version"], "republished_at": r["republished_at"]}
@@ -1006,6 +1009,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # BP02
                 "readiness": (ready := assessment.readiness(conn, record_id)),
                 "assessment": ready["assessment"],
+                "facts": (staff_facts := facts_view.staff(conn, record_id)),
+                "facts_waiting": facts_view.waiting_total(staff_facts),
+                "fact_states": facts_view.STATES,
+                "fact_roles": facts_view,
                 "decisions": [e for e in reversed(audit.trail(conn, entity_type="go_record", entity_id=record_id,
                                                              limit=1000)) if e.action in _DECISION_ACTIONS],
                 "jurisdiction": conn.execute("SELECT * FROM go_jurisdiction WHERE record_id = ?", (record_id,)).fetchone(),
@@ -1112,6 +1119,58 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except review.ReviewError as exc:
             return _record_error_redirect(record_id, str(exc))
         return RedirectResponse(f"/records/{record_id}#jurisdiction-decision", status_code=303)
+
+    # -----------------------------------------------------------------------
+    # BP10 G3c: review of the facts read from an order (references, amounts,
+    # cost lines, parties, places). One decision per fact; no "confirm all".
+    # -----------------------------------------------------------------------
+    def _fact_done(record_id: int, table: str, error: str | None = None):
+        if error:
+            return _record_error_redirect(record_id, error)
+        return RedirectResponse(f"/records/{record_id}#facts-{table}", status_code=303)
+
+    def _fact_action(record_id: int, table: str, action):
+        try:
+            action()
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except fact_review.FactReviewError as exc:
+            return _fact_done(record_id, table, str(exc))
+        except Exception as exc:  # a database rule that refuses it, in plain words
+            if type(exc).__name__ == "IntegrityError":
+                return _fact_done(record_id, table, str(exc).splitlines()[0][:240])
+            raise
+        return _fact_done(record_id, table)
+
+    @app.post("/records/{record_id}/facts/{table}/{fact_id}/confirm")
+    def post_fact_confirm(record_id: int, table: str, fact_id: int, conn: Conn, current_user: RequireReview,
+                          note: Annotated[str | None, Form()] = None):
+        return _fact_action(record_id, table, lambda: fact_review.confirm(
+            conn, record_id, table, fact_id, reviewer=current_user.username, note=note))
+
+    @app.post("/records/{record_id}/facts/{table}/{fact_id}/correct")
+    async def post_fact_correct(record_id: int, table: str, fact_id: int, request: Request, conn: Conn,
+                                current_user: RequireReview):
+        form = await request.form()
+        fields = fact_review.FIELDS.get(table, {})
+        changes = {name: form.get(name, "") for name in fields}
+        return _fact_action(record_id, table, lambda: fact_review.correct(
+            conn, record_id, table, fact_id, reviewer=current_user.username, changes=changes,
+            page=form.get("page"), quote=str(form.get("quote", "")), note=str(form.get("note", ""))))
+
+    @app.post("/records/{record_id}/facts/{table}/{fact_id}/reject")
+    def post_fact_reject(record_id: int, table: str, fact_id: int, conn: Conn, current_user: RequireReview,
+                         note: Annotated[str, Form()] = ""):
+        return _fact_action(record_id, table, lambda: fact_review.reject(
+            conn, record_id, table, fact_id, reviewer=current_user.username, note=note))
+
+    @app.post("/records/{record_id}/facts/{table}/add")
+    async def post_fact_add(record_id: int, table: str, request: Request, conn: Conn, current_user: RequireReview):
+        form = await request.form()
+        values = {name: form.get(name, "") for name in fact_review.FIELDS.get(table, {})}
+        return _fact_action(record_id, table, lambda: fact_review.add(
+            conn, record_id, table, reviewer=current_user.username, values=values, page=form.get("page"),
+            quote=str(form.get("quote", "")), note=str(form.get("note", "")) or None))
 
     # -----------------------------------------------------------------------
     # BP02: GO registers (staff only)

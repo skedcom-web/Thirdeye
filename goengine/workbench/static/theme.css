@@ -1127,3 +1127,15 @@ footer.site-footer {
   .district-list { grid-template-columns: repeat(3, 1fr); }
   .area-form { max-width: 560px; }
 }
+
+/* BP10 G3c: the fact-review panel and the public fact sections. */
+.fact-table { font-size: 13px; }
+.fact-table td { vertical-align: top; }
+.fact-table .evidence { font-size: 12px; margin: 4px 0; }
+.fact-table button.danger { background: var(--bad-soft); color: var(--bad); border: 1px solid var(--bad); }
+:root[data-theme="glass"] .fact-table .pill.bad, :root[data-theme="glass"] .fact-table button.danger { color: #9f1239; border-color: #9f1239; }
+:root[data-theme="glass"] .fact-table .pill.warn { color: #78350f; }
+.fact-rejected td:first-child { opacity: .85; }
+.fact-public { width: 100%; }
+.fact-list { margin: 6px 0 12px; padding-left: 18px; }
+.fact-section { margin: 10px 0; border-top: 1px solid var(--panel-border); padding-top: 8px; }

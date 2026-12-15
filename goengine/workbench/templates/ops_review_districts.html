@@ -64,6 +64,7 @@
     <strong>Blockers: {{ r.blockers|length }}</strong>
     {% if r.blockers %}<ul style="margin:4px 0;">{% for b in r.blockers %}<li><span class="pill bad">{{ b.code }}</span> {{ b.message }}</li>{% endfor %}</ul>{% endif %}
     <span style="display:block;"><strong>Warnings: {{ r.warnings|length }}</strong></span>
+    <span style="display:block;"><strong>Facts waiting: {{ r.facts_waiting }}</strong></span>
     {% if r.warnings %}<ul style="margin:4px 0;">{% for w in r.warnings %}<li><span class="pill warn">{{ w.code }}</span> {{ w.message }}</li>{% endfor %}</ul>{% endif %}
   </div>
   <p style="margin:8px 0 0;"><a class="btn ghost" href="/records/{{ r.id }}">Open record for review</a></p>
