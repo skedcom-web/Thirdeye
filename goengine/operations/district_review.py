@@ -171,7 +171,11 @@ def listing(conn: sqlite3.Connection, district: str, page: int = 1) -> tuple[lis
         """, ids).fetchall()
     ordered = sorted((dict(r) for r in rows), key=lambda r: (r["go_date"] or "", r["id"]), reverse=True)
     shown = ordered[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]
+    from ..facts import store as facts_store
+
+    waiting = facts_store.waiting_counts(conn, [r["id"] for r in shown])
     for row in shown:
+        row["facts_waiting"] = waiting.get(row["id"], 0)
         row["others"] = [n for n in named[row["id"]] if n != district]
         row["evidence"] = evidence_for(conn, row["id"], row["extraction_id"], district)
         row["blockers"], row["warnings"] = _checks(conn, row["id"], row["status"], row["publication_status"])

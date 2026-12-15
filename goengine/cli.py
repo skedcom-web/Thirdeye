@@ -106,6 +106,27 @@ def cmd_seed(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_facts_read(args: argparse.Namespace) -> int:
+    """BP10: read facts (references, amounts, cost lines, parties, places) for records already extracted.
+    Writes the new fact tables only; no record, field or decision is touched."""
+    from .facts import store as facts_store
+
+    with session(_settings(args)) as conn:
+        if args.record:
+            ids = [args.record]
+        else:
+            ids = [int(r["id"]) for r in conn.execute("SELECT id FROM go_records ORDER BY id").fetchall()]
+        total = {t: 0 for t in facts_store.TABLES}
+        for record_id in ids:
+            try:
+                for table, n in facts_store.read_record(conn, record_id, actor="cli:facts").items():
+                    total[table] += n
+            except Exception as exc:
+                print(f"record {record_id}: {type(exc).__name__}: {exc}", file=sys.stderr)
+    print(f"facts read for {len(ids)} record(s); added: " + ", ".join(f"{t}={n}" for t, n in total.items()))
+    return 0
+
+
 def cmd_backfill_identity(args: argparse.Namespace) -> int:
     """Explicit, one-off run of what init_db() used to do automatically on
     every boot (see db.py's GO_IDENTITY_DEPARTMENT_CODE_MIGRATIONS comment):
@@ -1689,6 +1710,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--defaults-only", action="store_true", help="only system defaults")
     p.add_argument("--force", action="store_true", help="seed even if GO records exist")
     p.set_defaults(func=cmd_seed)
+
+    p = sub.add_parser("facts-read", help="BP10: read facts into the new fact tables for records already extracted (additive)")
+    p.add_argument("--record", type=int, help="one record id (default: every record)")
+    p.set_defaults(func=cmd_facts_read)
 
     p = sub.add_parser(
         "backfill-identity",

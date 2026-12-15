@@ -153,6 +153,17 @@ def parse_document(
 
     record_id = meta.extract_and_store(conn, extraction_id)
 
+    # BP10 G3c: references, amounts, cost lines, parties and places are read into
+    # their own tables for a person to review. It never blocks extraction and
+    # never touches the record, its fields or its approval.
+    try:
+        from .facts import store as facts_store
+
+        facts_store.read_record(conn, record_id, actor=actor)
+    except Exception as exc:
+        audit.record(conn, action="facts.failed", entity_type="go_record", entity_id=record_id,
+                     detail={"error": f"{type(exc).__name__}: {exc}"[:300]})
+
     row = conn.execute(
         "SELECT discovered_id FROM documents WHERE id = ?", (document_id,)
     ).fetchone()

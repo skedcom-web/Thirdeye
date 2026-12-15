@@ -26,7 +26,7 @@ DELETE, KEEP_NEWEST, RETAIN = "delete", "keep_newest", "retain"
 
 # Audit entries the software writes by itself. Any other entry on a record is
 # something a person did, including actions added after this was written.
-AUTOMATIC_ACTIONS = frozenset({"metadata.extracted", "record.assessed"})
+AUTOMATIC_ACTIONS = frozenset({"metadata.extracted", "record.assessed", "facts.read", "facts.failed"})
 
 _CORRECTED = "A reviewer corrected a field"
 _ACCEPTED = "A reviewer accepted a value"
@@ -39,6 +39,7 @@ _REVISION = "It has a revision"
 _ESCALATED = "It has been escalated"
 _SAVED = "A citizen saved it"
 _DOWNLOADED = "It has been downloaded"
+_FACT_REVIEWED = "A reviewer decided on one of its facts"
 
 _ACTION_REASONS = {
     "field.corrected": _CORRECTED, "field.accepted": _ACCEPTED, "field.status_set": _FIELD_STATUS,
@@ -47,6 +48,8 @@ _ACTION_REASONS = {
     "record.republished": _PUBLISHED, "revision.requested": _REVISION, "revision.submitted": _REVISION,
     "revision.rejected": _REVISION, "record.escalated": _ESCALATED, "record.escalation_resolved": _ESCALATED,
     "record.reprocess_requested": "Someone asked for it to be reprocessed",
+    "fact.confirmed": _FACT_REVIEWED, "fact.corrected": _FACT_REVIEWED, "fact.rejected": _FACT_REVIEWED,
+    "fact.added": _FACT_REVIEWED,
 }
 
 
@@ -80,6 +83,7 @@ def protection_reasons(conn: sqlite3.Connection, record_id: int) -> list[str]:
         (_ESCALATED, "SELECT 1 FROM escalations WHERE record_id = ?"),
         (_SAVED, "SELECT 1 FROM saved_records WHERE record_id = ?"),
         (_DOWNLOADED, "SELECT 1 FROM download_log WHERE record_id = ?"),
+        (_FACT_REVIEWED, "SELECT 1 FROM fact_reviews WHERE record_id = ?"),
     ):
         if conn.execute(sql + " LIMIT 1", (record_id,)).fetchone() is not None:
             found.append(reason)
