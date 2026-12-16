@@ -149,7 +149,7 @@ def _segment_pending_records(conn: sqlite3.Connection, *, department: str | None
             ocr_confidence = ocr_confidence_by_extraction.get(extraction_id)
             if ocr_confidence is not None and ocr_confidence < OCR_MIN_CONFIDENCE:
                 queue = QUEUE_OCR_ISSUES
-            elif level == assessment.LEVEL_JUDGEMENT:
+            elif level in (assessment.LEVEL_JUDGEMENT, assessment.LEVEL_OVERRIDDEN):
                 queue = QUEUE_NEEDS_JUDGEMENT
             elif ready["assessment"]["document_type"] not in assessment.GO_FAMILY:
                 queue = QUEUE_LIKELY_NON_GO

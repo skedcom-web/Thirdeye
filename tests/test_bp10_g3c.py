@@ -547,18 +547,18 @@ def test_v006_applies_over_v005_data_and_rolls_back_cleanly():
             v6 = next(m for m in migrations.discover() if m.version == 6)
             raw.execute(v6.sql)
             now = {r[0] for r in raw.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'")}
-            assert set(TABLES) <= now
+            assert set(TABLES) <= now and "review_overrides" in now
             assert _snapshot(raw, v5_tables) == before  # additive: every V005 table, column and row identical
             # the rollback printed in the migration's own header
-            header = v6.sql.split("-- Rollback", 1)[1].split("-- fact_reviews has no delete", 1)[0]
+            header = v6.sql.split("-- Rollback", 1)[1].split("-- fact_reviews and review_overrides have no delete", 1)[0]
             statements = "\n".join(l[3:] for l in header.splitlines() if l.startswith("--   "))
             for statement in [s.strip() for s in statements.split(";") if s.strip()]:
                 if statement.startswith("DELETE FROM schema_migrations"):
                     continue
                 raw.execute(statement)
             after = {r[0] for r in raw.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'")}
-            assert not set(TABLES) & after and _snapshot(raw, v5_tables) == before
-            functions = {r[0] for r in raw.execute("SELECT proname FROM pg_proc WHERE proname LIKE 'te_fact%' OR proname = 'te_review_check'")}
+            assert not (set(TABLES) | {"review_overrides"}) & after and _snapshot(raw, v5_tables) == before
+            functions = {r[0] for r in raw.execute("SELECT proname FROM pg_proc WHERE proname LIKE 'te_fact%' OR proname IN ('te_review_check', 'te_override_check')")}
             assert functions == set()
     finally:
         with psycopg.connect(admin, autocommit=True) as c:

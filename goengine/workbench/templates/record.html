@@ -342,7 +342,7 @@
 
 <div class="panel" id="field-actions-panel">
   <h2>Field review actions</h2>
-  <p class="muted">Accept confirms the current value with its evidence; the status buttons mark a field not stated / not applicable / ambiguous. The original extraction and candidates are always preserved.</p>
+  <p class="muted">Accept confirms the current value with its evidence (it does not clear a blocker); the status buttons mark a field not stated / not applicable / ambiguous. The original extraction and candidates are always preserved.</p>
   <table><tbody>
   {% for name in ('district','budget','scheme_name') %}
   <tr><td>{{ name }}</td><td class="mono">{{ record.fields[name].normalized_value if name in record.fields else '(none)' }}</td>
@@ -359,7 +359,7 @@
 {% if can_review and record.status != 'pending' and not locked %}
 <div class="panel" id="field-accept-panel">
   <h2>Field review actions</h2>
-  <p class="muted">Accept confirms an unchanged value with its evidence; it does not change the decision.</p>
+  <p class="muted">Accept confirms that an unchanged value is what the page says. It does not change the decision and it does not clear a blocker.</p>
   {% for name in ('district','budget','scheme_name') if name in record.fields %}
   <form method="post" action="/records/{{ record.record_id }}/fields/{{ name }}/accept" style="display:inline;"><button type="submit" class="ghost">Accept {{ name }}</button></form>
   {% endfor %}
@@ -367,7 +367,7 @@
 {% endif %}
 
 <!-- Decision -->
-<div class="panel">
+<div class="panel" id="decision-panel">
   <h2>Decision</h2>
   {% if locked %}
   <p class="muted">This order is published. To approve or reject it again, withdraw it and then re-open it.</p>
@@ -379,16 +379,41 @@
     <div id="approval-blocked">
       <p><span class="pill bad">Blocked</span> This record cannot be approved until these are corrected:</p>
       <ul>{% for b in readiness.blockers %}<li><span class="mono">{{ b.code }}</span> {{ b.message }}{% if b.page %} ({{ page_link(b.page) }}){% endif %}</li>{% endfor %}</ul>
-      <p class="muted">Correct the fields with the page that supports them, or reject the record.</p>
+      {% if readiness.overridden %}<p class="muted">Already passed as a human exception: {% for b in readiness.overridden %}<span class="mono">{{ b.code }}</span>{{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
+      <p class="muted">Correct the fields with the page that supports them, or reject the record. Accepting a value does not clear a blocker.</p>
+      {% if can_override %}
+      <form method="post" action="/records/{{ record.record_id }}/override" id="override-form" style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border, #ccc);">
+        <h3>Override blockers</h3>
+        <p class="muted">A human exception, not a correction. The values stay as they are; your reason, the blockers you choose and the values you looked at are recorded. Choose only the blockers you are passing.</p>
+        {% for b in readiness.blockers %}
+        <label style="display:block; margin-bottom:6px;"><input type="checkbox" name="blocker" value="{{ b.code }}|{{ b.field or '' }}"> <span class="mono">{{ b.code }}</span>{% if b.field %} ({{ b.field }}){% endif %}</label>
+        {% endfor %}
+        <textarea name="reason" rows="2" placeholder="why this exception is justified (required)" aria-label="Reason for the override" required style="width:100%; max-width:520px; margin:6px 0;"></textarea>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+          <input type="number" name="evidence_page" min="1" placeholder="evidence page (optional)" aria-label="Evidence page" style="max-width:190px;">
+          <input type="text" name="evidence_quote" placeholder="evidence quotation (optional)" aria-label="Evidence quotation" style="flex:1; min-width:220px;">
+        </div>
+        <label style="display:block; margin-bottom:8px;"><input type="checkbox" name="confirm" value="1" required> I confirm this is a human exception, not an automated correction</label>
+        <button type="submit" class="danger">Override blockers</button>
+      </form>
+      {% else %}
+      <p class="muted" id="override-needs-publisher">Passing a blocker is a human exception. It needs an account that can publish; escalate this record to one.</p>
+      {% endif %}
     </div>
     {% else %}
     <form method="post" action="/records/{{ record.record_id }}/approve" id="approve-form">
       <p class="muted">Approving records your review decision as <strong>{{ current_user.username }}</strong>. <strong>It does not publish the GO</strong> &mdash; publication is a separate step below.</p>
-      {% if readiness.level == 'judgement' %}
-      <p><span class="pill warn">Needs judgement</span> {{ readiness.warnings|length }} warning{{ '' if readiness.warnings|length == 1 else 's' }}:</p>
+      {% if readiness.level in ('judgement', 'overridden') %}
+      {% if readiness.level == 'overridden' %}
+      <p id="human-exception"><span class="pill warn">Overridden &mdash; Human Exception</span> These blockers were passed on purpose by a person, not corrected:</p>
+      <ul>{% for b in readiness.overridden %}<li><span class="mono">{{ b.code }}</span> {{ b.message }} <span class="muted">(override #{{ b.override_id }})</span></li>{% endfor %}</ul>
+      {% endif %}
+      {% if readiness.warnings %}
+      <p>{% if readiness.level == 'judgement' %}<span class="pill warn">Needs judgement</span> {% endif %}{{ readiness.warnings|length }} warning{{ '' if readiness.warnings|length == 1 else 's' }}:</p>
       <ul>{% for w in readiness.warnings %}<li><span class="mono">{{ w.code }}</span> {{ w.message }}{% if w.page %} ({{ page_link(w.page) }}){% endif %}</li>{% endfor %}</ul>
-      <label style="display:block; margin-bottom:8px;"><input type="checkbox" name="acknowledge" value="1" required> I have checked these warnings against the document</label>
-      <input type="text" name="reason" placeholder="why it can be approved (required)" aria-label="Reason for approving with warnings" required style="width:100%; max-width:420px; margin-bottom:8px;">
+      {% endif %}
+      <label style="display:block; margin-bottom:8px;"><input type="checkbox" name="acknowledge" value="1" required> {% if readiness.level == 'overridden' %}I accept this human exception and have checked the warnings against the document{% else %}I have checked these warnings against the document{% endif %}</label>
+      <input type="text" name="reason" placeholder="why it can be approved (required)" aria-label="Reason for approving with warnings or an exception" required style="width:100%; max-width:420px; margin-bottom:8px;">
       {% else %}
       <p><span class="pill ok">Ready</span> No warnings or blockers.</p>
       {% endif %}
@@ -586,6 +611,8 @@
         {% if e.action == 'jurisdiction.decided' %}{{ e.before_value or '—' }} &rarr; {{ e.after_value }}{% if d.districts %}: {{ d.districts|join(', ') }}{% endif %}{% endif %}
         {% if d.reason %}<div>Reason: {{ d.reason }}</div>{% endif %}
         {% if d.note and d.note != d.reason %}<div>Note: {{ d.note }}</div>{% endif %}
+        {% if e.action == 'record.blockers_overridden' %}<div><span class="pill warn">Human exception</span> Passed: {% for s in d.selected %}<span class="mono">{{ s.code }}</span>{{ ', ' if not loop.last }}{% endfor %}{% if d.evidence_page %} &middot; evidence page {{ d.evidence_page }}{% endif %}</div>{% endif %}
+        {% if d.overridden_blockers %}<div><span class="pill warn">Human exception</span> Approved with passed blockers: {{ d.overridden_blockers|join(', ') }}</div>{% endif %}
         {% if d.warnings_acknowledged %}<div class="muted">Warnings checked: {{ d.warnings_acknowledged|join(', ') }}</div>{% endif %}
         {% if d.fields %}
         <details><summary class="muted">Values covered ({{ d.fields|length }})</summary>
@@ -599,6 +626,27 @@
   </table>
   {% else %}<p class="muted">No decision has been made on this record.</p>{% endif %}
 </div>
+
+{% if overrides %}
+<div class="panel" id="override-history">
+  <h2>Human exceptions</h2>
+  <p class="muted">Blockers a person passed on purpose. They are kept as recorded; a value that changed afterwards ends the exception.</p>
+  <table>
+    <tr><th>When</th><th>Who</th><th>Passed</th><th>Reason</th><th>Status</th></tr>
+    {% for o in overrides %}
+    <tr>
+      <td class="mono">{{ o.at }}</td><td>{{ o.by }}</td>
+      <td>{% for s in o.selected %}<span class="mono">{{ s.code }}</span>{% if s.field %} ({{ s.field }}){% endif %}{{ ', ' if not loop.last }}{% endfor %}
+        <details><summary class="muted">The findings at the time ({{ o.original_blockers|length }} blocker{{ '' if o.original_blockers|length == 1 else 's' }}, {{ o.original_warnings|length }} warning{{ '' if o.original_warnings|length == 1 else 's' }})</summary>
+          {% for b in o.original_blockers %}<div class="mono" style="font-size:12px;">blocker {{ b.code }}: {{ b.message }}</div>{% endfor %}
+          {% for w in o.original_warnings %}<div class="mono" style="font-size:12px;">warning {{ w.code }}: {{ w.message }}</div>{% endfor %}</details></td>
+      <td>{{ o.reason }}{% if o.quote %}<div class="muted">Evidence, page {{ o.page }}: &ldquo;{{ o.quote }}&rdquo;</div>{% elif o.page %}<div class="muted">Evidence page {{ o.page }}</div>{% endif %}</td>
+      <td>{% if o.current %}<span class="pill warn">In force</span>{% else %}<span class="pill neutral">Lapsed: a value changed</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
 
 <!-- Provenance -->
 <div class="panel">

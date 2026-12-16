@@ -142,6 +142,7 @@ def queue_by_type(
                 "extraction_confidence": r["extraction_confidence"],
                 "missing_field_names": r["missing_field_names"],
                 "suggested_reject_reason": r["suggested_reject_reason"],
+                "level": r["level"],
             }
             for r in rows
         ]

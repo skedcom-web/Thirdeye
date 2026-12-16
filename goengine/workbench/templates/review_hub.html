@@ -156,7 +156,7 @@
         <tr>
           {% if can_review %}<td><input type="checkbox" class="bulk-approve-row" name="record_ids" value="{{ r.id }}"></td>{% endif %}
           <td class="mono">#{{ r.id }}</td>
-          <td class="mono">{{ r.file_name }}</td>
+          <td class="mono">{{ r.file_name }}{% if r.level == 'overridden' %} <span class="pill warn" title="Blockers were passed on purpose by a person">Overridden &mdash; Human Exception</span>{% endif %}</td>
           <td>{{ r.source_name }}</td>
           {% if selected_queue == 'likely_non_go' %}<td><span class="pill warn">{{ r.suggested_reject_reason }}</span></td>{% endif %}
           {% if selected_queue == 'needs_correction' %}<td>{{ r.missing_field_names|join(', ') }}</td>{% endif %}

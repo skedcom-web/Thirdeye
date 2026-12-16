@@ -33,6 +33,7 @@ from ..extraction.patterns import TN_DISTRICTS
 from ..extraction.text import load_pages
 from ..fetching import FetchError
 from ..operations import auth
+from .. import overrides as overrides_mod
 from ..operations import citizen as ops_citizen
 from ..operations import engagement as ops_engagement
 from ..operations import republish as ops_republish
@@ -123,6 +124,7 @@ def _understanding_view(conn: sqlite3.Connection, record_id: int) -> dict:
 _DECISION_ACTIONS = frozenset({
     "record.approved", "record.rejected", "record.reopened", "record.published", "record.withdrawn",
     "record.republished", "field.corrected", "field.status_set", "jurisdiction.decided",
+    "record.blockers_overridden",
 })
 
 
@@ -1008,6 +1010,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "revisions": ops_republish.revision_history(conn, record_id),
                 # BP02
                 "readiness": (ready := assessment.readiness(conn, record_id)),
+                "can_override": current_user.has_permission(auth.PERM_PUBLISH),
+                "overrides": overrides_mod.history(conn, record_id),
                 "assessment": ready["assessment"],
                 "facts": (staff_facts := facts_view.staff(conn, record_id)),
                 "facts_waiting": facts_view.waiting_total(staff_facts),
@@ -1093,6 +1097,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except review.ReviewError as exc:
             return _record_error_redirect(record_id, str(exc))
         return RedirectResponse(f"/records/{record_id}", status_code=303)
+
+    @app.post("/records/{record_id}/override")
+    def post_override_blockers(
+        record_id: int, conn: Conn, current_user: RequirePublish,
+        blocker: Annotated[list[str] | None, Form()] = None,
+        reason: Annotated[str | None, Form()] = None,
+        evidence_page: Annotated[str | None, Form()] = None,
+        evidence_quote: Annotated[str | None, Form()] = None,
+        confirm: Annotated[str | None, Form()] = None,
+    ):
+        """BP10 G4b: a human exception. Only an account with publish permission
+        reaches this (RequirePublish); the service checks it again."""
+        try:
+            page = int(evidence_page) if (evidence_page or "").strip() else None
+        except ValueError:
+            return _record_error_redirect(record_id, "The page must be a number.")
+        try:
+            overrides_mod.override_blockers(
+                conn, record_id, actor=current_user.username, can_publish=True, reason=reason,
+                selected=blocker or [], confirmed=bool(confirm), evidence_page=page, evidence_quote=evidence_quote)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except review.ReviewError as exc:
+            return _record_error_redirect(record_id, str(exc))
+        return RedirectResponse(f"/records/{record_id}#decision-panel", status_code=303)
 
     @app.post("/records/{record_id}/fields/{field_name}/status")
     def post_field_status(record_id: int, field_name: str, conn: Conn, current_user: RequireReview,

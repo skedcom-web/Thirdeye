@@ -70,6 +70,14 @@ def _supported(value: str, page_text: str) -> bool:
     return bool(v) and v in norm(page_text)
 
 
+def _machine_read(f) -> bool:
+    """A value the software read and nobody changed. Accepting it ("yes, that is
+    what the page says") confirms it; it does not turn it into a correction, so
+    the findings about it stand until the value is really changed or a person
+    with the authority passes them on purpose (BP10 G4b)."""
+    return f["origin"] == "extracted" or f["method"] == "human_accepted"
+
+
 def _current_fields(conn, record_id: int) -> dict[str, Any]:
     rows = conn.execute(
         "SELECT * FROM go_fields WHERE record_id = ? AND superseded_by IS NULL ORDER BY id", (record_id,)
@@ -205,7 +213,7 @@ def assess_record(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
                                    "GO number was found after page 1.", field="go_number", page=int(gn["source_page"]),
                                    snippet=gn["source_text"]))
         for r in refs:
-            if r["ref_number"] == own and r["source_page"] == gn["source_page"] and gn["origin"] == "extracted" \
+            if r["ref_number"] == own and r["source_page"] == gn["source_page"] and _machine_read(gn) \
                     and r["region"] not in ("header", "abstract"):
                 reasons.append(_reason("CURRENT_GO_IS_CITED_GO", "block",
                                        "The selected GO number is also a cited reference.", field="go_number",
@@ -237,14 +245,15 @@ def assess_record(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
         "SELECT jd.district FROM go_jurisdiction j JOIN go_jurisdiction_districts jd ON jd.jurisdiction_id = j.id "
         "WHERE j.record_id = ?", (record_id,)).fetchall()}
     dist = fields.get("district")
-    if dist is not None and dist["origin"] == "extracted" and (dist["normalized_value"] or "") not in jdistricts:
+    if dist is not None and _machine_read(dist) and (dist["normalized_value"] or "") not in jdistricts:
         reasons.append(_reason(
             "UNSUPPORTED_DISTRICT", "block",
             f"District '{dist['normalized_value']}' is not supported by an explicit applicability statement "
-            "(it may come from an address, institution or table mention). Correct, mark not applicable, or accept.",
+            "(it may come from an address, institution or table mention). Correct it, mark it not applicable, or record "
+            "a human exception.",
             field="district", page=int(dist["source_page"]), snippet=dist["source_text"]))
     bud = fields.get("budget")
-    if bud is not None and bud["origin"] == "extracted" and fin:
+    if bud is not None and _machine_read(bud) and fin:
         try:
             amount = float(bud["normalized_value"])
         except (TypeError, ValueError):
@@ -312,7 +321,7 @@ def assess_record(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
         reasons.append(_reason("DEPARTMENT_CODE_SUSPECT", "warn",
                                "The section code may have Roman numerals read as digits; check the heading.",
                                field="department", page=int(heading["source_page"]), snippet=heading["source_text"]))
-    if dist is not None and dist["origin"] == "extracted" and len(jdistricts) > 1:
+    if dist is not None and _machine_read(dist) and len(jdistricts) > 1:
         reasons.append(_reason(
             "DISTRICT_FIELD_INCOMPLETE", "block",
             f"The single district field shows '{dist['normalized_value']}' but the order names {len(jdistricts)} districts.",
@@ -434,7 +443,9 @@ def current(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
 # approval, the command line and publication all read it from here.
 # ---------------------------------------------------------------------------
 LEVEL_READY, LEVEL_JUDGEMENT, LEVEL_BLOCKED = "ready", "judgement", "blocked"
-LEVEL_LABELS = {LEVEL_READY: "Ready", LEVEL_JUDGEMENT: "Needs judgement", LEVEL_BLOCKED: "Blocked"}
+LEVEL_OVERRIDDEN = "overridden"
+LEVEL_LABELS = {LEVEL_READY: "Ready", LEVEL_JUDGEMENT: "Needs judgement", LEVEL_BLOCKED: "Blocked",
+                LEVEL_OVERRIDDEN: "Overridden \u2014 Human Exception"}
 BLOCKING_SEVERITIES = ("block", "missing", "duplicate")
 
 
@@ -456,11 +467,18 @@ def warnings_in(a: dict[str, Any]) -> list[dict[str, Any]]:
 def readiness(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
     """Computed fresh from the record as it stands now; a stored assessment is
     never consulted. Information notes do not count."""
+    from . import overrides  # overrides reads assessment
+
     a = assess_record(conn, record_id)
     blockers, warnings = blockers_in(a), warnings_in(a)
-    level = LEVEL_BLOCKED if blockers else LEVEL_JUDGEMENT if warnings else LEVEL_READY
+    # BP10 G4b: findings a person with authority has passed on purpose, for the
+    # values as they stand now. They are listed, never dropped, and only the
+    # selected ones: a blocker that appears later is not covered.
+    passed, blockers = overrides.split_blockers(conn, record_id, blockers)
+    level = (LEVEL_BLOCKED if blockers else LEVEL_OVERRIDDEN if passed
+             else LEVEL_JUDGEMENT if warnings else LEVEL_READY)
     return {"level": level, "label": LEVEL_LABELS[level], "blockers": blockers, "warnings": warnings,
-            "assessment": a}
+            "overridden": passed, "assessment": a}
 
 
 def bulk_eligibility(conn: sqlite3.Connection, record_id: int) -> tuple[bool, list[str]]:
@@ -477,5 +495,5 @@ def bulk_eligibility(conn: sqlite3.Connection, record_id: int) -> tuple[bool, li
     r = readiness(conn, record_id)
     if r["level"] == LEVEL_READY:
         return True, []
-    codes = [x["code"] for x in r["blockers"] + r["warnings"]]
+    codes = [x["code"] for x in r["blockers"] + r["overridden"] + r["warnings"]]
     return False, [f"{r['assessment']['recommendation']}: " + "; ".join(codes)]

@@ -7,7 +7,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from . import assessment
+from . import assessment, overrides
 from .review import published_where
 
 KINDS: dict[str, dict[str, str]] = {
@@ -133,6 +133,7 @@ def search(conn: sqlite3.Connection, kind: str, *, q: str | None = None, departm
     for r in result:
         fresh = assessment.current(conn, int(r["id"]))
         r["document_type"], r["recommendation"] = fresh["document_type"], fresh["recommendation"]
+        r["human_exception"] = bool(overrides.covered_keys(conn, int(r["id"])))
     if with_eligibility:
         from . import record_publication
 

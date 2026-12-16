@@ -65,6 +65,8 @@
             </form>
             {% elif row.level == 'blocked' %}
             <span class="pill bad" style="align-self:center;">Blocked</span>
+            {% elif row.level == 'overridden' %}
+            <span class="pill warn" style="align-self:center;">Overridden &mdash; Human Exception</span>
             {% else %}
             <span class="pill warn" style="align-self:center;">Needs judgement</span>
             {% endif %}

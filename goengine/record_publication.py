@@ -42,9 +42,12 @@ def eligibility(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
         blockers.append({"code": "NOT_APPROVED", "message": f"record is {row['status']}, not approved"})
         return {"eligible": False, "blockers": blockers, "warnings": warnings, "publication_status": row["publication_status"]}
     a = assessment.current(conn, record_id)
-    blockers += assessment.blockers_in(a)
+    from . import overrides
+
+    passed, still = overrides.split_blockers(conn, record_id, assessment.blockers_in(a))
+    blockers += still
     warnings += assessment.warnings_in(a)
-    return {"eligible": not blockers, "blockers": blockers, "warnings": warnings,
+    return {"eligible": not blockers, "blockers": blockers, "warnings": warnings, "overridden": passed,
             "publication_status": row["publication_status"], "document_type": a["document_type"],
             "recommendation": a["recommendation"]}
 

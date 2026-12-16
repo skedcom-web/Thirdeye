@@ -68,7 +68,7 @@
       <td style="max-width:320px;">{{ (r.subject or '—')[:140] }}{{ '…' if r.subject and r.subject|length > 140 }}</td>
       <td>{{ r.document_type or '—' }}</td>
       <td>{{ r.jurisdiction_type or '—' }}</td>
-      <td><span class="pill {{ 'ok' if r.status == 'approved' else ('bad' if r.status == 'rejected' else 'warn') }}">{{ r.status }}</span></td>
+      <td><span class="pill {{ 'ok' if r.status == 'approved' else ('bad' if r.status == 'rejected' else 'warn') }}">{{ r.status }}</span>{% if r.human_exception %}<div><span class="pill warn" title="Blockers were passed on purpose by a person">Overridden &mdash; Human Exception</span></div>{% endif %}</td>
       <td>
         {% if r.status != 'approved' %}<span class="muted">n/a</span>
         {% elif r.publication_status == 'published' %}<span class="pill ok">PUBLISHED</span>

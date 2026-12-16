@@ -2,6 +2,10 @@
 -- tables), people decide (fact_reviews). Additive only: no existing table,
 -- column or row is changed.
 --
+-- BP10 G4b adds review_overrides to this same migration (V006 has not been
+-- applied to any real database): the append-only record of a human exception,
+-- made when a person with publish permission passes named blockers on purpose.
+--
 -- Design: Docs/modernisation/ThirdEye_BP10_G2_Design.md, section 4.
 --
 -- Rules the database itself enforces
@@ -14,12 +18,12 @@
 --     a reason; a rejection needs a reason.
 --
 -- Rollback (manual, after stopping the application; the order matters):
---   DROP TABLE fact_reviews, procurement_reference_occurrences, procurement_references,
+--   DROP TABLE review_overrides, fact_reviews, procurement_reference_occurrences, procurement_references,
 --              go_amount_facts, go_cost_lines, go_parties, go_places;
 --   DROP FUNCTION te_fact_insert_check(), te_fact_no_update(), te_fact_delete_guard(),
---                 te_review_check();
+--                 te_review_check(), te_override_check();
 --   DELETE FROM schema_migrations WHERE version = 6;
--- fact_reviews has no delete trigger permission, so drop it first as above.
+-- fact_reviews and review_overrides have no delete permission, so drop them first as above.
 
 -- ---------------------------------------------------------------------------
 -- Guards shared by the fact tables
@@ -266,6 +270,62 @@ CREATE TRIGGER fact_reviews_no_update BEFORE UPDATE ON fact_reviews
     FOR EACH ROW EXECUTE FUNCTION te_raise_immutable('fact_reviews is append-only');
 CREATE TRIGGER fact_reviews_no_delete BEFORE DELETE ON fact_reviews
     FOR EACH ROW EXECUTE FUNCTION te_raise_immutable('fact_reviews is append-only');
+
+-- ---------------------------------------------------------------------------
+-- Human exceptions (BP10 G4b). One row each time a person passes named blockers.
+-- Append-only. It never changes a fact or a field: it records who decided to go
+-- on in spite of which findings, why, and the values they were looking at.
+-- ---------------------------------------------------------------------------
+CREATE TABLE review_overrides (
+    id                BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    record_id         BIGINT NOT NULL REFERENCES go_records(id),
+    revision_id       BIGINT REFERENCES go_record_revisions(id),
+    overridden_by     TEXT NOT NULL CHECK (btrim(overridden_by) <> ''),
+    overridden_at     TEXT NOT NULL,
+    reason            TEXT NOT NULL CHECK (btrim(reason) <> ''),
+    selected_blockers TEXT NOT NULL CHECK (selected_blockers <> '[]'),
+    original_blockers TEXT NOT NULL,
+    original_warnings TEXT NOT NULL,
+    evidence_page     INTEGER CHECK (evidence_page IS NULL OR evidence_page >= 1),
+    evidence_quote    TEXT,
+    values_fingerprint TEXT NOT NULL CHECK (btrim(values_fingerprint) <> ''),
+    decision          TEXT NOT NULL CHECK (decision = 'OVERRIDDEN'),
+    confirmed_human_exception BOOLEAN NOT NULL CHECK (confirmed_human_exception),
+    audit_id          BIGINT NOT NULL REFERENCES audit_log(id),
+    CHECK (evidence_quote IS NULL OR (evidence_page IS NOT NULL AND btrim(evidence_quote) <> ''))
+);
+
+CREATE INDEX review_overrides_record ON review_overrides (record_id, id);
+CREATE INDEX review_overrides_revision ON review_overrides (revision_id) WHERE revision_id IS NOT NULL;
+
+CREATE FUNCTION te_override_check() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+    published TEXT;
+    pages INTEGER;
+BEGIN
+    SELECT r.publication_status, e.page_count INTO published, pages
+      FROM go_records r JOIN extractions e ON e.id = r.extraction_id WHERE r.id = NEW.record_id;
+    IF published IS NULL THEN
+        RAISE EXCEPTION 'an override refers to a record that does not exist' USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+    -- A published order is changed only through a revision, which names itself.
+    IF published = 'published' AND NEW.revision_id IS NULL THEN
+        RAISE EXCEPTION 'a published order cannot be overridden; withdraw it first' USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+    IF NEW.evidence_page IS NOT NULL AND NEW.evidence_page > pages THEN
+        RAISE EXCEPTION 'page % is beyond the document (% pages)', NEW.evidence_page, pages USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER review_overrides_check BEFORE INSERT ON review_overrides
+    FOR EACH ROW EXECUTE FUNCTION te_override_check();
+CREATE TRIGGER review_overrides_no_update BEFORE UPDATE ON review_overrides
+    FOR EACH ROW EXECUTE FUNCTION te_raise_immutable('review_overrides is append-only');
+CREATE TRIGGER review_overrides_no_delete BEFORE DELETE ON review_overrides
+    FOR EACH ROW EXECUTE FUNCTION te_raise_immutable('review_overrides is append-only');
 
 -- ---------------------------------------------------------------------------
 -- Attach the guards to every fact table

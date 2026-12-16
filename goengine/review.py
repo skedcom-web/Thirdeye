@@ -361,6 +361,12 @@ def approve(
         )
     reason = (reason or "").strip() or None
     warning_codes = [w["code"] for w in ready["warnings"]]
+    passed = ready.get("overridden") or []
+    if passed and not (acknowledged and reason):
+        raise ReviewError(
+            "This record is a human exception: " + ", ".join(dict.fromkeys(b["code"] for b in passed))
+            + " were passed by an override. Confirm that you accept the exception and give a reason."
+        )
     if warning_codes and not (acknowledged and reason):
         raise ReviewError(
             "This record has warnings (" + ", ".join(warning_codes)
@@ -388,7 +394,9 @@ def approve(
             "note": note,
             "readiness": ready["level"],
             "warnings_acknowledged": warning_codes or None,
-            "reason": reason if warning_codes else None,
+            "overridden_blockers": [b["code"] for b in passed] or None,
+            "override_ids": sorted({b["override_id"] for b in passed}) or None,
+            "reason": reason if (warning_codes or passed) else None,
             "assessor_version": assessment.ASSESSOR_VERSION,
             **decided_values(conn, record_id),
         },
