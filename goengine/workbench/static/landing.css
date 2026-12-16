@@ -169,6 +169,11 @@ body.lp h1, body.lp h2, body.lp h3 { font-family: "Segoe UI Variable Display", v
 .lp .site-header nav > a.nav-link:hover::after, .lp .site-header nav > a[aria-current]::after { transform: scaleX(1); }
 .lp .site-header nav { justify-content: center; gap: 26px; }
 .lp .header-icon, .lp .nav-toggle { color: var(--lp-ink); }
+.lp .header-who { color: var(--lp-ink); }
+.lp .who-label { color: var(--lp-sub); }
+@media (max-width: 1179px) {
+  .lp .site-header.has-who.nav-open nav { height: calc(100vh - 100px); height: calc(100dvh - 100px); max-height: none; }
+}
 .lp .theme-pill { background: var(--lp-surface); border: 1px solid var(--lp-surface-line); padding: 4px; }
 .lp .theme-pill button { color: var(--lp-ink); min-height: 36px; }
 .lp .theme-pill button[aria-pressed="true"] { color: #fff; background: linear-gradient(120deg, #5a22d8, #9a2ce8); box-shadow: 0 4px 14px rgba(124, 50, 240, .5); }

@@ -266,3 +266,49 @@ def test_save_and_delete_search(client, conn):
     dash_after = client.get("/dashboard").text
     assert "Health GOs" not in dash_after
     assert "No saved searches yet" in dash_after
+
+
+# ---------------------------------------------------------------------------
+# The header says who is signed in (BP10 G6 readiness)
+# ---------------------------------------------------------------------------
+_HEADER_PAGES = ("/", "/my-area", "/orders", "/districts", "/timeline", "/taluks", "/villages", "/dashboard")
+
+
+def _header(client, path):
+    page = client.get(path).text
+    return page[page.index('<header class="site-header'):page.index("</header>")]
+
+
+def test_header_names_the_signed_in_citizen_and_nothing_else_about_them(client):
+    _register(client, full_name="Meena Example")
+    for path in _HEADER_PAGES:
+        header = _header(client, path)
+        assert '<strong class="who-name">Meena Example</strong>' in header, path
+        assert "citizen@example.com" not in header and "9876543210" not in header, path
+        assert 'action="/citizen/logout"' in header, path
+
+
+def test_header_name_is_escaped_and_falls_back_to_the_email(client, conn):
+    _register(client, full_name="<b>Meena</b>")
+    assert "&lt;b&gt;Meena&lt;/b&gt;" in _header(client, "/orders")
+    conn.execute("UPDATE citizen_users SET full_name = '  '")
+    conn.commit()
+    assert '<strong class="who-name">citizen@example.com</strong>' in _header(client, "/orders")
+
+
+def test_header_shows_no_identity_to_a_visitor_or_after_logout(client):
+    for path in _HEADER_PAGES[:-1]:
+        assert "header-who" not in _header(client, path), path
+    _register(client, full_name="Meena Example")
+    client.post("/citizen/logout")
+    for path in _HEADER_PAGES[:-1]:
+        header = _header(client, path)
+        assert "Meena Example" not in header and "header-who" not in header, path
+
+
+def test_header_on_an_order_page_names_the_citizen(client, conn):
+    record_id = _record_ids(conn)[0]
+    approve_and_publish(conn, record_id)
+    conn.commit()
+    _register(client, full_name="Meena Example")
+    assert '<strong class="who-name">Meena Example</strong>' in _header(client, f"/orders/{record_id}")

@@ -94,8 +94,11 @@
    landing page passes `art` (_landing_art.html) for its richer version: the
    eye mark with tagline and menu icons, and no note strip below. #}
 {% macro public_header(current_user=none, current_citizen=none, art=none) %}
+{# Who is signed in: the name on the citizen's own account, else its email.
+   Nothing else about the account goes into the header. #}
+{% set who = ((current_citizen.full_name or '')|trim or current_citizen.email) if current_citizen else none %}
 <a class="skip-link" href="#main">Skip to content</a>
-<header class="site-header" id="top">
+<header class="site-header{% if who %} has-who{% endif %}" id="top">
   {% if art %}<a class="brand" href="/">{{ art.eye_mark(46) }}<span>Third Eye<small>The Citizen's Third Eye</small></span></a>
   {% else %}<a class="brand" href="/">{{ mark(28, 'headMark') }} Third Eye</a>{% endif %}
   <a class="header-icon" href="/orders#f-q" aria-label="Search Government Orders">
@@ -126,6 +129,9 @@
       {% endif %}
     </div>
   </nav>
+  {% if who %}
+  <p class="header-who"><span class="who-label">Signed in as</span> <strong class="who-name">{{ who }}</strong></p>
+  {% endif %}
 </header>
 {% if not art and not current_user and not current_citizen %}
 <p class="citizen-banner" role="note">

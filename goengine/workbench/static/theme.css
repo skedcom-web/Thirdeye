@@ -416,6 +416,16 @@ a.btn-secondary.btn-nav-cta { background: var(--bg-elevated); border: 1px solid 
   .site-header.nav-open .header-end > a, .site-header.nav-open .header-end > form { flex: 1; justify-content: center; text-align: center; min-height: 44px; }
   .site-header.nav-open .header-end form button { width: 100%; justify-content: center; }
 }
+/* The signed-in citizen's name has its own slim line under the header bar, so
+   it never competes with the links or buttons for room, on any screen. A long
+   name or email wraps: it is never cut off. */
+.site-header.has-who { flex-wrap: wrap; row-gap: 0; }
+.header-who { flex-basis: 100%; margin: 2px 0 0; text-align: right; color: var(--ink); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+.who-label { color: var(--muted); }
+@media (max-width: 1179px) {
+  /* The name line makes the header taller, so the open menu must be shorter. */
+  .site-header.has-who.nav-open nav { max-height: calc(100vh - 100px); max-height: calc(100dvh - 100px); }
+}
 @media (prefers-reduced-motion: no-preference) {
   .site-header.nav-open nav { animation: nav-drop-in .18s ease; }
 }
