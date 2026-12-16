@@ -1501,8 +1501,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ops_republish.RepublishPermissionError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
-        except ops_republish.RepublishError as exc:
-            return _record_error_redirect(record_id, str(exc))
+        except (ops_republish.RepublishError, review.ReviewError) as exc:
+            # The approval is all or nothing (BP10 H2): nothing was changed.
+            return _record_error_redirect(record_id, f"The revision was not applied and nothing was changed. {exc}")
         return RedirectResponse(f"/records/{record_id}", status_code=303)
 
     @app.post("/records/{record_id}/revisions/{revision_id}/reject")

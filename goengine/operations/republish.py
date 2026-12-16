@@ -26,6 +26,7 @@ import sqlite3
 from .. import audit, repository, review
 from ..config import Settings
 from ..db import utcnow
+from ..transactions import atomic
 
 EDITABLE_FIELDS = ("subject", "budget", "district", "scheme_name")
 
@@ -86,6 +87,7 @@ def request_revision(
         {"field_name": name, "old_value": _current_value(conn, record_id, name), "new_value": new_value}
         for name, new_value in changes.items()
     ]
+    _validate_changes(conn, record_id, change_list)
 
     version = int(record["current_version"]) + 1
     now = utcnow()
@@ -118,6 +120,40 @@ def submit_for_review(conn: sqlite3.Connection, revision_id: int, *, editor: str
     )
 
 
+def _validate_changes(conn: sqlite3.Connection, record_id: int, changes: list[dict]) -> None:
+    """Every proposed change is checked before any is applied. A change that
+    could not be applied is refused here, with the reason, rather than half way
+    through."""
+    seen: set[str] = set()
+    for change in changes:
+        name = change.get("field_name")
+        if name not in EDITABLE_FIELDS:
+            raise RepublishError(f"{name!r} is not editable via republish")
+        if name in seen:
+            raise RepublishError(f"{name} appears twice in this revision")
+        seen.add(name)
+        value = change.get("new_value")
+        if not isinstance(value, str) or not value.strip():
+            raise RepublishError(f"the new {name} is empty")
+        if name == "budget":
+            try:
+                float(value.replace(",", "").strip())
+            except ValueError:
+                raise RepublishError(f"the new budget {value!r} is not a number") from None
+        if _current_value(conn, record_id, name) is None:
+            raise RepublishError(
+                f"{name} was never read from this order, so a revision cannot add it without a source page; "
+                "re-open the record and correct it there"
+            )
+
+
+def _lock_revision(conn: sqlite3.Connection, revision_id: int) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM go_record_revisions WHERE id = ? FOR UPDATE", (revision_id,)).fetchone()
+    if row is None:
+        raise LookupError(f"no revision with id {revision_id}")
+    return row
+
+
 def approve_revision(
     conn: sqlite3.Connection, revision_id: int, settings: Settings, *, reviewer: str, can_publish: bool = False
 ) -> None:
@@ -126,73 +162,78 @@ def approve_revision(
     -- then bumps go_records.current_version. Never calls go_identity's
     compute_identity() (correct_field() only does that for go_number/go_date,
     which this workflow never touches), so the permanent URL is provably
-    unchanged by this function, not just by convention."""
-    revision = _get_revision(conn, revision_id)
-    if revision["status"] not in (STATUS_DRAFT, STATUS_PENDING_REVIEW):
-        raise RepublishError(f"revision {revision_id} is {revision['status']}, not pending")
-    if not reviewer:
-        raise RepublishError("a reviewer identity is required to approve")
-    if reviewer == revision["requested_by"]:
-        raise RepublishError("the requester cannot approve their own revision -- review approval is required")
+    unchanged by this function, not just by convention.
 
-    record_id = int(revision["record_id"])
-    record = conn.execute(
-        """
-        SELECT r.*, s.department AS department
-          FROM go_records r JOIN sources s ON s.id = r.source_id
-         WHERE r.id = ?
-        """,
-        (record_id,),
-    ).fetchone()
-    if record is None:
-        raise LookupError(f"no GO record with id {record_id}")
-    if record["status"] != review.STATUS_APPROVED:
-        raise RepublishError("this record was re-opened; approve it again before applying a revision")
-    if record["publication_status"] not in ("published", "withdrawn"):
-        raise RepublishError("only a published or withdrawn order can be revised; re-open this record instead")
-    # A withdrawn order has been public once, so it counts as published here.
-    if record["publication_status"] in ("published", "withdrawn") and not can_publish:
-        raise RepublishPermissionError("approving a revision of a published order needs publish permission")
+    BP10 G4b (H2): all or nothing. The revision and its record are locked, every
+    change is checked before the first is applied, and the corrections, the
+    version, the revision's status and the audit entry are one transaction: if
+    anything fails, nothing was changed."""
+    with atomic(conn):
+        revision = _lock_revision(conn, revision_id)
+        if revision["status"] not in (STATUS_DRAFT, STATUS_PENDING_REVIEW):
+            raise RepublishError(f"revision {revision_id} is {revision['status']}, not pending")
+        if not reviewer:
+            raise RepublishError("a reviewer identity is required to approve")
+        if reviewer == revision["requested_by"]:
+            raise RepublishError("the requester cannot approve their own revision -- review approval is required")
 
-    # Guardrails (Initiative 7): re-checked at approval time, not just when
-    # the revision was first requested -- source availability in particular
-    # can change in between. go_number_numeric/go_year (not the raw text
-    # column) are only ever non-null when go_identity.py's parsing actually
-    # succeeded, so this checks "present and valid", not just "present".
-    if record["go_number_numeric"] is None:
-        raise RepublishError("cannot republish without a GO number")
-    if record["go_year"] is None:
-        raise RepublishError("cannot republish without a GO date")
-    if not record["department"]:
-        raise RepublishError("cannot republish without a department")
-    if not repository.is_available(settings, conn, int(record["document_id"])):
-        raise RepublishError("cannot republish without the source PDF")
+        record_id = int(revision["record_id"])
+        conn.execute("SELECT id FROM go_records WHERE id = ? FOR UPDATE", (record_id,)).fetchone()
+        record = conn.execute(
+            """
+            SELECT r.*, s.department AS department
+              FROM go_records r JOIN sources s ON s.id = r.source_id
+             WHERE r.id = ?
+            """,
+            (record_id,),
+        ).fetchone()
+        if record is None:
+            raise LookupError(f"no GO record with id {record_id}")
+        if record["status"] != review.STATUS_APPROVED:
+            raise RepublishError("this record was re-opened; approve it again before applying a revision")
+        if record["publication_status"] not in ("published", "withdrawn"):
+            raise RepublishError("only a published or withdrawn order can be revised; re-open this record instead")
+        # A withdrawn order has been public once, so it counts as published here.
+        if record["publication_status"] in ("published", "withdrawn") and not can_publish:
+            raise RepublishPermissionError("approving a revision of a published order needs publish permission")
 
-    changes = json.loads(revision["changes"])
-    for change in changes:
-        field_name = change["field_name"]
-        if field_name not in EDITABLE_FIELDS:
-            raise RepublishError(f"{field_name!r} is not editable via republish")
-        review.correct_field(
-            conn, record_id, field_name, change["new_value"],
-            reviewer=reviewer, note=f"Republish: {revision['reason']}", from_revision=True,
+        # Guardrails (Initiative 7): re-checked at approval time, not just when
+        # the revision was first requested -- source availability in particular
+        # can change in between. go_number_numeric/go_year (not the raw text
+        # column) are only ever non-null when go_identity.py's parsing actually
+        # succeeded, so this checks "present and valid", not just "present".
+        if record["go_number_numeric"] is None:
+            raise RepublishError("cannot republish without a GO number")
+        if record["go_year"] is None:
+            raise RepublishError("cannot republish without a GO date")
+        if not record["department"]:
+            raise RepublishError("cannot republish without a department")
+        if not repository.is_available(settings, conn, int(record["document_id"])):
+            raise RepublishError("cannot republish without the source PDF")
+
+        changes = json.loads(revision["changes"])
+        _validate_changes(conn, record_id, changes)
+        for change in changes:
+            review.correct_field(
+                conn, record_id, change["field_name"], change["new_value"],
+                reviewer=reviewer, note=f"Republish: {revision['reason']}", from_revision=True,
+            )
+
+        now = utcnow()
+        conn.execute("UPDATE go_records SET current_version = ? WHERE id = ?", (int(revision["version"]), record_id))
+        conn.execute(
+            """
+            UPDATE go_record_revisions
+               SET status = ?, reviewed_by = ?, reviewed_at = ?, republished_at = ?
+             WHERE id = ?
+            """,
+            (STATUS_REPUBLISHED, reviewer, now, now, revision_id),
         )
-
-    now = utcnow()
-    conn.execute("UPDATE go_records SET current_version = ? WHERE id = ?", (int(revision["version"]), record_id))
-    conn.execute(
-        """
-        UPDATE go_record_revisions
-           SET status = ?, reviewed_by = ?, reviewed_at = ?, republished_at = ?
-         WHERE id = ?
-        """,
-        (STATUS_REPUBLISHED, reviewer, now, now, revision_id),
-    )
-    audit.record(
-        conn, action="record.republished", entity_type="go_record", entity_id=record_id,
-        actor=reviewer, detail={"revision_id": revision_id, "version": int(revision["version"]), "changes": changes,
-                                **review.decided_values(conn, record_id)},
-    )
+        audit.record(
+            conn, action="record.republished", entity_type="go_record", entity_id=record_id,
+            actor=reviewer, detail={"revision_id": revision_id, "version": int(revision["version"]), "changes": changes,
+                                    **review.decided_values(conn, record_id)},
+        )
 
 
 def reject_revision(conn: sqlite3.Connection, revision_id: int, *, reviewer: str, reason: str) -> None:
