@@ -1,4 +1,5 @@
-"""Human review of facts (BP10 design 4.2 and 5): confirm, correct, reject, add.
+"""Human review of facts (BP10 design 4.2 and 5): confirm, correct, reject,
+unresolved, add.
 
 Software proposals live in the fact tables and are never changed. A decision is
 a new row in `fact_reviews` that keeps who, when, the page, the words, the
@@ -130,7 +131,8 @@ def _record(conn, row: dict, decision: str, reviewer: str, *, corrected: dict | 
          json.dumps(corrected, ensure_ascii=False) if corrected is not None else None, page, quote, reviewer, utcnow(),
          (note or "").strip() or None, seen))
     audit.record(
-        conn, action={"CONFIRMED": "fact.confirmed", "CORRECTED": "fact.corrected", "REJECTED": "fact.rejected"}[decision],
+        conn, action={"CONFIRMED": "fact.confirmed", "CORRECTED": "fact.corrected", "REJECTED": "fact.rejected",
+                      "UNRESOLVED": "fact.unresolved"}[decision],
         entity_type="go_record", entity_id=int(row["record_id"]), actor=reviewer, field_name=row["_table"],
         before_value=seen, after_value=json.dumps(corrected, ensure_ascii=False) if corrected else decision,
         detail={"fact_table": row["_table"], "fact_id": int(row["id"]), "review_id": int(cur.lastrowid),
@@ -163,6 +165,10 @@ def _decide(conn, record_id, table, fact_id, reviewer, decision, *, changes=None
             if not (note or "").strip():
                 raise FactReviewError("Give the reason for rejecting it.")
             page, quote = None, None
+        elif decision == "UNRESOLVED":
+            if not (note or "").strip():
+                raise FactReviewError("Say why it cannot be decided yet.")
+            page, quote = None, None
         else:
             page, quote = None, None
         return _record(conn, row, decision, reviewer.strip(), corrected=corrected, page=page, quote=quote, note=note)
@@ -180,6 +186,11 @@ def correct(conn, record_id: int, table: str, fact_id: int, *, reviewer: str, ch
 
 def reject(conn, record_id: int, table: str, fact_id: int, *, reviewer: str, note: str) -> int:
     return _decide(conn, record_id, table, fact_id, reviewer, "REJECTED", note=note)
+
+
+def unresolved(conn, record_id: int, table: str, fact_id: int, *, reviewer: str, note: str) -> int:
+    """A person looked and cannot decide yet. The fact stays outstanding."""
+    return _decide(conn, record_id, table, fact_id, reviewer, "UNRESOLVED", note=note)
 
 
 _REQUIRED = {

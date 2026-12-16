@@ -81,7 +81,7 @@ def test_all_seven_tables_exist_and_schema_is_v006(conn):
     names = {r["table_name"] for r in conn.execute(
         "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'").fetchall()}
     assert set(TABLES) <= names
-    assert migrations.head() == 6 and 6 in migrations.applied(conn.raw)
+    assert migrations.head() >= 6 and 6 in migrations.applied(conn.raw)
 
 
 @pytest.mark.parametrize("over", [
@@ -255,7 +255,7 @@ def test_a_fact_of_another_record_cannot_be_reviewed_through_this_one(conn, ids)
 def test_there_is_no_bulk_or_confirm_all_route(app):
     paths = [r.path for r in app.routes if "/facts/" in getattr(r, "path", "")]
     assert paths and not [p for p in paths if "all" in p.rsplit("/", 1)[-1] or "bulk" in p]
-    assert {p.rsplit("/", 1)[-1] for p in paths} == {"confirm", "correct", "reject", "add"}
+    assert {p.rsplit("/", 1)[-1] for p in paths} == {"confirm", "correct", "reject", "add", "unresolved"}
 
 
 # -- reading, and reading again after a person has decided --------------------

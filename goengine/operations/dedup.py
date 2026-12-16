@@ -50,7 +50,7 @@ _ACTION_REASONS = {
     "revision.rejected": _REVISION, "record.escalated": _ESCALATED, "record.escalation_resolved": _ESCALATED,
     "record.reprocess_requested": "Someone asked for it to be reprocessed",
     "fact.confirmed": _FACT_REVIEWED, "fact.corrected": _FACT_REVIEWED, "fact.rejected": _FACT_REVIEWED,
-    "fact.added": _FACT_REVIEWED, "record.blockers_overridden": _OVERRIDDEN,
+    "fact.unresolved": _FACT_REVIEWED, "fact.added": _FACT_REVIEWED, "record.blockers_overridden": _OVERRIDDEN,
 }
 
 

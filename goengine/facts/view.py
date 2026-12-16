@@ -16,10 +16,13 @@ from ..extraction.finance import join_continued
 from .review import FIELDS, SECTIONS, SHOWN
 
 ORDER = ("procurement_references", "go_amount_facts", "go_cost_lines", "go_parties", "go_places")
-STATES = ("unreviewed", "confirmed", "corrected", "rejected")
-_STATE_OF = {"CONFIRMED": "confirmed", "CORRECTED": "corrected", "REJECTED": "rejected"}
+STATES = ("unreviewed", "unresolved", "confirmed", "corrected", "rejected")
+OUTSTANDING = ("unreviewed", "unresolved")  # still waiting for a decision
+_STATE_OF = {"CONFIRMED": "confirmed", "CORRECTED": "corrected", "REJECTED": "rejected",
+             "UNRESOLVED": "unresolved"}
 STATE_WORDS = {"unreviewed": "Machine extracted, unreviewed", "confirmed": "Human confirmed",
-               "corrected": "Human corrected", "rejected": "Human rejected"}
+               "corrected": "Human corrected", "rejected": "Human rejected",
+               "unresolved": "Unresolved, needs judgement"}
 
 ROLE_WORDS = {
     "SANCTIONING_DEPARTMENT": "Issuing department", "PROJECT_BODY": "Project", "BUYER": "Named as buying body",
@@ -139,7 +142,8 @@ def staff(conn: sqlite3.Connection, record_id: int) -> dict:
                 kind = x["effective"]["value"]["amount_type"]
                 if x["state"] != "rejected" and len(values.get(kind, ())) > 1:
                     x["warnings"].append(f"This order has {len(values[kind])} different amounts of this kind.")
-        out[table] = {"title": SECTIONS[table], "rows": rows, "waiting": sum(1 for x in rows if x["state"] == "unreviewed"),
+        out[table] = {"title": SECTIONS[table], "rows": rows, "waiting": sum(1 for x in rows if x["state"] in OUTSTANDING),
+                      "unresolved": sum(1 for x in rows if x["state"] == "unresolved"),
                       "fields": list(FIELDS[table])}
     return out
 
@@ -189,11 +193,13 @@ def public(conn: sqlite3.Connection, record_id: int) -> dict:
 
 
 def summary(sections: dict) -> dict:
-    """Review progress of one record: how many facts are in each state."""
+    """Review progress of one record: how many facts are in each state. An
+    unresolved fact is still outstanding, not reviewed."""
     counts = {state: 0 for state in STATES}
     for section in sections.values():
         for x in section["rows"]:
             counts[x["state"]] += 1
     counts["total"] = sum(counts[s] for s in STATES)
-    counts["reviewed"] = counts["total"] - counts["unreviewed"]
+    counts["outstanding"] = sum(counts[s] for s in OUTSTANDING)
+    counts["reviewed"] = counts["total"] - counts["outstanding"]
     return counts

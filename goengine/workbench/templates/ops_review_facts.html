@@ -15,17 +15,19 @@
 <div class="panel" style="margin-bottom:16px;">
   <p style="margin:0 0 6px;"><strong>{{ overall.reviewed }} of {{ overall.total }}</strong> facts reviewed:
     {{ overall.confirmed }} confirmed, {{ overall.corrected }} corrected, {{ overall.rejected }} rejected,
-    {{ overall.unreviewed }} unreviewed.</p>
+    {{ overall.unreviewed }} unreviewed, {{ overall.unresolved }} unresolved.
+    <strong>{{ overall.outstanding }}</strong> to review.</p>
   <progress value="{{ overall.reviewed }}" max="{{ overall.total or 1 }}" aria-label="Facts reviewed" style="width:100%;"></progress>
   <details {% if not query %}open{% endif %}><summary>Progress by order</summary>
   <div style="overflow-x:auto;">
   <table>
-    <thead><tr><th>Order</th><th>Reviewed</th><th>Readiness</th><th>State</th><th>Publication</th></tr></thead>
+    <thead><tr><th>Order</th><th>Reviewed</th><th>Unresolved</th><th>Readiness</th><th>State</th><th>Publication</th></tr></thead>
     <tbody>
     {% for o in orders %}
     <tr>
       <td><a href="/ops/review/facts?record={{ o.id }}">{{ o.canonical_go_id or ('Record ' ~ o.id) }}</a></td>
       <td>{{ o.progress.reviewed }} of {{ o.progress.total }}</td>
+      <td>{{ o.progress.unresolved }}</td>
       <td>{{ o.readiness }}</td><td>{{ o.status }}</td><td>{{ o.publication_status }}</td>
     </tr>
     {% endfor %}

@@ -135,15 +135,17 @@ def read_record(conn: sqlite3.Connection, record_id: int, *, actor: str = SYSTEM
 
 
 def waiting_counts(conn: sqlite3.Connection, record_ids: list[int]) -> dict[int, int]:
-    """Unreviewed facts per record (a fact with no decision at all)."""
+    """Outstanding facts per record: no decision yet, or the latest one is
+    UNRESOLVED."""
     if not record_ids:
         return {}
     marks = ", ".join("?" for _ in record_ids)
     out = {i: 0 for i in record_ids}
     for table in TABLES:
         for r in conn.execute(
-                f"SELECT t.record_id, COUNT(*) AS n FROM {table} t WHERE t.record_id IN ({marks}) AND NOT EXISTS "
-                "(SELECT 1 FROM fact_reviews f WHERE f.fact_table = ? AND f.fact_id = t.id) GROUP BY t.record_id",
+                f"SELECT t.record_id, COUNT(*) AS n FROM {table} t WHERE t.record_id IN ({marks}) AND COALESCE("
+                "(SELECT f.decision FROM fact_reviews f WHERE f.fact_table = ? AND f.fact_id = t.id"
+                " ORDER BY f.id DESC LIMIT 1), 'UNRESOLVED') = 'UNRESOLVED' GROUP BY t.record_id",
                 [*record_ids, table]).fetchall():
             out[int(r["record_id"])] += int(r["n"])
     return out

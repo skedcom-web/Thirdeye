@@ -1,8 +1,9 @@
 {# BP10 G3c: the facts read from this order, for a person to confirm, correct, reject or add. #}
 {% set can_act = can_review and not locked and record.status != 'rejected' %}
 <div class="panel" id="facts-panel">
-  <h2>Facts read from this order{% if facts_waiting %} <span class="pill warn">{{ facts_waiting }} to review</span>{% endif %}</h2>
+  <h2>Facts read from this order{% if facts_waiting %} <span class="pill warn">{{ facts_waiting }} to review{% set u = facts.values()|sum(attribute='unresolved') %}{% if u %} ({{ u }} unresolved){% endif %}</span>{% endif %}</h2>
   <p class="muted">The software proposes; a person decides. Each row shows what the software read, how sure it was, and your decision apart.
+    A fact you cannot decide can be marked unresolved; it stays on the list to review.
     Only facts confirmed or corrected here can appear on the public page, and only after the order is published.
     A name in an order does not mean a contract, award or payment.
     <a href="/ops/review/facts?record={{ record.record_id }}">Filter this order's facts</a>.
@@ -12,7 +13,7 @@
 
   {% for table, section in facts.items() %}
   <details id="facts-{{ table }}" class="fact-section" {% if section.waiting %}open{% endif %}>
-    <summary><strong>{{ section.title }}</strong> <span class="muted">({{ section.rows|length }}{% if section.waiting %}, {{ section.waiting }} to review{% endif %})</span></summary>
+    <summary><strong>{{ section.title }}</strong> <span class="muted">({{ section.rows|length }}{% if section.waiting %}, {{ section.waiting }} to review{% endif %}{% if section.unresolved %}, {{ section.unresolved }} unresolved{% endif %})</span></summary>
     {% if section.rows %}
     <table class="fact-table">
       <thead><tr><th>What the software read</th><th>Evidence</th><th>Decision</th>{% if can_act %}<th>Action</th>{% endif %}</tr></thead>
@@ -52,7 +53,7 @@
         <td>
           {% if x.state == 'unreviewed' %}<span class="pill warn" style="white-space:normal;">{{ x.state_words }}</span>
           {% else %}
-            <span class="pill {{ 'ok' if x.state != 'rejected' else 'bad' }}">{{ x.state_words }}</span>
+            <span class="pill {{ 'bad' if x.state == 'rejected' else 'warn' if x.state == 'unresolved' else 'ok' }}" style="white-space:normal;">{{ x.state_words }}</span>
             <div class="muted" style="font-size:12px;">{{ x.decision.reviewer }} &middot; {{ x.decision.reviewed_at[:16].replace('T', ' ') }}</div>
             {% if x.state == 'corrected' %}<div style="font-size:12px;">now: {% for k, v in x.decision.corrected.items() %}<strong>{{ v }}</strong>{% if not loop.last %}, {% endif %}{% endfor %}<br>{{ page_link(x.decision.page_number) }}: &ldquo;{{ x.decision.quote }}&rdquo;</div>{% endif %}
             {% if x.decision.note %}<div class="muted" style="font-size:12px;">reason: {{ x.decision.note }}</div>{% endif %}
@@ -72,6 +73,12 @@
               <input type="text" name="quote" placeholder="the words that say so" aria-label="Words from the order" required>
               <input type="text" name="note" placeholder="why it was wrong (required)" aria-label="Reason" required>
               <button type="submit">Save correction</button>
+            </form>
+          </details>
+          <details><summary class="muted" style="font-size:12px;cursor:pointer;">Unresolved&hellip;</summary>
+            <form method="post" action="/records/{{ record.record_id }}/facts/{{ table }}/{{ f.id }}/unresolved" style="display:flex;gap:4px;">
+              <input type="text" name="note" placeholder="why it cannot be decided (required)" aria-label="Reason it cannot be decided" required>
+              <button type="submit" class="ghost">Mark unresolved</button>
             </form>
           </details>
           <details><summary class="muted" style="font-size:12px;cursor:pointer;">Reject&hellip;</summary>

@@ -1199,6 +1199,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return _fact_action(record_id, table, lambda: fact_review.reject(
             conn, record_id, table, fact_id, reviewer=current_user.username, note=note), fact_id)
 
+    @app.post("/records/{record_id}/facts/{table}/{fact_id}/unresolved")
+    def post_fact_unresolved(record_id: int, table: str, fact_id: int, conn: Conn, current_user: RequireReview,
+                             note: Annotated[str, Form()] = ""):
+        return _fact_action(record_id, table, lambda: fact_review.unresolved(
+            conn, record_id, table, fact_id, reviewer=current_user.username, note=note), fact_id)
+
     @app.post("/records/{record_id}/facts/{table}/add")
     async def post_fact_add(record_id: int, table: str, request: Request, conn: Conn, current_user: RequireReview):
         form = await request.form()
@@ -1246,7 +1252,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "total": len(found), "page": page, "pages": pages, "filters": filters,
             "query": urlencode({k: v for k, v in filters.items() if v}), "categories": fact_review.SECTIONS,
             "state_words": facts_view.STATE_WORDS,
-            "overall": {k: sum(o["progress"][k] for o in orders) for k in (*facts_view.STATES, "total", "reviewed")},
+            "overall": {k: sum(o["progress"][k] for o in orders)
+                        for k in (*facts_view.STATES, "total", "reviewed", "outstanding")},
         })
 
     # -----------------------------------------------------------------------
