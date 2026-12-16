@@ -202,7 +202,7 @@ def test_revision_needs_a_publisher_who_did_not_request_it(app, conn, ids):
     assert "needs someone who can publish" in other_reviewer.get(f"/records/{record_id}").text
 
     assert url in _posts(publisher, f"/records/{record_id}")
-    assert publisher.post(url, follow_redirects=False).status_code == 303
+    assert publisher.post(url, follow_redirects=False, data={"acknowledge": "1", "reason": "checked"}).status_code == 303
     assert _subject(conn, record_id) == "Corrected"
     actions = _actions(conn, record_id)
     assert ("revision.requested", "rita") in actions and ("record.republished", "pria") in actions
@@ -222,11 +222,17 @@ def test_a_publisher_cannot_approve_their_own_revision(app, conn, ids):
 def test_withdrawn_and_unpublished_orders(conn, ids, settings):
     withdrawn, unpublished = ids[0], ids[1]
     approve_and_publish(conn, withdrawn)
+    draft = _request_revision(conn, withdrawn, "a")
     record_publication.withdraw(conn, withdrawn, actor="admin", reason="check")
     with pytest.raises(republish.RepublishPermissionError):
-        republish.approve_revision(conn, _request_revision(conn, withdrawn, "a"), settings, reviewer="b")
+        republish.approve_revision(conn, draft, settings, reviewer="b")
+    # BP10 G4b (H3): a withdrawn order is re-opened and approved again, not revised
+    with pytest.raises(republish.RepublishError, match="fresh approval"):
+        republish.approve_revision(conn, draft, settings, reviewer="b", can_publish=True, acknowledged=True, reason="checked")
+    with pytest.raises(republish.RepublishError, match="fresh approval"):
+        _request_revision(conn, withdrawn, "a")
     _approve(conn, unpublished)
-    with pytest.raises(republish.RepublishError, match="published or withdrawn"):
+    with pytest.raises(republish.RepublishError, match="only a published order"):
         _request_revision(conn, unpublished, "a")
 
 
@@ -236,7 +242,7 @@ def test_a_revision_cannot_change_a_reopened_record(conn, ids, settings):
     record_publication.withdraw(conn, ids[0], actor="admin", reason="x")
     record_publication.reopen_record(conn, ids[0], actor="admin", reason="x")
     with pytest.raises(republish.RepublishError, match="re-opened"):
-        republish.approve_revision(conn, revision, settings, reviewer="b", can_publish=True)
+        republish.approve_revision(conn, revision, settings, reviewer="b", can_publish=True, acknowledged=True, reason="checked")
 
 
 # -- roles -------------------------------------------------------------------

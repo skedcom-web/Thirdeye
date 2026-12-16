@@ -115,7 +115,8 @@ def test_an_approved_revision_still_changes_a_published_order(client, conn, publ
     with pytest.raises(republish.RepublishError, match="own revision"):
         republish.approve_revision(conn, revision, settings, reviewer="first")
     assert public.get(conn, published).amount != 12345.0
-    response = client.post(f"/records/{published}/revisions/{revision}/approve", follow_redirects=False)
+    response = client.post(f"/records/{published}/revisions/{revision}/approve", follow_redirects=False,
+                           data={"acknowledge": "1", "reason": "checked"})
     assert response.status_code == 303 and "error" not in response.headers["location"]
     assert public.get(conn, published).amount == 12345.0
 

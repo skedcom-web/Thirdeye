@@ -194,15 +194,15 @@ def test_the_published_page_is_still_served_at_its_address_after_reapproval(conn
 
 def test_revisions_are_only_for_public_history(app, conn, ids, settings):
     review.approve(conn, ids[0], reviewer="x", **ACK)
-    with pytest.raises(republish.RepublishError, match="published or withdrawn"):
+    with pytest.raises(republish.RepublishError, match="only a published order"):
         republish.request_revision(conn, ids[0], editor="a", changes={"subject": "y"}, reason="r")
     page = client_for(app, conn, auth.ROLE_REVIEWER).get(f"/records/{ids[0]}").text
     assert f'action="/records/{ids[0]}/revisions"' not in page
     decide(conn, ids[1], "published")
     revision = republish.request_revision(conn, ids[1], editor="a", changes={"subject": "y"}, reason="r")
     with pytest.raises(republish.RepublishError, match="own revision"):
-        republish.approve_revision(conn, revision, settings, reviewer="a", can_publish=True)
-    republish.approve_revision(conn, revision, settings, reviewer="b", can_publish=True)
+        republish.approve_revision(conn, revision, settings, reviewer="a", can_publish=True, acknowledged=True, reason="checked")
+    republish.approve_revision(conn, revision, settings, reviewer="b", can_publish=True, acknowledged=True, reason="checked")
     entry = [e for e in audit.trail(conn, entity_type="go_record", entity_id=ids[1])
              if e.action == "record.republished"][0]
     assert entry.detail["fields"]["subject"]["value"] == "y"

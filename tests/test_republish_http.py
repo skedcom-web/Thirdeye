@@ -101,6 +101,7 @@ def test_approve_by_a_different_reviewer_republishes(conn, settings, fetcher, so
 
     approve = reviewer_client.post(
         f"/records/{record_id}/revisions/{revision_id}/approve", follow_redirects=False,
+        data={"acknowledge": "1", "reason": "checked against the order"},
     )
     assert approve.status_code == 303
     assert "error=" not in approve.headers["location"]

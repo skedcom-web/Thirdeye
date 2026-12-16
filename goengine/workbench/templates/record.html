@@ -562,7 +562,31 @@
           {% if pub_row.publication_status in ('published', 'withdrawn') and not can_publish %}
           <span class="muted" style="font-size:11px;">needs someone who can publish to approve</span>
           {% elif rev.requested_by != current_user.username %}
-          <form method="post" action="/records/{{ record.record_id }}/revisions/{{ rev.id }}/approve">
+          {% set pv = revision_previews.get(rev.id) %}
+          <form method="post" action="/records/{{ record.record_id }}/revisions/{{ rev.id }}/approve" id="revision-approve-{{ rev.id }}" style="max-width:460px;">
+            {% if pv and pv.error %}
+            <p><span class="pill bad">Cannot be applied</span> {{ pv.error }}</p>
+            {% elif pv %}
+            <p class="muted" style="margin:0 0 6px;">With this revision the order would be: <span class="pill {{ 'ok' if pv.level == 'ready' else ('bad' if pv.level == 'blocked' else 'warn') }}">{{ pv.label }}</span></p>
+            {% if pv.blockers %}
+            <ul>{% for b in pv.blockers %}<li><span class="mono">{{ b.code }}</span> {{ b.message }}</li>{% endfor %}</ul>
+            {% if can_override %}
+            <details><summary>Override blockers for this revision</summary>
+              <p class="muted">A human exception, not a correction; it is recorded with your reason.</p>
+              {% for b in pv.blockers %}<label style="display:block;"><input type="checkbox" name="override_blocker" value="{{ b.code }}|{{ b.field or '' }}"> <span class="mono">{{ b.code }}</span></label>{% endfor %}
+              <textarea name="override_reason" rows="2" placeholder="reason for the exception" aria-label="Reason for the override" style="width:100%;"></textarea>
+              <input type="number" name="override_page" min="1" placeholder="evidence page (optional)" style="max-width:170px;">
+              <input type="text" name="override_quote" placeholder="evidence quotation (optional)">
+              <label style="display:block;"><input type="checkbox" name="override_confirm" value="1"> I confirm this is a human exception, not an automated correction</label>
+            </details>
+            {% endif %}
+            {% endif %}
+            {% if pv.warnings or pv.overridden %}
+            <ul>{% for w in pv.warnings %}<li><span class="mono">{{ w.code }}</span> {{ w.message }}</li>{% endfor %}</ul>
+            <label style="display:block;"><input type="checkbox" name="acknowledge" value="1"> I have checked these findings against the document</label>
+            <input type="text" name="reason" placeholder="why it can be republished" aria-label="Reason for republishing with warnings" style="width:100%;">
+            {% endif %}
+            {% endif %}
             <button type="submit">Approve &amp; Republish</button>
           </form>
           {% else %}

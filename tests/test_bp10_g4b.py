@@ -75,7 +75,7 @@ def snapshot(conn, record_id, revision_id):
     audit_rows = conn.execute("SELECT count(*) AS n FROM audit_log").fetchone()["n"]
     shown = public.get(conn, record_id)
     return {"record": record, "revision": revision, "fields": fields, "audit": audit_rows,
-            "public": (shown.subject, shown.amount)}
+            "public": None if shown is None else (shown.subject, shown.amount)}
 
 
 @pytest.fixture
@@ -89,8 +89,11 @@ def pending_revision(conn, ids):
     return record_id, revision
 
 
+OK = {"acknowledged": True, "reason": "checked against the order"}
+
+
 def approve(conn, settings, revision, **kwargs):
-    republish.approve_revision(conn, revision, settings, reviewer="second", can_publish=True, **kwargs)
+    republish.approve_revision(conn, revision, settings, reviewer="second", can_publish=True, **{**OK, **kwargs})
 
 
 
@@ -122,7 +125,7 @@ def test_a_failure_at_any_stage_leaves_everything_as_it_was(conn, settings, pend
     predicate = STAGES[stage] or STAGES["before the first change"]
     wrapper = failing(conn, predicate, nth)
     with pytest.raises(Injected):
-        republish.approve_revision(wrapper, revision, settings, reviewer="second", can_publish=True)
+        republish.approve_revision(wrapper, revision, settings, reviewer="second", can_publish=True, **OK)
     assert wrapper.seen == nth
     assert snapshot(conn, record_id, revision) == before
     assert conn.execute("SELECT count(*) AS n FROM audit_log WHERE action = 'record.republished'").fetchone()["n"] == 0
@@ -133,7 +136,7 @@ def test_a_failure_after_the_first_change_was_written(conn, settings, pending_re
     before = snapshot(conn, record_id, revision)
     wrapper = failing(conn, lambda sql, params: sql.lstrip().startswith("UPDATE go_fields SET superseded_by"), nth=2)
     with pytest.raises(Injected):
-        republish.approve_revision(wrapper, revision, settings, reviewer="second", can_publish=True)
+        republish.approve_revision(wrapper, revision, settings, reviewer="second", can_publish=True, **OK)
     assert snapshot(conn, record_id, revision) == before
 
 
@@ -484,3 +487,143 @@ def test_a_record_with_a_human_exception_is_protected_from_duplicate_removal(con
     from goengine.operations import dedup
     override(conn, blocked, "UNSUPPORTED_DISTRICT")
     assert any("human exception" in r for r in dedup.protection_reasons(conn, blocked))
+
+
+# --- H3: a revision is checked with the same readiness rule ------------------------------------------------------
+def published_with_revision(conn, ids, changes, *, record_id=None):
+    record_id = record_id or ids[0]
+    approve_and_publish(conn, record_id, reviewer="first")
+    revision = republish.request_revision(conn, record_id, editor="first", changes=changes, reason="typo")
+    republish.submit_for_review(conn, revision, editor="first")
+    return record_id, revision
+
+
+def test_a_revision_is_assessed_on_the_values_it_would_leave(conn, settings, ids):
+    """The readiness is asked of the values the order would have afterwards, not the ones it has now."""
+    record_id, revision = published_with_revision(conn, ids, {"subject": "y"})
+    now = {w["code"] for w in assessment.readiness(conn, record_id)["warnings"]}
+    assert "SUBJECT_SUSPECT" not in now
+    before = snapshot(conn, record_id, revision)
+    preview = republish.preview_readiness(conn, revision, "second")
+    assert "SUBJECT_SUSPECT" in {w["code"] for w in preview["warnings"]}
+    assert snapshot(conn, record_id, revision) == before
+    with pytest.raises(republish.RepublishError, match="SUBJECT_SUSPECT"):
+        approve(conn, settings, revision, acknowledged=False)
+
+
+def _revision_that_would_block(conn, ids):
+    """Published order; the revision names a district the order does not support (after the revision it
+    would show a district beside two others)."""
+    record_id = ids[0]
+    approve_and_publish(conn, record_id, reviewer="first")
+    jur = conn.execute("SELECT id FROM go_jurisdiction WHERE record_id = ?", (record_id,)).fetchone()
+    conn.execute("DELETE FROM go_jurisdiction_districts WHERE jurisdiction_id = ?", (jur["id"],))
+    for name in ("Theni", "Salem"):
+        conn.execute("INSERT INTO go_jurisdiction_districts (jurisdiction_id, district, source_page, source_text, region) "
+                     "VALUES (?, ?, 1, ?, 'body')", (jur["id"], name, name))
+    # the order has its district field already; the revision keeps the district an extracted-looking one
+    revision = republish.request_revision(conn, record_id, editor="first", changes={"subject": "A different subject entirely for it"},
+                                          reason="typo")
+    republish.submit_for_review(conn, revision, editor="first")
+    return record_id, revision
+
+
+def block_after_revision(conn, record_id):
+    """Make the result blocked: an extracted district that nothing supports."""
+    make_blocked(conn, record_id)
+
+
+def test_a_blocked_result_is_refused_and_leaves_everything_as_it_was(conn, settings, ids):
+    record_id, revision = _revision_that_would_block(conn, ids)
+    block_after_revision(conn, record_id)  # a blocker the revision does not touch is still a blocker of the result
+    before = snapshot(conn, record_id, revision)
+    with pytest.raises(republish.RepublishError, match="would be blocked"):
+        approve(conn, settings, revision)
+    assert snapshot(conn, record_id, revision) == before
+    assert conn.execute("SELECT count(*) AS n FROM audit_log WHERE action = 'record.republished'").fetchone()["n"] == 0
+
+
+def test_a_blocked_result_needs_an_explicit_human_override(conn, settings, ids):
+    record_id, revision = _revision_that_would_block(conn, ids)
+    block_after_revision(conn, record_id)
+    keys = [overrides.key_of(b) for b in assessment.readiness(conn, record_id)["blockers"]]
+    # no permission, no reason, no confirmation: nothing changes
+    for bad in ({"selected": keys, "reason": "", "confirmed": True}, {"selected": keys, "reason": "why", "confirmed": False},
+                {"selected": [], "reason": "why", "confirmed": True}):
+        before = snapshot(conn, record_id, revision)
+        with pytest.raises((republish.RepublishError, review.ReviewError)):
+            approve(conn, settings, revision, override=bad)
+        assert snapshot(conn, record_id, revision) == before
+    with pytest.raises(republish.RepublishPermissionError):
+        republish.approve_revision(conn, revision, settings, reviewer="second", can_publish=False, **OK,
+                                   override={"selected": keys, "reason": "why", "confirmed": True})
+    approve(conn, settings, revision, override={"selected": keys, "reason": "The annexure names the district", "confirmed": True})
+    event = [e for e in audit.trail(conn, entity_type="go_record", entity_id=record_id, limit=500) if e.action == "record.republished"][0]
+    assert event.detail["readiness"] == assessment.LEVEL_OVERRIDDEN and event.detail["override_ids"]
+    row = conn.execute("SELECT * FROM review_overrides WHERE record_id = ?", (record_id,)).fetchone()
+    assert row["revision_id"] == revision and row["overridden_by"] == "second"
+    assert assessment.readiness(conn, record_id)["level"] == assessment.LEVEL_OVERRIDDEN
+
+
+def test_a_failed_revision_approval_leaves_no_override_behind(conn, settings, ids):
+    record_id, revision = _revision_that_would_block(conn, ids)
+    block_after_revision(conn, record_id)
+    keys = [overrides.key_of(b) for b in assessment.readiness(conn, record_id)["blockers"]]
+    wrapper = failing(conn, lambda sql, params: sql.lstrip().startswith("INSERT INTO audit_log") and "record.republished" in str(params))
+    before = snapshot(conn, record_id, revision)
+    with pytest.raises(Injected):
+        republish.approve_revision(wrapper, revision, settings, reviewer="second", can_publish=True, **OK,
+                                   override={"selected": keys, "reason": "why", "confirmed": True})
+    assert snapshot(conn, record_id, revision) == before
+    assert conn.execute("SELECT count(*) AS n FROM review_overrides").fetchone()["n"] == 0
+    assert conn.execute("SELECT count(*) AS n FROM audit_log WHERE action = 'record.blockers_overridden'").fetchone()["n"] == 0
+
+
+def test_warnings_in_the_result_need_an_acknowledgement_and_a_reason(conn, settings, ids):
+    record_id, revision = published_with_revision(conn, ids, {"subject": "A corrected subject for the whole order"})
+    assert assessment.readiness(conn, record_id)["warnings"], "the sample order carries warnings"
+    before = snapshot(conn, record_id, revision)
+    for kw in ({}, {"acknowledged": True}, {"reason": "checked"}):
+        with pytest.raises(republish.RepublishError, match="Confirm that you have checked"):
+            republish.approve_revision(conn, revision, settings, reviewer="second", can_publish=True, **kw)
+        assert snapshot(conn, record_id, revision) == before
+    approve(conn, settings, revision)
+    event = [e for e in audit.trail(conn, entity_type="go_record", entity_id=record_id, limit=500) if e.action == "record.republished"][0]
+    assert event.detail["warnings_acknowledged"] and event.detail["reason"] == OK["reason"]
+
+
+def test_the_preview_applies_nothing(conn, settings, ids):
+    record_id, revision = published_with_revision(conn, ids, {"subject": "A corrected subject for the whole order"})
+    before = snapshot(conn, record_id, revision)
+    preview = republish.preview_readiness(conn, revision, "second")
+    assert preview["level"] in (assessment.LEVEL_JUDGEMENT, assessment.LEVEL_READY, assessment.LEVEL_OVERRIDDEN)
+    assert snapshot(conn, record_id, revision) == before
+
+
+def test_the_page_offers_the_revision_check_and_the_override_to_publishers_only(app, conn, settings, ids):
+    record_id, revision = _revision_that_would_block(conn, ids)
+    block_after_revision(conn, record_id)
+    publisher = client_for(app, conn, auth.ROLE_PLATFORM_ADMIN, "second")
+    page = publisher.get(f"/records/{record_id}").text
+    assert f'id="revision-approve-{revision}"' in page and "would be" in page and "Override blockers for this revision" in page
+    reviewer = client_for(app, conn, auth.ROLE_REVIEWER, "rita")
+    assert "Override blockers for this revision" not in reviewer.get(f"/records/{record_id}").text
+
+
+def test_a_withdrawn_order_needs_a_fresh_approval(conn, settings, ids):
+    record_id, revision = published_with_revision(conn, ids, {"subject": "A corrected subject for the whole order"})
+    record_publication.withdraw(conn, record_id, actor="admin", reason="check")
+    before = snapshot(conn, record_id, revision)
+    with pytest.raises(republish.RepublishError, match="fresh approval"):
+        approve(conn, settings, revision)
+    assert snapshot(conn, record_id, revision) == before
+    with pytest.raises(republish.RepublishError, match="fresh approval"):
+        republish.request_revision(conn, record_id, editor="first", changes={"subject": "x y z"}, reason="r")
+
+
+def test_the_requester_still_cannot_approve_and_publish_permission_is_still_needed(conn, settings, ids):
+    record_id, revision = published_with_revision(conn, ids, {"subject": "A corrected subject for the whole order"})
+    with pytest.raises(republish.RepublishError, match="own revision"):
+        republish.approve_revision(conn, revision, settings, reviewer="first", can_publish=True, **OK)
+    with pytest.raises(republish.RepublishPermissionError):
+        republish.approve_revision(conn, revision, settings, reviewer="second", can_publish=False, **OK)

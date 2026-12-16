@@ -1008,6 +1008,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # Phase 3.9 Initiatives 6 & 7 -- only meaningful once published.
                 "revision_editable_fields": ops_republish.EDITABLE_FIELDS,
                 "revisions": ops_republish.revision_history(conn, record_id),
+                "revision_previews": {
+                    int(rv["id"]): ops_republish.preview_readiness(conn, int(rv["id"]), current_user.username)
+                    for rv in ops_republish.revision_history(conn, record_id)
+                    if rv["status"] == ops_republish.STATUS_PENDING_REVIEW},
                 # BP02
                 "readiness": (ready := assessment.readiness(conn, record_id)),
                 "can_override": current_user.has_permission(auth.PERM_PUBLISH),
@@ -1520,11 +1524,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return RedirectResponse(f"/records/{record_id}", status_code=303)
 
     @app.post("/records/{record_id}/revisions/{revision_id}/approve")
-    def post_approve_revision(record_id: int, revision_id: int, conn: Conn, config: Config, current_user: RequireReview):
+    def post_approve_revision(
+        record_id: int, revision_id: int, conn: Conn, config: Config, current_user: RequireReview,
+        acknowledge: Annotated[str | None, Form()] = None,
+        reason: Annotated[str | None, Form()] = None,
+        override_blocker: Annotated[list[str] | None, Form()] = None,
+        override_reason: Annotated[str | None, Form()] = None,
+        override_page: Annotated[str | None, Form()] = None,
+        override_quote: Annotated[str | None, Form()] = None,
+        override_confirm: Annotated[str | None, Form()] = None,
+    ):
+        try:
+            page = int(override_page) if (override_page or "").strip() else None
+        except ValueError:
+            return _record_error_redirect(record_id, "The evidence page must be a number.")
         try:
             ops_republish.approve_revision(
                 conn, revision_id, config, reviewer=current_user.username,
                 can_publish=current_user.has_permission(auth.PERM_PUBLISH),
+                acknowledged=bool(acknowledge), reason=reason,
+                override=({"selected": override_blocker, "reason": override_reason, "confirmed": bool(override_confirm),
+                           "evidence_page": page, "evidence_quote": override_quote} if override_blocker else None),
             )
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc

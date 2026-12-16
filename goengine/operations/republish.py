@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from .. import audit, repository, review
+from .. import assessment, audit, overrides, repository, review
 from ..config import Settings
 from ..db import utcnow
 from ..transactions import atomic
@@ -67,8 +67,10 @@ def request_revision(
     record = conn.execute("SELECT * FROM go_records WHERE id = ?", (record_id,)).fetchone()
     if record is None:
         raise LookupError(f"no GO record with id {record_id}")
-    if record["status"] != review.STATUS_APPROVED or record["publication_status"] not in ("published", "withdrawn"):
-        raise RepublishError("only a published or withdrawn order can be revised; re-open any other record instead")
+    if record["publication_status"] == "withdrawn":
+        raise RepublishError("this order is withdrawn; it needs a fresh approval: re-open it, approve it again and publish it")
+    if record["status"] != review.STATUS_APPROVED or record["publication_status"] != "published":
+        raise RepublishError("only a published order can be revised; re-open any other record instead")
     if not editor:
         raise RepublishError("an editor identity is required")
     if not reason:
@@ -154,8 +156,44 @@ def _lock_revision(conn: sqlite3.Connection, revision_id: int) -> sqlite3.Row:
     return row
 
 
+class _Preview(Exception):
+    """Raised to roll a preview back."""
+
+
+def _apply(conn: sqlite3.Connection, revision: sqlite3.Row, record_id: int, reviewer: str) -> list[dict]:
+    changes = json.loads(revision["changes"])
+    _validate_changes(conn, record_id, changes)
+    for change in changes:
+        review.correct_field(
+            conn, record_id, change["field_name"], change["new_value"],
+            reviewer=reviewer, note=f"Republish: {revision['reason']}", from_revision=True,
+        )
+    return changes
+
+
+def preview_readiness(conn: sqlite3.Connection, revision_id: int, reviewer: str) -> dict:
+    """What the order's readiness would be with this revision applied: the
+    revision is applied inside a transaction that is always rolled back, then
+    the one readiness rule is asked. Nothing is kept."""
+    revision = _get_revision(conn, revision_id)
+    out: dict = {}
+    try:
+        with atomic(conn):
+            _apply(conn, revision, int(revision["record_id"]), reviewer)
+            ready = assessment.readiness(conn, int(revision["record_id"]))
+            out.update(level=ready["level"], label=ready["label"], blockers=ready["blockers"], warnings=ready["warnings"],
+                       overridden=ready["overridden"])
+            raise _Preview
+    except _Preview:
+        pass
+    except (RepublishError, review.ReviewError) as exc:
+        out = {"error": str(exc)}
+    return out
+
+
 def approve_revision(
-    conn: sqlite3.Connection, revision_id: int, settings: Settings, *, reviewer: str, can_publish: bool = False
+    conn: sqlite3.Connection, revision_id: int, settings: Settings, *, reviewer: str, can_publish: bool = False,
+    acknowledged: bool = False, reason: str | None = None, override: dict | None = None,
 ) -> None:
     """Applies the revision's changes via the existing review.correct_field()
     -- reusing its go_fields history/audit trail rather than duplicating it
@@ -167,7 +205,15 @@ def approve_revision(
     BP10 G4b (H2): all or nothing. The revision and its record are locked, every
     change is checked before the first is applied, and the corrections, the
     version, the revision's status and the audit entry are one transaction: if
-    anything fails, nothing was changed."""
+    anything fails, nothing was changed.
+
+    BP10 G4b (H3): the values the order would have afterwards are assessed with
+    the same readiness rule as any approval, in the same transaction. A blocked
+    result is refused unless a person with publish permission passes the
+    blockers on purpose (`override`: blocker keys, reason, confirmed, optional
+    evidence page and quotation); warnings or an exception need
+    `acknowledged` and a `reason`. A withdrawn order is not revised: it is
+    re-opened and approved again."""
     with atomic(conn):
         revision = _lock_revision(conn, revision_id)
         if revision["status"] not in (STATUS_DRAFT, STATUS_PENDING_REVIEW):
@@ -193,9 +239,10 @@ def approve_revision(
             raise RepublishError("this record was re-opened; approve it again before applying a revision")
         if record["publication_status"] not in ("published", "withdrawn"):
             raise RepublishError("only a published or withdrawn order can be revised; re-open this record instead")
-        # A withdrawn order has been public once, so it counts as published here.
-        if record["publication_status"] in ("published", "withdrawn") and not can_publish:
+        if not can_publish:
             raise RepublishPermissionError("approving a revision of a published order needs publish permission")
+        if record["publication_status"] == "withdrawn":
+            raise RepublishError("this order is withdrawn; it needs a fresh approval: re-open it, approve it again and publish it")
 
         # Guardrails (Initiative 7): re-checked at approval time, not just when
         # the revision was first requested -- source availability in particular
@@ -211,13 +258,27 @@ def approve_revision(
         if not repository.is_available(settings, conn, int(record["document_id"])):
             raise RepublishError("cannot republish without the source PDF")
 
-        changes = json.loads(revision["changes"])
-        _validate_changes(conn, record_id, changes)
-        for change in changes:
-            review.correct_field(
-                conn, record_id, change["field_name"], change["new_value"],
-                reviewer=reviewer, note=f"Republish: {revision['reason']}", from_revision=True,
-            )
+        changes = _apply(conn, revision, record_id, reviewer)
+
+        ready = assessment.readiness(conn, record_id)
+        if ready["level"] == assessment.LEVEL_BLOCKED and override:
+            overrides.override_blockers(
+                conn, record_id, actor=reviewer, can_publish=can_publish, reason=override.get("reason"),
+                selected=list(override.get("selected") or []), confirmed=bool(override.get("confirmed")),
+                evidence_page=override.get("evidence_page"), evidence_quote=override.get("evidence_quote"),
+                revision_id=revision_id)
+            ready = assessment.readiness(conn, record_id)
+        if ready["level"] == assessment.LEVEL_BLOCKED:
+            raise RepublishError(
+                "With this revision the order would be blocked: "
+                + ", ".join(f"{b['code']}" + (f" ({b['field']})" if b.get("field") else "") for b in ready["blockers"])
+                + ". A person with publish permission can override them explicitly, or the revision can be rejected.")
+        reason = (reason or "").strip() or None
+        if (ready["warnings"] or ready["overridden"]) and not (acknowledged and reason):
+            raise RepublishError(
+                "With this revision the order would have "
+                + ", ".join(dict.fromkeys(x["code"] for x in ready["overridden"] + ready["warnings"]))
+                + ". Confirm that you have checked them and give a reason.")
 
         now = utcnow()
         conn.execute("UPDATE go_records SET current_version = ? WHERE id = ?", (int(revision["version"]), record_id))
@@ -232,6 +293,11 @@ def approve_revision(
         audit.record(
             conn, action="record.republished", entity_type="go_record", entity_id=record_id,
             actor=reviewer, detail={"revision_id": revision_id, "version": int(revision["version"]), "changes": changes,
+                                    "readiness": ready["level"],
+                                    "warnings_acknowledged": [w["code"] for w in ready["warnings"]] or None,
+                                    "overridden_blockers": [b["code"] for b in ready["overridden"]] or None,
+                                    "override_ids": sorted({b["override_id"] for b in ready["overridden"]}) or None,
+                                    "reason": reason if (ready["warnings"] or ready["overridden"]) else None,
                                     **review.decided_values(conn, record_id)},
         )
 
