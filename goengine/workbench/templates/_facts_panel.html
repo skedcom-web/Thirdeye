@@ -61,7 +61,7 @@
           {% endif %}
         </td>
         {% if can_act %}
-        <td style="min-width:230px;">
+        <td class="fact-action">
           <form method="post" action="/records/{{ record.record_id }}/facts/{{ table }}/{{ f.id }}/confirm" style="margin-bottom:6px;">
             <input type="text" name="note" placeholder="note (optional)" aria-label="Note" style="width:120px;">
             <button type="submit" class="ghost">Confirm</button>
@@ -76,8 +76,8 @@
             </form>
           </details>
           <details><summary class="muted" style="font-size:12px;cursor:pointer;">Unresolved&hellip;</summary>
-            <form method="post" action="/records/{{ record.record_id }}/facts/{{ table }}/{{ f.id }}/unresolved" style="display:flex;gap:4px;">
-              <input type="text" name="note" placeholder="why it cannot be decided (required)" aria-label="Reason it cannot be decided" required>
+            <form method="post" action="/records/{{ record.record_id }}/facts/{{ table }}/{{ f.id }}/unresolved" class="unresolved-form">
+              <textarea name="note" rows="2" placeholder="why it cannot be decided (required)" aria-label="Reason it cannot be decided" required></textarea>
               <button type="submit" class="ghost">Mark unresolved</button>
             </form>
           </details>

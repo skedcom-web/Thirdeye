@@ -196,3 +196,16 @@ def test_migration_from_v006_keeps_data_and_rolls_back_only_while_unused():
     finally:
         with psycopg.connect(admin, autocommit=True) as c:
             c.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+def test_the_reason_box_wraps_and_still_posts_the_same_required_field(app, conn, ids):
+    fact_id = fact(conn, ids[0])
+    client = client_for(app, conn, auth.ROLE_REVIEWER, "rita")
+    page = client.get(f"/records/{ids[0]}").text
+    form = page.split(f'{fact_id}/unresolved" class="unresolved-form">', 1)[1].split("</form>", 1)[0]
+    assert '<textarea name="note" rows="2"' in form and "required" in form and "Mark unresolved" in form
+    long_reason = "the figure is printed twice and the two do not agree " * 4
+    client.post(f"/records/{ids[0]}/facts/go_parties/{fact_id}/unresolved", data={"note": long_reason})
+    assert reviews(conn)[0]["note"] == long_reason.strip()
+    css = client.get("/static/theme.css").text
+    assert ".unresolved-form textarea" in css and "flex-direction: column" in css

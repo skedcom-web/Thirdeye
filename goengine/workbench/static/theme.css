@@ -1149,6 +1149,21 @@ footer.site-footer {
 .fact-public { width: 100%; }
 .fact-list { margin: 6px 0 12px; padding-left: 18px; }
 .fact-section { margin: 10px 0; border-top: 1px solid var(--panel-border); padding-top: 8px; }
+.fact-table td.fact-action { min-width: 230px; }
+/* The reason for "unresolved": room to type, wrapping instead of clipping, button beside it. */
+.unresolved-form { display: flex; gap: 8px; align-items: flex-start; margin-top: 4px; }
+.unresolved-form textarea { flex: 1 1 16rem; min-width: 16rem; min-height: 3.6em; resize: vertical; field-sizing: content; }
+.unresolved-form button { flex: 0 0 auto; white-space: nowrap; }
+/* Narrow screens: each fact reads top to bottom, so the decision controls are not off to the side. */
+@media (max-width: 900px) {
+  .fact-table, .fact-table tbody, .fact-table tr, .fact-table td { display: block; width: 100%; box-sizing: border-box; }
+  .fact-table thead { display: none; }
+  .fact-table tr { border-bottom: 1px solid var(--panel-border); padding: 10px 0; }
+  .fact-table td { border: 0; padding: 6px 0; overflow-wrap: anywhere; }
+  .fact-table td.fact-action { min-width: 0; border-top: 1px dashed var(--panel-border); margin-top: 6px; padding-top: 10px; }
+  .unresolved-form { flex-direction: column; align-items: stretch; }
+  .unresolved-form textarea { flex: none; min-width: 0; width: 100%; }
+}
 
 /* BP10 G4b: the Override blockers button is a deliberate, serious action; keep it legible in every theme */
 #decision-panel button.danger {
