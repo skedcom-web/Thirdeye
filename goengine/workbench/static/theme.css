@@ -1139,3 +1139,12 @@ footer.site-footer {
 .fact-public { width: 100%; }
 .fact-list { margin: 6px 0 12px; padding-left: 18px; }
 .fact-section { margin: 10px 0; border-top: 1px solid var(--panel-border); padding-top: 8px; }
+
+/* BP10 G4b: the Override blockers button is a deliberate, serious action; keep it legible in every theme */
+#decision-panel button.danger {
+  background: var(--bad-soft); color: var(--bad); border: 1px solid var(--bad); font-weight: 600;
+}
+:root[data-theme="glass"] #decision-panel button.danger, :root[data-theme="glass"] #decision-panel .pill.bad {
+  color: #9f1239; border-color: #9f1239;
+}
+#override-form { max-width: 560px; }

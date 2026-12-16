@@ -83,7 +83,7 @@ def test_the_whole_lifecycle(conn, settings, parsed_documents):
     assert second.post(f"{url}/revisions/{revision}/approve").status_code == 403
     assert "error=" in reviewer.post(f"{url}/revisions/{revision}/approve",  # her own request
                                      follow_redirects=False).headers["location"]
-    publisher.post(f"{url}/revisions/{revision}/approve")
+    publisher.post(f"{url}/revisions/{revision}/approve", data={"acknowledge": "1", "reason": "checked the count"})
     assert public.get(conn, record_id).subject == "Supply of 40 hospital beds"
 
     # Withdraw, re-open, correct, approve and publish again at the same address.
