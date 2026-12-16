@@ -5,6 +5,7 @@
   <p class="muted">The software proposes; a person decides. Each row shows what the software read, how sure it was, and your decision apart.
     Only facts confirmed or corrected here can appear on the public page, and only after the order is published.
     A name in an order does not mean a contract, award or payment.
+    <a href="/ops/review/facts?record={{ record.record_id }}">Filter this order's facts</a>.
     {% if locked %}<strong>This order is published: withdraw it to change these.</strong>
     {% elif record.status == 'rejected' %}This record is rejected: facts are shown but cannot be reviewed.
     {% elif not can_review %}Your role can read these but not decide on them.{% endif %}</p>
@@ -32,8 +33,6 @@
             <div class="mono" style="font-size:12px;">{% if f.quantity is not none %}{{ f.quantity }} &times; {% endif %}{% if f.unit_price is not none %}{{ f.unit_price }}{% endif %} = {{ x.cells.printed.values()|list|last if x.cells and x.cells.printed else f.line_total }}</div>
             {% if f.check_result %}<div class="muted">check: {{ f.check_result }}</div>{% endif %}
             {% if x.cells and x.cells.unit_note %}<div class="muted">{{ x.cells.unit_note }}</div>{% endif %}
-            {% if x.cells and x.cells.incomplete_table %}<div class="pill warn">table may have columns the software could not read</div>{% endif %}
-            {% if x.cells and x.cells.certain and (x.cells.certain.values()|select('equalto', false)|list) %}<div class="pill warn">a figure here is uncertain: check the page image</div>{% endif %}
           {% elif table == 'go_parties' %}
             <div><strong>{{ f.name }}</strong></div>
             <div class="muted">{{ fact_roles.ROLE_WORDS.get(f.role, f.role) }}{% if f.role_words %} &middot; wording: {{ f.role_words }}{% endif %}</div>
@@ -45,12 +44,15 @@
         <td>
           <div>{{ page_link(f.page_number) }}</div>
           <div class="evidence">&ldquo;{{ f.quote }}&rdquo;</div>
+          {% if x.source_cells %}<div style="font-size:12px;">see in the table:
+            {% for c in x.source_cells %}<a href="/records/{{ record.record_id }}/tables/{{ c.page }}/{{ c.index }}/cells/{{ c.row }}/{{ c.col }}.png" target="_blank" title="{{ c.text }}">cell {{ c.col + 1 }} (page {{ c.page }})</a>{% if not loop.last %} &middot; {% endif %}{% endfor %}</div>{% endif %}
+          {% for w in x.warnings %}<div class="pill warn" style="white-space:normal;">{{ w }}</div>{% endfor %}
           <div class="muted" style="font-size:11px;">{% if f.origin == 'human' %}entered by {{ f.created_by }}{% else %}software confidence {{ '%.0f'|format((f.confidence or 0) * 100) }}% (not a probability){% endif %}</div>
         </td>
         <td>
-          {% if x.state == 'unreviewed' %}<span class="pill warn">not reviewed</span>
+          {% if x.state == 'unreviewed' %}<span class="pill warn" style="white-space:normal;">{{ x.state_words }}</span>
           {% else %}
-            <span class="pill {{ 'ok' if x.state != 'rejected' else 'bad' }}">{{ x.state }}</span>
+            <span class="pill {{ 'ok' if x.state != 'rejected' else 'bad' }}">{{ x.state_words }}</span>
             <div class="muted" style="font-size:12px;">{{ x.decision.reviewer }} &middot; {{ x.decision.reviewed_at[:16].replace('T', ' ') }}</div>
             {% if x.state == 'corrected' %}<div style="font-size:12px;">now: {% for k, v in x.decision.corrected.items() %}<strong>{{ v }}</strong>{% if not loop.last %}, {% endif %}{% endfor %}<br>{{ page_link(x.decision.page_number) }}: &ldquo;{{ x.decision.quote }}&rdquo;</div>{% endif %}
             {% if x.decision.note %}<div class="muted" style="font-size:12px;">reason: {{ x.decision.note }}</div>{% endif %}

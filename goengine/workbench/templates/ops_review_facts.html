@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Fact review &middot; Third Eye{% endblock %}
+{% block content %}
+<div class="occ-page-header">
+  <div>
+    <div class="occ-page-kicker">Operations Control Center</div>
+    <h1 class="occ-page-title">Fact review</h1>
+    <p class="muted" style="margin:4px 0 0; max-width:780px;">
+      What the software read from each order, and what a person has decided. Open a fact to decide on it,
+      one at a time, on its order. Nothing here confirms, approves or publishes.
+    </p>
+  </div>
+</div>
+
+<div class="panel" style="margin-bottom:16px;">
+  <p style="margin:0 0 6px;"><strong>{{ overall.reviewed }} of {{ overall.total }}</strong> facts reviewed:
+    {{ overall.confirmed }} confirmed, {{ overall.corrected }} corrected, {{ overall.rejected }} rejected,
+    {{ overall.unreviewed }} unreviewed.</p>
+  <progress value="{{ overall.reviewed }}" max="{{ overall.total or 1 }}" aria-label="Facts reviewed" style="width:100%;"></progress>
+  <details {% if not query %}open{% endif %}><summary>Progress by order</summary>
+  <div style="overflow-x:auto;">
+  <table>
+    <thead><tr><th>Order</th><th>Reviewed</th><th>Readiness</th><th>State</th><th>Publication</th></tr></thead>
+    <tbody>
+    {% for o in orders %}
+    <tr>
+      <td><a href="/ops/review/facts?record={{ o.id }}">{{ o.canonical_go_id or ('Record ' ~ o.id) }}</a></td>
+      <td>{{ o.progress.reviewed }} of {{ o.progress.total }}</td>
+      <td>{{ o.readiness }}</td><td>{{ o.status }}</td><td>{{ o.publication_status }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  </details>
+</div>
+
+<div class="panel" style="margin-bottom:16px;">
+  <form method="get" action="/ops/review/facts" style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end;">
+    {% macro pick(name, label, options) %}
+    <label style="display:grid; gap:4px;">{{ label }}
+      <select name="{{ name }}"><option value="">Any</option>
+        {% for value, text in options %}<option value="{{ value }}" {% if filters[name] == value|string %}selected{% endif %}>{{ text }}</option>{% endfor %}
+      </select></label>
+    {% endmacro %}
+    <label style="display:grid; gap:4px;">Order
+      <select name="record"><option value="">Any</option>
+        {% for o in orders %}<option value="{{ o.id }}" {% if filters.record == o.id|string %}selected{% endif %}>{{ o.canonical_go_id or ('Record ' ~ o.id) }}</option>{% endfor %}
+      </select></label>
+    {{ pick("category", "Category", categories.items()) }}
+    {{ pick("state", "Review state", state_words.items()) }}
+    {{ pick("warnings", "Warnings", [("yes", "With a warning"), ("no", "Without")]) }}
+    {{ pick("readiness", "Readiness", [("blocked", "Blocked"), ("judgement", "Needs judgement"), ("ready", "Ready"), ("overridden", "Overridden")]) }}
+    {{ pick("publication", "Publication", [("unpublished", "Unpublished"), ("published", "Published"), ("withdrawn", "Withdrawn")]) }}
+    <label style="display:grid; gap:4px;">Page <input type="number" name="page_no" min="1" value="{{ filters.page_no }}" style="width:80px;"></label>
+    <button type="submit">Show</button>
+    <a href="/ops/review/facts">Clear</a>
+  </form>
+</div>
+
+<div class="panel">
+  <h2>{{ total }} fact{{ 's' if total != 1 }}</h2>
+  <div style="overflow-x:auto;">
+  <table>
+    <thead><tr><th>Order</th><th>What was read</th><th>Page and words</th><th>Decision</th><th>Warnings</th></tr></thead>
+    <tbody>
+    {% for i in items %}
+    {% set f = i.x.fact %}
+    <tr>
+      <td>{{ i.order.canonical_go_id or ('Record ' ~ i.order.id) }}<div class="muted">{{ i.title }}</div></td>
+      <td><a href="/records/{{ i.order.id }}#fact-{{ i.table }}-{{ f.id }}">{% for v in i.x.effective.value.values() if v is not none %}{{ v }}{% if not loop.last %} &middot; {% endif %}{% else %}(open){% endfor %}</a></td>
+      <td>page {{ i.x.effective.page }}<div class="muted" style="font-size:12px;">&ldquo;{{ i.x.effective.quote|truncate(160) }}&rdquo;</div></td>
+      <td>{{ i.x.state_words }}</td>
+      <td style="font-size:12px;">{% for w in i.x.warnings %}<div>{{ w }}</div>{% endfor %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5">No fact matches these filters.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if pages > 1 %}
+  <p>{% if page > 1 %}<a href="/ops/review/facts?{{ query }}&page={{ page - 1 }}">&larr; Previous</a>{% endif %}
+     Page {{ page }} of {{ pages }}
+     {% if page < pages %}<a href="/ops/review/facts?{{ query }}&page={{ page + 1 }}">Next &rarr;</a>{% endif %}</p>
+  {% endif %}
+</div>
+{% endblock %}

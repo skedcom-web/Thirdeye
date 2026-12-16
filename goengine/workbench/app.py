@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from dataclasses import asdict
+from urllib.parse import urlencode
 from typing import Annotated
 
 from fastapi import FastAPI, Form, HTTPException, Request, Response
@@ -1157,12 +1158,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # BP10 G3c: review of the facts read from an order (references, amounts,
     # cost lines, parties, places). One decision per fact; no "confirm all".
     # -----------------------------------------------------------------------
-    def _fact_done(record_id: int, table: str, error: str | None = None):
+    def _fact_done(record_id: int, table: str, error: str | None = None, fact_id: int | None = None):
         if error:
             return _record_error_redirect(record_id, error)
-        return RedirectResponse(f"/records/{record_id}#facts-{table}", status_code=303)
+        anchor = f"fact-{table}-{fact_id}" if fact_id else f"facts-{table}"
+        return RedirectResponse(f"/records/{record_id}#{anchor}", status_code=303)
 
-    def _fact_action(record_id: int, table: str, action):
+    def _fact_action(record_id: int, table: str, action, fact_id: int | None = None):
         try:
             action()
         except LookupError as exc:
@@ -1173,13 +1175,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if type(exc).__name__ == "IntegrityError":
                 return _fact_done(record_id, table, str(exc).splitlines()[0][:240])
             raise
-        return _fact_done(record_id, table)
+        return _fact_done(record_id, table, fact_id=fact_id)
 
     @app.post("/records/{record_id}/facts/{table}/{fact_id}/confirm")
     def post_fact_confirm(record_id: int, table: str, fact_id: int, conn: Conn, current_user: RequireReview,
                           note: Annotated[str | None, Form()] = None):
         return _fact_action(record_id, table, lambda: fact_review.confirm(
-            conn, record_id, table, fact_id, reviewer=current_user.username, note=note))
+            conn, record_id, table, fact_id, reviewer=current_user.username, note=note), fact_id)
 
     @app.post("/records/{record_id}/facts/{table}/{fact_id}/correct")
     async def post_fact_correct(record_id: int, table: str, fact_id: int, request: Request, conn: Conn,
@@ -1189,13 +1191,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         changes = {name: form.get(name, "") for name in fields}
         return _fact_action(record_id, table, lambda: fact_review.correct(
             conn, record_id, table, fact_id, reviewer=current_user.username, changes=changes,
-            page=form.get("page"), quote=str(form.get("quote", "")), note=str(form.get("note", ""))))
+            page=form.get("page"), quote=str(form.get("quote", "")), note=str(form.get("note", ""))), fact_id)
 
     @app.post("/records/{record_id}/facts/{table}/{fact_id}/reject")
     def post_fact_reject(record_id: int, table: str, fact_id: int, conn: Conn, current_user: RequireReview,
                          note: Annotated[str, Form()] = ""):
         return _fact_action(record_id, table, lambda: fact_review.reject(
-            conn, record_id, table, fact_id, reviewer=current_user.username, note=note))
+            conn, record_id, table, fact_id, reviewer=current_user.username, note=note), fact_id)
 
     @app.post("/records/{record_id}/facts/{table}/add")
     async def post_fact_add(record_id: int, table: str, request: Request, conn: Conn, current_user: RequireReview):
@@ -1204,6 +1206,48 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return _fact_action(record_id, table, lambda: fact_review.add(
             conn, record_id, table, reviewer=current_user.username, values=values, page=form.get("page"),
             quote=str(form.get("quote", "")), note=str(form.get("note", "")) or None))
+
+    # -----------------------------------------------------------------------
+    # BP10 G6: every fact of every order, filtered, so that review can be
+    # resumed. Read only: decisions are made one at a time on the record.
+    # -----------------------------------------------------------------------
+    @app.get("/ops/review/facts", response_class=HTMLResponse)
+    def fact_workspace(
+        request: Request, conn: Conn, current_user: LoggedIn, record: str = "", category: str = "",
+        state: str = "", warnings: str = "", page_no: str = "", readiness: str = "", publication: str = "",
+        page: int = 1,
+    ):
+        orders, found = [], []
+        for r in conn.execute("SELECT id, canonical_go_id, status, publication_status FROM go_records"
+                              " ORDER BY id").fetchall():
+            sections = facts_view.staff(conn, int(r["id"]))
+            order = {**dict(r), "readiness": assessment.readiness(conn, int(r["id"]))["level"],
+                     "progress": facts_view.summary(sections)}
+            orders.append(order)
+            if ((record and record != str(order["id"])) or (readiness and readiness != order["readiness"])
+                    or (publication and publication != order["publication_status"])):
+                continue
+            for table, section in sections.items():
+                if category and category != table:
+                    continue
+                for x in section["rows"]:
+                    if ((state and state != x["state"]) or (warnings == "yes" and not x["warnings"])
+                            or (warnings == "no" and x["warnings"])
+                            or (page_no and page_no != str(x["fact"]["page_number"]))):
+                        continue
+                    found.append({"order": order, "table": table, "title": section["title"], "x": x})
+        size = 50
+        pages = max(1, (len(found) + size - 1) // size)
+        page = min(max(page, 1), pages)
+        filters = {"record": record, "category": category, "state": state, "warnings": warnings, "page_no": page_no,
+                   "readiness": readiness, "publication": publication}
+        return templates.TemplateResponse(request, "ops_review_facts.html", {
+            "current_user": current_user, "orders": orders, "items": found[(page - 1) * size:page * size],
+            "total": len(found), "page": page, "pages": pages, "filters": filters,
+            "query": urlencode({k: v for k, v in filters.items() if v}), "categories": fact_review.SECTIONS,
+            "state_words": facts_view.STATE_WORDS,
+            "overall": {k: sum(o["progress"][k] for o in orders) for k in (*facts_view.STATES, "total", "reviewed")},
+        })
 
     # -----------------------------------------------------------------------
     # BP02: GO registers (staff only)

@@ -119,6 +119,10 @@ def _clean(table: str, changes: dict) -> dict:
 
 def _record(conn, row: dict, decision: str, reviewer: str, *, corrected: dict | None, page, quote, note) -> int:
     seen = json.dumps(shown_value(row), ensure_ascii=False)
+    previous = conn.execute("SELECT id, decision, corrected FROM fact_reviews WHERE fact_table = ? AND fact_id = ?"
+                            " ORDER BY id DESC LIMIT 1", (row["_table"], row["id"])).fetchone()
+    document = conn.execute("SELECT d.sha256 FROM go_records r JOIN documents d ON d.id = r.document_id WHERE r.id = ?",
+                            (row["record_id"],)).fetchone()
     cur = conn.execute(
         "INSERT INTO fact_reviews (record_id, fact_table, fact_id, decision, corrected, page_number, quote, reviewer,"
         " reviewed_at, note, seen_value) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -130,7 +134,12 @@ def _record(conn, row: dict, decision: str, reviewer: str, *, corrected: dict | 
         entity_type="go_record", entity_id=int(row["record_id"]), actor=reviewer, field_name=row["_table"],
         before_value=seen, after_value=json.dumps(corrected, ensure_ascii=False) if corrected else decision,
         detail={"fact_table": row["_table"], "fact_id": int(row["id"]), "review_id": int(cur.lastrowid),
-                "page": page, "quote": quote, "note": (note or "").strip() or None})
+                "page": page, "quote": quote, "note": (note or "").strip() or None,
+                "fact_page": row["page_number"], "fact_quote": row["quote"],
+                "document_sha256": document["sha256"] if document else None,
+                "supersedes_review_id": int(previous["id"]) if previous else None,
+                "previous_decision": previous["decision"] if previous else None,
+                "previous_corrected": json.loads(previous["corrected"]) if previous and previous["corrected"] else None})
     return int(cur.lastrowid)
 
 

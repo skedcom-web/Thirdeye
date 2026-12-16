@@ -11,11 +11,15 @@ from __future__ import annotations
 import json
 import sqlite3
 
+from ..extraction import tables as tableengine
+from ..extraction.finance import join_continued
 from .review import FIELDS, SECTIONS, SHOWN
 
 ORDER = ("procurement_references", "go_amount_facts", "go_cost_lines", "go_parties", "go_places")
 STATES = ("unreviewed", "confirmed", "corrected", "rejected")
 _STATE_OF = {"CONFIRMED": "confirmed", "CORRECTED": "corrected", "REJECTED": "rejected"}
+STATE_WORDS = {"unreviewed": "Machine extracted, unreviewed", "confirmed": "Human confirmed",
+               "corrected": "Human corrected", "rejected": "Human rejected"}
 
 ROLE_WORDS = {
     "SANCTIONING_DEPARTMENT": "Issuing department", "PROJECT_BODY": "Project", "BUYER": "Named as buying body",
@@ -61,8 +65,49 @@ def _effective(table: str, row: dict, decision: dict | None) -> dict:
     return {"value": value, "page": page, "quote": quote}
 
 
+def _source_cells(joined: list[dict], row: dict) -> list[dict]:
+    """The table cells a cost line was read from, each with its own page, table
+    and row. A table carried over a page break is read as one, so the stored row
+    number counts from the first piece; this gives the place on the real page."""
+    for table in joined:
+        if table["page"] == row["table_page"] and table["index"] == row["table_index"]:
+            return [{"page": c["page"], "index": c.get("table_index", table["index"]),
+                     "row": c.get("table_row_number", c["row"]), "col": c["col"], "text": " ".join((c["text"] or "").split())}
+                    for c in sorted(table["cells"], key=lambda c: c["col"]) if c["row"] == row["row_index"]]
+    return []
+
+
+def _warnings(table: str, row: dict, cells: dict | None) -> list[str]:
+    """What should make a person look harder. Shown, never acted on."""
+    out = []
+    if table == "go_cost_lines" and row["origin"] != "human":
+        if cells.get("incomplete_table"):
+            out.append("The table may have columns the software could not read.")
+        if any(v is False for v in (cells.get("certain") or {}).values()):
+            out.append("A figure here is uncertain.")
+        if not (row["description"] or "").strip():
+            out.append("No description was read for this line.")
+        if row["row_kind"] == "ITEM" and row["quantity"] is None and row["unit_price"] is None:
+            out.append("No quantity or unit price was read: check this is an item and not a total.")
+        if row["line_total"] is None:
+            out.append("No line total was read.")
+        if cells.get("continued_table"):
+            out.append("This table continues from an earlier page.")
+        if row["check_result"] == "mismatch":
+            out.append("The arithmetic of this table does not agree for this line.")
+    elif table == "go_amount_facts" and row["amount_type"] == "UNCLASSIFIED":
+        out.append("The kind of amount is not known.")
+    elif table == "procurement_references" and row["kind"] == "UNKNOWN":
+        out.append("The kind of reference is not known.")
+    elif table == "go_places" and row["place_role"] == "MENTIONED" and row["origin"] != "human":
+        out.append("Only mentioned: the software did not decide what the order does there.")
+    return out
+
+
 def staff(conn: sqlite3.Connection, record_id: int) -> dict:
     latest, history = _latest(conn, record_id)
+    record = conn.execute("SELECT extraction_id FROM go_records WHERE id = ?", (record_id,)).fetchone()
+    joined = join_continued(tableengine.load(conn, int(record["extraction_id"]))) if record else []
     out = {}
     for table in ORDER:
         rows = []
@@ -72,15 +117,28 @@ def staff(conn: sqlite3.Connection, record_id: int) -> dict:
             decision = latest.get((table, int(row["id"])))
             item = {"fact": row, "decision": decision, "history": history.get((table, int(row["id"])), []),
                     "state": _STATE_OF[decision["decision"]] if decision else "unreviewed",
-                    "effective": _effective(table, row, decision), "cells": None, "occurrences": []}
+                    "effective": _effective(table, row, decision), "cells": None, "occurrences": [], "source_cells": []}
+            item["state_words"] = STATE_WORDS[item["state"]]
             if table == "go_cost_lines":
                 item["cells"] = json.loads(row["cells"] or "{}")
+                if row["origin"] != "human":
+                    item["source_cells"] = _source_cells(joined, row)
             if table == "procurement_references":
                 item["occurrences"] = [dict(o) for o in conn.execute(
                     "SELECT * FROM procurement_reference_occurrences WHERE reference_id = ? ORDER BY page_number, id",
                     (row["id"],)).fetchall()]
                 item["groups"] = json.loads(row["groups"] or "[]")
+            item["warnings"] = _warnings(table, row, item["cells"])
             rows.append(item)
+        if table == "go_amount_facts":
+            values: dict = {}
+            for x in rows:
+                if x["state"] != "rejected":
+                    values.setdefault(x["effective"]["value"]["amount_type"], set()).add(x["effective"]["value"]["value_rupees"])
+            for x in rows:
+                kind = x["effective"]["value"]["amount_type"]
+                if x["state"] != "rejected" and len(values.get(kind, ())) > 1:
+                    x["warnings"].append(f"This order has {len(values[kind])} different amounts of this kind.")
         out[table] = {"title": SECTIONS[table], "rows": rows, "waiting": sum(1 for x in rows if x["state"] == "unreviewed"),
                       "fields": list(FIELDS[table])}
     return out
@@ -128,3 +186,14 @@ def public(conn: sqlite3.Connection, record_id: int) -> dict:
         out["places"] = [{"name": x["effective"]["value"]["name"], "role": x["effective"]["value"]["place_role"],
                          "page": x["effective"]["page"]} for x in shown["go_places"]]
     return out
+
+
+def summary(sections: dict) -> dict:
+    """Review progress of one record: how many facts are in each state."""
+    counts = {state: 0 for state in STATES}
+    for section in sections.values():
+        for x in section["rows"]:
+            counts[x["state"]] += 1
+    counts["total"] = sum(counts[s] for s in STATES)
+    counts["reviewed"] = counts["total"] - counts["unreviewed"]
+    return counts

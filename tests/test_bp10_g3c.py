@@ -317,7 +317,7 @@ def test_the_command_reads_facts_without_touching_records(conn, settings, ids, m
 def test_roles_and_the_staff_panel(app, conn, ids):
     f = fact(conn, ids[0])
     page = client_for(app, conn, auth.ROLE_REVIEWER).get(f"/records/{ids[0]}").text
-    for text in ("Facts read from this order", "facts-go_parties", "Example Health Project", "not reviewed",
+    for text in ("Facts read from this order", "facts-go_parties", "Example Health Project", "Machine extracted, unreviewed",
                  f"/records/{ids[0]}/facts/go_parties/{f}/confirm", "Add a missing"):
         assert text in page
     assert "confirm all" not in page.lower()
@@ -333,7 +333,7 @@ def test_web_decisions_and_their_refusals(app, conn, ids):
     f = fact(conn, ids[0])
     c = client_for(app, conn, auth.ROLE_REVIEWER, "rita")
     base = f"/records/{ids[0]}/facts/go_parties/{f}"
-    assert c.post(base + "/confirm", data={"note": "ok"}, follow_redirects=False).headers["location"] == f"/records/{ids[0]}#facts-go_parties"
+    assert c.post(base + "/confirm", data={"note": "ok"}, follow_redirects=False).headers["location"] == f"/records/{ids[0]}#fact-go_parties-{f}"
     bad = c.post(base + "/correct", data={"role": "BUYER", "page": "1", "quote": "", "note": "x"}, follow_redirects=False)
     assert "error=" in bad.headers["location"]
     good = c.post(base + "/correct", data={"role": "BUYER", "page": "1", "quote": "permitted to procure", "note": "buys"},
