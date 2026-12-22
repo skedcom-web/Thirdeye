@@ -46,6 +46,13 @@ def match_key(printed: str) -> str:
     return key.rstrip(".,;:-/)")
 
 
+def display_form(printed: str) -> str:
+    """facts-1.2: the reference with OCR and line-break spacing around its
+    slashes removed ("E1314/VEH/RC/TNMSC/ ENGG/2025-1" -> "E1314/VEH/RC/TNMSC/ENGG/2025-1").
+    Case and every character are kept; the printed form is stored unchanged."""
+    return re.sub(r"\s+", " ", re.sub(r"\s*/\s*", "/", printed or "")).strip()
+
+
 def parts(printed: str) -> dict:
     """What the reference's own segments say. Parsing never fails; a part it
     cannot tell is left empty."""
@@ -104,6 +111,14 @@ def _kind(before: str) -> str:
     return best
 
 
+def _described(before: str) -> str | None:
+    """The words that introduce the reference, as printed ("TNMSC rate Contract ref")."""
+    tail = re.sub(r"\s+", " ", before[-60:]).strip()
+    m = re.search(r"(?:[A-Z][\w.\-]*\s+){0,4}(?:rate\s+contract\s+ref\w*|LOA[\s\-]*Ref\w*\.?\s*No|Ref\.?\s*No|"
+                  r"[e@]\.?\s*file\s*No|Lr\.?\s*No|Proceedings\s*No)\W*$", tail, re.I)
+    return m.group(0).strip(" :.") if m else None
+
+
 def _quote(text: str, start: int, end: int) -> str:
     return re.sub(r"\s+", " ", text[max(0, start - 70):min(len(text), end + 40)]).strip()
 
@@ -130,20 +145,32 @@ def find_references(pages: list) -> list[dict]:
                 "match_key": match_key(printed), "printed_text": printed, "occurrences": [], **parts(printed)})
             entry["occurrences"].append({
                 "page": page.page_number, "printed_text": printed, "quote": _quote(text, m.start(), m.end()),
-                "kind_suggested": described,
+                "kind_suggested": described, "described_as": _described(before),
                 "date_printed": f"{date.group(3)}-{int(date.group(2)):02d}-{int(date.group(1)):02d}" if date else None})
     out = []
     for entry in found.values():
         said = {o["kind_suggested"] for o in entry["occurrences"]}
         procurement = said & set(PROCUREMENT_KINDS)
-        if procurement:
+        entry["kind_reason"] = None
+        if procurement == {"RATE_CONTRACT", "LOA"}:
+            # facts-1.2: a letter of acceptance under a rate contract is cited by
+            # the contract's own number. The reference is the rate contract;
+            # each place keeps the words it was printed with.
+            kind, group = "RATE_CONTRACT", "PROCUREMENT"
+            pages_rc = sorted({o["page"] for o in entry["occurrences"] if o["kind_suggested"] == "RATE_CONTRACT"})
+            pages_loa = sorted({o["page"] for o in entry["occurrences"] if o["kind_suggested"] == "LOA"})
+            entry["kind_reason"] = (f"named a rate contract on page {', '.join(map(str, pages_rc))} and cited as the LOA "
+                                    f"reference on page {', '.join(map(str, pages_loa))}: the LOA is cited by the rate "
+                                    f"contract's number")
+        elif procurement:
             kind = procurement.pop() if len(procurement) == 1 else "UNKNOWN"
             group = "PROCUREMENT"
         else:
             named = said - {"UNKNOWN", "LETTER"} or said - {"UNKNOWN"}
             kind, group = (sorted(named)[0] if named else "UNKNOWN"), "FILE"
         entry["kind"], entry["kind_group"] = kind, group
-        entry["kinds_disagree"] = len(said & set(PROCUREMENT_KINDS)) > 1
+        entry["kinds_disagree"] = len(said & set(PROCUREMENT_KINDS)) > 1 and not entry["kind_reason"]
+        entry["display"] = display_form(entry["printed_text"])
         entry["date"] = next((o["date_printed"] for o in entry["occurrences"] if o["date_printed"]), None)
         out.append(entry)
     return out

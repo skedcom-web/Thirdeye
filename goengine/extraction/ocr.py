@@ -198,6 +198,93 @@ def repair_heading_lines(text: str, latin_text: str) -> tuple[str, int]:
     return text, replaced
 
 
+# facts-1.2 / OCR: a section code whose Roman numeral may have been read as a
+# digit ("EAP-1-2" for "EAP-I-2"): letters, a separator, then 1 or 11 standing
+# where a numeral I or II is written.
+_SUSPECT_CODE = re.compile(r"\(([A-Z]{2,}[.\-])(1{1,3}|l{1,3})([.\-/][^)\n]{0,8})?\)")
+
+
+def _glyphs(word_image) -> list[tuple[int, int, int, int]]:
+    """(left, right, top, bottom) of each glyph in a word, by the gaps between
+    inked columns, with an underline removed first."""
+    import numpy as np
+
+    ink = np.asarray(word_image) < 140
+    height = ink.shape[0]
+    for y in range(int(height * 0.6), height):
+        if ink[y].mean() > 0.45:
+            ink[y:] = False  # an underline and whatever hangs below it
+            break
+    out, start = [], None
+    columns = list(ink.any(axis=0)) + [False]
+    for x, inked in enumerate(columns):
+        if inked and start is None:
+            start = x
+        elif not inked and start is not None:
+            rows = np.flatnonzero(ink[:, start:x].any(axis=1))
+            out.append((start, x, int(rows[0]), int(rows[-1]) + 1))
+            start = None
+    return out
+
+
+def numeral_between_hyphens(word_image) -> str | None:
+    """The character standing between two hyphens of a section code, read from
+    its shape: "I" when it is a plain upright bar (no flag, no foot), "1" when
+    it has a flag. None when the word cannot be measured with confidence."""
+    glyphs = _glyphs(word_image)
+    if len(glyphs) < 5:
+        return None
+    cap = max(b - t for _, _, t, b in glyphs)
+    dash = lambda g: (g[3] - g[2]) <= 0.3 * cap and (g[1] - g[0]) >= 1.2 * (g[3] - g[2])
+    for i in range(1, len(glyphs) - 1):
+        left, mid, right = glyphs[i - 1], glyphs[i], glyphs[i + 1]
+        if dash(left) and dash(right) and (mid[3] - mid[2]) >= 0.8 * cap:
+            width = mid[1] - mid[0]
+            if width <= 0.22 * (mid[3] - mid[2]):
+                return "I"
+            if width >= 0.35 * (mid[3] - mid[2]):
+                return "1"
+            return None
+    return None
+
+
+def reread_section_code(image_bytes: bytes, text: str) -> tuple[str, list[str]]:
+    """A section code in the department heading whose Roman numeral was read as
+    a digit ("EAP-1-2" for "EAP-I-2"). The code is found on the page image and
+    the character between its hyphens is measured: a plain upright bar is the
+    numeral I, a flagged stroke is the digit 1. The text changes only when the
+    shape says I; otherwise it is left as read. Returns (text, notes)."""
+    lines = [m for m in _HEADING_LINE.finditer(text) if _SUSPECT_CODE.search(m.group(0))]
+    if not lines:
+        return text, []
+    _configure()
+    import io
+
+    import pytesseract
+    from PIL import Image
+
+    image = Image.open(io.BytesIO(image_bytes)).convert("L")
+    data = pytesseract.image_to_data(image, lang="eng", output_type=pytesseract.Output.DICT)
+    notes = []
+    for m in lines:
+        heading = m.group(0)
+        code = _SUSPECT_CODE.search(heading)
+        old_code = code.group(0)[1:-1]
+        if not re.fullmatch(r"[A-Z]{2,}-[1l]-[^)]{1,8}", old_code):
+            continue  # only the hyphen-numeral-hyphen form is measured
+        prefix = code.group(1)
+        word = next((i for i, w in enumerate(data["text"]) if w.strip().lstrip("(").startswith(prefix)), None)
+        if word is None:
+            continue
+        left, top, width, height = (data[k][word] for k in ("left", "top", "width", "height"))
+        crop = image.crop((max(0, left - 3), max(0, top - 3), left + width + 3, top + height + 6))
+        if numeral_between_hyphens(crop) == "I":
+            new_code = prefix + "I" + old_code[len(prefix) + 1:]
+            text = text.replace(heading, heading.replace(old_code, new_code, 1), 1)
+            notes.append(f"section code read from the shape of its numeral on the page image: {old_code} -> {new_code}")
+    return text, notes
+
+
 def _text_layer_unusable(text: str) -> bool:
     """A long text layer that is mostly replacement, private-use or control
     characters (broken font encodings) must still be OCR'd."""
@@ -241,6 +328,12 @@ def ocr_pdf(
                     output.log.append(f"page {page_number}: {replaced} heading line(s) re-read with eng (Latin section code)")
             except Exception as exc:
                 output.log.append(f"page {page_number}: heading re-read failed ({type(exc).__name__})")
+        if _SUSPECT_CODE.search(text):
+            try:
+                text, notes = reread_section_code(image_bytes, text)
+                output.log += [f"page {page_number}: {n}" for n in notes]
+            except Exception as exc:
+                output.log.append(f"page {page_number}: section-code re-read failed ({type(exc).__name__})")
         output.log.append(
             f"page {page_number}: {len(text)} chars, confidence {confidence:.2f}"
         )

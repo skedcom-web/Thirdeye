@@ -11,6 +11,20 @@
     {% elif record.status == 'rejected' %}This record is rejected: facts are shown but cannot be reviewed.
     {% elif not can_review %}Your role can read these but not decide on them.{% endif %}</p>
 
+  {% if validation %}{% set vc = validation.counts %}
+  <div class="panel" id="facts-validation" style="margin:8px 0;">
+    <strong>Extraction check:</strong>
+    <span class="pill ok">{{ vc.validated }} machine-validated</span>
+    <span class="pill {{ 'warn' if vc.exception else 'ok' }}">{{ vc.exception }} exception{{ '' if vc.exception == 1 else 's' }}</span>
+    {% if vc.information %}<span class="pill neutral">{{ vc.information }} information only</span>{% endif %}
+    {% if vc.decided %}<span class="pill ok">{{ vc.decided }} decided by a person</span>{% endif %}
+    <span class="muted">&middot; readiness: {{ validation.readiness_label }}</span>
+    <p class="muted" style="font-size:12px;">Machine-validated means the reading meets a written criterion with evidence from the order (shown on each fact). It is not a person's confirmation: the public page still shows only confirmed or corrected facts, and approval and publication are unchanged.</p>
+    {% if validation.exceptions %}<details open><summary>Exceptions to look at ({{ validation.exceptions|length }})</summary><ul>
+      {% for e in validation.exceptions %}<li>{{ e.section }}{% if e.page %} &middot; {{ page_link(e.page) }}{% endif %}: <strong>{{ e.what }}</strong> &mdash; {{ e.reason }}</li>{% endfor %}
+    </ul></details>{% endif %}
+  </div>
+  {% endif %}
   {% for table, section in facts.items() %}
   <details id="facts-{{ table }}" class="fact-section" {% if section.waiting %}open{% endif %}>
     <summary><strong>{{ section.title }}</strong> <span class="muted">({{ section.rows|length }}{% if section.waiting %}, {{ section.waiting }} to review{% endif %}{% if section.unresolved %}, {{ section.unresolved }} unresolved{% endif %})</span></summary>
@@ -23,12 +37,12 @@
       <tr class="fact-row fact-{{ x.state }}" id="fact-{{ table }}-{{ f.id }}">
         <td>
           {% if table == 'procurement_references' %}
-            <div class="mono"><strong>{{ f.printed_text }}</strong></div>
+            <div class="mono"><strong>{{ fact_roles.display_form(f.printed_text) }}</strong>{% if fact_roles.display_form(f.printed_text) != f.printed_text %} <span class="muted" style="font-size:12px;">printed: {{ f.printed_text }}</span>{% endif %}</div>
             <div class="muted">{{ f.kind.replace('_', ' ')|lower }} &middot; {{ f.kind_group|lower }} reference{% if f.year %} &middot; year {{ f.year }}{% endif %}{% if f.suffix %} &middot; suffix {{ f.suffix }}{% endif %}</div>
             {% for o in x.occurrences %}<div class="muted" style="font-size:12px;">{{ page_link(o.page_number) }}: &ldquo;{{ o.quote }}&rdquo;{% if o.date_printed %} &middot; dated {{ o.date_printed }}{% endif %}</div>{% endfor %}
           {% elif table == 'go_amount_facts' %}
             <div><strong>{{ f.unit_as_printed or f.value_rupees }}</strong> <span class="muted">= Rs.{{ '{:,.2f}'.format(f.value_rupees) }}</span></div>
-            <div class="muted">{{ f.amount_type.replace('_', ' ')|lower }}{% if f.stage %} &middot; {{ f.stage }}{% endif %}</div>
+            <div class="muted">{{ f.amount_type.replace('_', ' ')|lower }}{% if f.stage %} &middot; {{ f.stage }}{% endif %}{% if f.subject %} &middot; {{ f.subject }}{% endif %}</div>
           {% elif table == 'go_cost_lines' %}
             <div><strong>{{ f.description or '(no description)' }}</strong> <span class="pill neutral">{{ f.row_kind|lower }}</span></div>
             <div class="mono" style="font-size:12px;">{% if f.quantity is not none %}{{ f.quantity }} &times; {% endif %}{% if f.unit_price is not none %}{{ f.unit_price }}{% endif %} = {{ x.cells.printed.values()|list|last if x.cells and x.cells.printed else f.line_total }}</div>
@@ -47,6 +61,9 @@
           <div class="evidence">&ldquo;{{ f.quote }}&rdquo;</div>
           {% if x.source_cells %}<div style="font-size:12px;">see in the table:
             {% for c in x.source_cells %}<a href="/records/{{ record.record_id }}/tables/{{ c.page }}/{{ c.index }}/cells/{{ c.row }}/{{ c.col }}.png" target="_blank" title="{{ c.text }}">cell {{ c.col + 1 }} (page {{ c.page }})</a>{% if not loop.last %} &middot; {% endif %}{% endfor %}</div>{% endif %}
+          {% set vs = validation.states[table].get(f.id) if validation else none %}
+          {% if vs and vs.status == 'validated' %}<div class="pill ok" style="white-space:normal;">Machine-validated ({{ vs.criterion }}): {{ vs.reason }}</div>
+          {% elif vs and vs.status == 'exception' %}<div class="pill warn" style="white-space:normal;">Exception: {{ vs.reason }}</div>{% endif %}
           {% for w in x.warnings %}<div class="pill warn" style="white-space:normal;">{{ w }}</div>{% endfor %}
           <div class="muted" style="font-size:11px;">{% if f.origin == 'human' %}entered by {{ f.created_by }}{% else %}software confidence {{ '%.0f'|format((f.confidence or 0) * 100) }}% (not a probability){% endif %}</div>
         </td>

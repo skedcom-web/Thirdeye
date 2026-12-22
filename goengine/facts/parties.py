@@ -108,8 +108,23 @@ def _role_hits(sentence: str) -> list[tuple[str, str, str]]:
     for m in re.finditer(r"regist\w+[^.;]{0,70}?in\s+the\s+name\s+of\s+(?:the\s+)?", sentence):
         office = _OFFICE.search(sentence[m.end():m.end() + 120])
         if office:
-            hits.append(("REGISTRATION_OFFICE", clean(office.group(1)), "registered in the name of"))
+            vehicles = re.search(r"vehicle|ambulance|van\b|hearse", sentence, re.I)
+            hits.append(("REGISTRATION_OFFICE", clean(office.group(1)),
+                         "vehicles registered in the name of" if vehicles else "registered in the name of"))
     return hits
+
+
+_DIRECTS = re.compile(r"\b(?:is|are)\s+(?:hereby\s+)?(?:permitted|directed|authori[sz]ed|requested)\b|\bshall\b|\bhereby\b|"
+                      r"\baccords?\b|\bsanctions?\b(?!\s+(?:was|were))", re.I)
+_TELLS = re.compile(r"\bwere\b|\bhas\s+been\b|\bhave\s+been\b|\bat\s+present\b|\bsince\s+\d", re.I)
+
+
+def weight(sentence: str) -> int:
+    """2: the sentence gives an order; 0: it tells what was or is (a recital);
+    1: neither can be told."""
+    if _TELLS.search(sentence):
+        return 0
+    return 2 if _DIRECTS.search(sentence) else 1
 
 
 def find_parties(pages: list) -> list[dict]:
@@ -127,11 +142,17 @@ def find_parties(pages: list) -> list[dict]:
                 if not name or _PERSON.search(name):
                     continue
                 key = (re.sub(r"\W", "", name).upper(), role)
-                if key in seen:
+                # facts-1.2: a sentence that directs ("is permitted to procure
+                # ... and hand over the vehicles to") decides a role; a recital
+                # telling how earlier vehicles were handed over does not. The
+                # first directing statement wins over any recital one.
+                directs = weight(flat)
+                if key in seen and directs <= seen[key]["directive"]:
                     continue
                 seen[key] = {"name": name, "role": role, "role_words": words, "page": page.page_number,
                              "quote": flat.strip()[:400], "printed_text": name, "region": region,
-                             "match_key": "|".join(key), "confidence": 0.7 if role != "NAMED_FIRM" else 0.8}
+                             "match_key": "|".join(key), "confidence": 0.7 if role != "NAMED_FIRM" else 0.8,
+                             "directive": directs}
         # The department that issues the order, from its own heading.
         if page.page_number == 1:
             m = re.search(r"^[ \t]*([A-Z][A-Za-z,&\- ]{4,80}?\s+Department)[ \t]*$", text, re.M)
@@ -139,6 +160,6 @@ def find_parties(pages: list) -> list[dict]:
                 name = clean(m.group(1))
                 seen.setdefault((re.sub(r"\W", "", name).upper(), "SANCTIONING_DEPARTMENT"), {
                     "name": name, "role": "SANCTIONING_DEPARTMENT", "role_words": "department heading of the order",
-                    "page": 1, "quote": name, "printed_text": name, "region": S.HEADER,
+                    "page": 1, "quote": name, "printed_text": name, "region": S.HEADER, "directive": 1,
                     "match_key": f"{re.sub(r'[^A-Za-z0-9]', '', name).upper()}|SANCTIONING_DEPARTMENT", "confidence": 0.9})
     return list(seen.values())

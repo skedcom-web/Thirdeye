@@ -40,6 +40,7 @@ from ..operations import engagement as ops_engagement
 from ..operations import republish as ops_republish
 from ..facts import review as fact_review
 from ..facts import view as facts_view
+from ..facts import validation as facts_validation
 from .deps import (
     CITIZEN_SESSION_COOKIE,
     Config,
@@ -1020,6 +1021,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "assessment": ready["assessment"],
                 "facts": (staff_facts := facts_view.staff(conn, record_id)),
                 "facts_waiting": facts_view.waiting_total(staff_facts),
+                # facts-1.2: computed, never stored; changes no decision or permission
+                "validation": facts_validation.record_summary(conn, record_id, staff_facts),
                 "fact_states": facts_view.STATES,
                 "fact_roles": facts_view,
                 "decisions": [e for e in reversed(audit.trail(conn, entity_type="go_record", entity_id=record_id,

@@ -332,14 +332,27 @@ def parse_rupees(cell: str) -> int | None:
 _MONEY_HEADER = re.compile(r"amount|rupees|\bRs\b|₹|cost|share|grants?|fund|budget|sanction|remuneration", re.I)
 
 
+def _remap(cell: dict, mapping: dict | None) -> dict:
+    """A carried-over cell put in the earlier part's columns (a wide cell keeps
+    the columns it covers there)."""
+    if not mapping:
+        return {}
+    edges = mapping["_edges"]
+    start, end = edges[cell["col"]], edges[min(len(edges) - 1, cell["col"] + cell.get("colspan", 1))]
+    return {"col": start, "colspan": max(1, end - start), "printed_col": cell["col"]}
+
+
 def join_continued(tables: list[dict]) -> list[dict]:
     """A table carried over a page break is read as one table."""
     out: list[dict] = []
     for t in tables:
-        if out and t.get("continues_page") == out[-1]["pages"][-1] and t["n_cols"] == out[-1]["n_cols"]:
+        mapping = t.get("column_map")
+        same_columns = t["n_cols"] == (out[-1]["n_cols"] if out else -1)
+        if out and t.get("continues_page") == out[-1]["pages"][-1] and (same_columns or mapping):
             last = out[-1]
             offset = last["n_rows"]
-            last["cells"] = last["cells"] + [{**c, "row": c["row"] + offset, "table_row_number": c["row"], "page": t["page"], "table_index": t["index"]}
+            last["cells"] = last["cells"] + [{**c, "row": c["row"] + offset, "table_row_number": c["row"], "page": t["page"],
+                                              "table_index": t["index"], **_remap(c, mapping)}
                                              for c in t["cells"]]
             last["n_rows"] = offset + t["n_rows"]
             last["pages"] = last["pages"] + [t["page"]]

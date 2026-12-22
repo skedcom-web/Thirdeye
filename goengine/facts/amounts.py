@@ -47,6 +47,22 @@ def classify(entry) -> str:
         return "TAX"
     if entry.role_type in _BY_ROLE:
         return _BY_ROLE[entry.role_type]
+    # facts-1.2: the price of one item ("Cost of one ... is Rs.20.71 lakh")
+    figure = re.sub(r"(?:Rs\.?|₹)\s*", "", entry.amount_text or "").split("/")[0].strip()
+    if figure and re.search(r"\bcost\s+of\s+(?:one|each|a\s+single|1)\b(?:(?!\.\s+[A-Z]|\btotal\b|(?:Rs\.?|₹)\s*\d)[\s\S]){0,260}?(?:Rs\.?|₹)?\s*"
+                            + re.escape(figure), sentence, re.I):
+        return "UNIT_PRICE"
+    # facts-1.2: what a proposer or a committee asks for, reported in the
+    # recitals, is proposed, not sanctioned by this order: "the Committee
+    # recommended for procurement ... for a total cost of Rs.X", "... for a sum
+    # of Rs.Y which will be sanctioned by" another body, "in addition 150
+    # monitors for cost of Rs.Z". The total the recitals work out stays an
+    # estimate (handled below).
+    if not entry.is_operative and not re.search(r"works?\s+out\s*(?:to\s*)?(?:Rs\.?|₹)?\s*$", before, re.I) and (
+            re.search(r"\brecommend\w*\b", sentence, re.I)
+            or re.search(r"^\W{0,4}which\s+will\s+be\s+sanctioned\s+by|^\W{0,4}to\s+be\s+sanctioned\s+by", after, re.I)
+            or re.search(r"\bfor\s+(?:a\s+)?(?:total\s+)?cost\s+of\s*(?:Rs\.?|₹)?\s*$", before[-90:], re.I)):
+        return "PROPOSED"
     # An announced figure: the legislature announcement being implemented,
     # usually quoted in Tamil ("... மதிப்பீட்டில்", at an estimate of).
     if stage == SEM_ANNOUNCEMENT or re.search(r"மதிப்பீட்டில்|ஒன்றிற்கு|ஒதுக்கீடு", sentence) \
@@ -103,16 +119,61 @@ def _tender_values(pages: list, seen: set) -> list[dict]:
     return out
 
 
+_SUBJECT_END = re.compile(r"Orders?\s*[-–—]\s*Issued", re.I)
+
+
+def _context(entry, pages_by_number: dict) -> str:
+    """Where in the order the figure stands: the subject line at the head of the
+    order, the operative orders, or the recitals before them."""
+    page = pages_by_number.get(entry.page)
+    if entry.page == 1 and page is not None:
+        # positions compared without spaces: the sentence as the reader quotes it
+        # against the page as printed
+        flat = re.sub(r"\s+", "", page.text)
+        end = _SUBJECT_END.search(flat)
+        sentence = re.sub(r"\s+", "", (entry.details or {}).get("sentence") or entry.text or "")
+        amount = re.sub(r"\s+", "", entry.amount_text or "")
+        at = flat.find(sentence) if sentence else -1
+        if end and at >= 0 and amount and 0 <= flat.find(amount, at) < end.start():
+            return "subject line"
+    return "operative order" if entry.is_operative else "recital"
+
+
+def link_repeats(amounts: list[dict]) -> None:
+    """facts-1.2: the same figure stated more than once. Each statement keeps its
+    own type and context; a repeat points at the statement that carries the
+    figure's authority (the operative order, then a sanction, then the first),
+    so a subject line or a recital that restates a sanction is never counted as
+    a second sanction."""
+    by_value: dict = {}
+    for i, a in enumerate(amounts):
+        by_value.setdefault(a["value_rupees"], []).append(i)
+    rank = lambda i: (amounts[i]["context"] != "operative order", amounts[i]["amount_type"] != "SANCTION", i)
+    for indexes in by_value.values():
+        if len(indexes) < 2:
+            continue
+        lead = min(indexes, key=rank)
+        for i in indexes:
+            amounts[i]["repeats"] = None if i == lead else {"page": amounts[lead]["page"], "amount_type": amounts[lead]["amount_type"],
+                                                            "context": amounts[lead]["context"]}
+            amounts[i]["times_stated"] = len(indexes)
+
+
 def amount_facts(pages: list) -> list[dict]:
     """Every amount the text states, once per place it is stated. Equal figures
-    are never merged: the same number can mean different things."""
+    are never merged: the same number can mean different things. A repeat is
+    linked to its leading statement (link_repeats), not merged into it."""
     pages = list(pages)
+    by_number = {p.page_number: p for p in pages}
     out = []
     for e in SEM.extract_financials(pages, STRUCT.build(pages)):
         if e.amount_rupees is None:
             continue
         out.append({"amount_type": classify(e), "value_rupees": e.amount_rupees, "unit_as_printed": e.amount_text,
-                    "stage": (e.details or {}).get("stage"), "page": e.page,
+                    "stage": (e.details or {}).get("stage"), "page": e.page, "context": _context(e, by_number),
                     "quote": re.sub(r"\s+", " ", (e.details or {}).get("sentence") or e.text or "")[:300],
-                    "operative": bool(e.is_operative)})
-    return out + _tender_values(pages, {(a["page"], a["value_rupees"]) for a in out})
+                    "operative": bool(e.is_operative), "repeats": None, "times_stated": 1})
+    out += [{**t, "context": "recital", "repeats": None, "times_stated": 1}
+            for t in _tender_values(pages, {(a["page"], a["value_rupees"]) for a in out})]
+    link_repeats(out)
+    return out

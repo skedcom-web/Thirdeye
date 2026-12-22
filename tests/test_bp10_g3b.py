@@ -67,10 +67,17 @@ def test_a_line_broken_after_a_hyphen_is_one_reference():
 
 
 def test_places_that_disagree_leave_the_kind_to_a_person():
+    # facts-1.2 changed one case only: a rate contract also cited as the LOA
+    # reference is the rate contract (an LOA is cited by the contract's number).
+    # Any other disagreement still leaves the kind to a person.
     (ref,) = find_references(pages("TNMSC rate contract ref: E9/VEH/RC/TNMSC/ENGG/2025-1",
                                    "as per LOA-Ref. No. E9/VEH/RC/TNMSC/ENGG/2025-1, Dated 13-03-2026"))
-    assert ref["kind"] == "UNKNOWN" and ref["kinds_disagree"] and ref["kind_group"] == "PROCUREMENT"
+    assert ref["kind"] == "RATE_CONTRACT" and not ref["kinds_disagree"] and ref["kind_group"] == "PROCUREMENT"
+    assert ref["kind_reason"] and "LOA" in ref["kind_reason"]
     assert [(o["page"], o["kind_suggested"]) for o in ref["occurrences"]] == [(1, "RATE_CONTRACT"), (2, "LOA")]
+    (other,) = find_references(pages("as per Tender No. T9/VEH/TNMSC/2025-1 dated 01.01.2026",
+                                     "and Work order T9/VEH/TNMSC/2025-1 dated 02.01.2026"))
+    assert other["kind"] == "UNKNOWN" and other["kinds_disagree"]
 
 
 @pytest.mark.parametrize("text", [

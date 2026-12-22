@@ -23,7 +23,7 @@ from ..config import OCR_DPI
 from ..db import utcnow
 from . import ocr as O
 
-DETECTOR_VERSION = "ruled-grid-2.0"
+DETECTOR_VERSION = "ruled-grid-2.1"
 _DARK = 170          # grey level below which a pixel counts as ink
 _MIN_H = 0.05        # shortest horizontal rule, as a share of page width
 _MIN_V_PX = 90       # shortest vertical rule at 300 dpi (taller than a glyph)
@@ -245,6 +245,29 @@ def _tesseract(image, lang: str, psm: int) -> tuple[str, float]:
     return text, (sum(confs) / len(confs) if confs else 0.0)
 
 
+def _tesseract_figures(image) -> list[tuple[str, float]]:
+    """A figure read with only digits and separators allowed, at its own size
+    and at twice the size."""
+    from PIL import Image
+
+    out = []
+    for factor, border in ((1, 20), (1, 0), (2, 20)):
+        sized = image if factor == 1 else image.resize((image.width * factor, image.height * factor), Image.LANCZOS)
+        text, conf = _tesseract_cfg(sized, "--psm 7 -c tessedit_char_whitelist=0123456789,./-", border)
+        out.append((" ".join(w for w in text.split() if any(ch.isdigit() for ch in w)), conf))
+    return out
+
+
+def _tesseract_cfg(image, config: str, border: int = 20) -> tuple[str, float]:
+    import pytesseract
+    from PIL import ImageOps
+
+    data = pytesseract.image_to_data(ImageOps.expand(image, border=border, fill=255) if border else image, lang="eng", config=config,
+                                     output_type=pytesseract.Output.DICT)
+    words = [(w, float(c)) for w, c in zip(data["text"], data["conf"]) if w.strip() and float(c) >= 0]
+    return " ".join(w for w, _ in words), (sum(c for _, c in words) / len(words) / 100 if words else 0.0)
+
+
 def _trim(crop, *, black_and_white: bool = True):
     """The ink of a cell without what is left of its borders. Soft grey scan
     edges, clipped comma tails and large blank areas around a short value
@@ -324,6 +347,16 @@ def _figure(wide, inner, text: str, conf: float) -> dict | None:
     if not changed and re.search(r"₹|\bRs\b", text):
         value = text.strip()  # keep the currency mark the cell prints
     out = {"text": value, "confidence": max(c for _, c in winner), "agreement": f"{len(winner)}/{len(readings)}"}
+    # ruled-grid-2.1: every distinct reading stays with the cell, so a later
+    # arithmetic check can say which one the table's own figures support. Two
+    # more readings, figures only, at the cell's size and at twice its size,
+    # are added as evidence; they do not vote, so the reading chosen above is
+    # the one ruled-grid-2.0 chose. None is invented.
+    extra = [t for image in (_trim(wide), _trim(inner), _trim(inner, black_and_white=False))
+             for t, _ in _tesseract_figures(image) if _digits(t)]
+    distinct = list(dict.fromkeys([t.strip() for t, _ in readings if _digits(t)] + extra))
+    if len(distinct) > 1:
+        out["readings"] = distinct
     if changed and original and _NUMBER.fullmatch(text.strip()):
         out["doubt"] = f"first read as {text.strip()}"
         out["alternative"] = text.strip()
@@ -380,6 +413,57 @@ def _text_left_out(gray, grid: dict) -> bool:
     return False
 
 
+def _rule_across(gray, y: int, x0: int, x1: int) -> bool:
+    """Is there a ruling line at height `y` between x0 and x1? Dashed and faint
+    scanned rules count when they cover half the width."""
+    band = gray[max(0, y - 6): y + 7, x0 + 4: max(x0 + 5, x1 - 4)] < _DARK
+    return band.size == 0 or float(band.any(axis=0).mean()) >= 0.5
+
+
+def _repair_spans(first: list[dict], grid: dict, gray, read) -> list[dict]:
+    """ruled-grid-2.1: two kinds of merged cell the rule-following grid gets wrong
+    when a scanned rule is broken.
+
+    1. A cell of irregular shape that runs across a column boundary the rest of
+       the table keeps: each column part is read on its own.
+    2. Inside a numbered group (a serial cell spanning several rows), a column
+       whose pieces have no rule between them is one cell that spans the group
+       ("Proposed Activity" beside several "Justification" rows): it is read
+       once, whole, instead of as fragments.
+    Nothing is read that is not on the page; a repair that finds no text keeps
+    the original cells."""
+    xs, ys = grid["xs"], grid["ys"]
+    out: list[dict] = []
+    for cell in first:
+        if not cell["rectangular"] and cell["colspan"] > 1:
+            parts = [read((cell["row"], c, cell["rowspan"], 1, True)) for c in range(cell["col"], cell["col"] + cell["colspan"])]
+            if sum(1 for p in parts if p["inked"] and p["words"][0].strip()) >= 2:
+                for p in parts:
+                    p["repair"] = "split from an irregular merged cell"
+                out += [p for p in parts if p["inked"]]
+                continue
+        out.append(cell)
+    groups = [c for c in out if c["col"] == 0 and c["rowspan"] >= 3]
+    for group in groups:
+        top, bottom = group["row"], group["row"] + group["rowspan"]
+        for col in range(1, len(xs) - 1):
+            pieces = sorted((c for c in out if c["col"] == col and c["colspan"] == 1
+                             and top <= c["row"] and c["row"] + c["rowspan"] <= bottom), key=lambda c: c["row"])
+            if len(pieces) < 2 or any(not p["words"][0].strip() or _numericish(p["words"][0]) for p in pieces):
+                continue
+            first_row, last_row = pieces[0]["row"], pieces[-1]["row"] + pieces[-1]["rowspan"]
+            # the pieces must tile the span without a rule between any two of them
+            covered = sum(p["rowspan"] for p in pieces)
+            if covered != last_row - first_row or any(
+                    _rule_across(gray, ys[p["row"]], xs[col], xs[col + 1]) for p in pieces[1:]):
+                continue
+            whole = read((first_row, col, last_row - first_row, 1, True))
+            if whole["inked"] and whole["words"][0].strip():
+                whole["repair"] = f"one cell spanning rows {first_row}-{last_row - 1}; the grid had split it"
+                out = [c for c in out if c not in pieces] + [whole]
+    return out
+
+
 def read_page(page_image, page_number: int, dpi: int = OCR_DPI) -> list[dict]:
     import io
 
@@ -426,6 +510,8 @@ def read_page(page_image, page_number: int, dpi: int = OCR_DPI) -> list[dict]:
             if images and (long_figure or in_column):
                 found = _figure(*images, text, conf) or found
             inked, rectangular = cell.pop("inked"), cell.pop("rectangular")
+            if cell.get("repair"):
+                found.setdefault("note", cell.pop("repair"))
             doubts = []
             if not rectangular:
                 doubts.append("merged cell of irregular shape")
@@ -436,7 +522,7 @@ def read_page(page_image, page_number: int, dpi: int = OCR_DPI) -> list[dict]:
             if inked and not found["text"]:
                 doubts.append("ink present but nothing could be read")
             cell.update(text=found["text"], confidence=round(found["confidence"], 3), uncertain=bool(doubts))
-            for key in ("agreement", "alternative"):
+            for key in ("agreement", "alternative", "readings", "note"):
                 if found.get(key):
                     cell[key] = found[key]
             if doubts:
@@ -447,6 +533,7 @@ def read_page(page_image, page_number: int, dpi: int = OCR_DPI) -> list[dict]:
         O._configure()
         with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2)) as pool:
             first = list(pool.map(read, grid["cells"]))
+            first = _repair_spans(first, grid, gray, read)
             columns = _number_columns(first)
             cells = list(pool.map(finish, first))
         if sum(1 for cell in cells if cell["text"]) < 3:
@@ -479,7 +566,38 @@ def link_continuations(tables: list[dict]) -> list[dict]:
                 abs((a - last["column_positions"][0]) - (b - t["column_positions"][0])) < 12
                 for a, b in zip(last["column_positions"], t["column_positions"])):
             t["continues_page"] = last["page"]
+            continue
+        # ruled-grid-2.1: the carried-over part may merge columns the first part
+        # keeps apart (one wide "item" cell where page one had "activity" and
+        # "justification"). It continues the table when every one of its column
+        # rules is one of the earlier part's, both outer edges agree, it starts
+        # at the top of its page without a heading row, and the earlier part
+        # runs to the foot of its page.
+        mapping = _column_map(last["column_positions"], t["column_positions"])
+        if mapping is not None and last["bbox"][3] > last["page_height"] * 0.75 and not _has_heading_row(t):
+            t["continues_page"] = last["page"]
+            t["column_map"] = mapping
     return tables
+
+
+def _column_map(earlier: list[float], later: list[float], tolerance: float = 12) -> dict | None:
+    """{later column: earlier column}, or None if a later rule has no partner."""
+    if len(later) > len(earlier) or len(later) < 3:
+        return None
+    if abs(earlier[0] - later[0]) > tolerance or abs(earlier[-1] - later[-1]) > tolerance:
+        return None
+    index = []
+    for x in later:
+        near = [i for i, e in enumerate(earlier) if abs(e - x) <= tolerance]
+        if not near:
+            return None
+        index.append(near[0])
+    return {c: index[c] for c in range(len(later) - 1)} | {"_edges": index}
+
+
+def _has_heading_row(table: dict) -> bool:
+    words = " ".join(c["text"] for c in table["cells"] if c["row"] == 0)
+    return bool(re.search(r"S\.?\s*No|Particulars|Description|Amount|Unit\s+cost|Budget", words, re.I))
 
 
 def read_pdf(path: Path, page_numbers: list[int] | None = None) -> list[dict]:

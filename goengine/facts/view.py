@@ -14,6 +14,8 @@ import sqlite3
 from ..extraction import tables as tableengine
 from ..extraction.finance import join_continued
 from .review import FIELDS, SECTIONS, SHOWN
+from .references import display_form  # noqa: F401  (templates show references through it)
+from .store import CURRENT, current_extraction
 
 ORDER = ("procurement_references", "go_amount_facts", "go_cost_lines", "go_parties", "go_places")
 STATES = ("unreviewed", "unresolved", "confirmed", "corrected", "rejected")
@@ -24,10 +26,13 @@ STATE_WORDS = {"unreviewed": "Machine extracted, unreviewed", "confirmed": "Huma
                "corrected": "Human corrected", "rejected": "Human rejected",
                "unresolved": "Unresolved, needs judgement"}
 
+# facts-1.2: role names say what the order makes each body do, never more. A
+# buying agency is not a supplier, an operator is not a contractor.
 ROLE_WORDS = {
-    "SANCTIONING_DEPARTMENT": "Issuing department", "PROJECT_BODY": "Project", "BUYER": "Named as buying body",
-    "OPERATOR": "Named as operating body", "BENEFICIARY_ORGANISATION": "Named as receiving body",
-    "REGISTRATION_OFFICE": "Office in whose name vehicles are registered", "IMPLEMENTING_BODY": "Named as implementing body",
+    "SANCTIONING_DEPARTMENT": "Issuing department", "PROJECT_BODY": "Project authority", "BUYER": "Procuring agency",
+    "OPERATOR": "Operational recipient", "BENEFICIARY_ORGANISATION": "Named as receiving body",
+    "REGISTRATION_OFFICE": "Vehicle registration authority (vehicles registered in its name)",
+    "IMPLEMENTING_BODY": "Named as implementing body",
     "NAMED_FIRM": "Named in the order",
 }
 AMOUNT_WORDS = {
@@ -111,11 +116,13 @@ def staff(conn: sqlite3.Connection, record_id: int) -> dict:
     latest, history = _latest(conn, record_id)
     record = conn.execute("SELECT extraction_id FROM go_records WHERE id = ?", (record_id,)).fetchone()
     joined = join_continued(tableengine.load(conn, int(record["extraction_id"]))) if record else []
+    extraction = current_extraction(conn, record_id)
     out = {}
     for table in ORDER:
         rows = []
         order = "id" if table != "go_cost_lines" else "table_page, table_index, row_index, id"
-        for r in conn.execute(f"SELECT * FROM {table} WHERE record_id = ? ORDER BY {order}", (record_id,)).fetchall():
+        for r in conn.execute(f"SELECT * FROM {table} t WHERE t.record_id = ? AND {CURRENT} ORDER BY {order}",
+                              (record_id, extraction, table)).fetchall():
             row = dict(r)
             decision = latest.get((table, int(row["id"])))
             item = {"fact": row, "decision": decision, "history": history.get((table, int(row["id"])), []),
@@ -166,7 +173,7 @@ def public(conn: sqlite3.Connection, record_id: int) -> dict:
         for x in shown["procurement_references"]:
             v = x["effective"]["value"]
             pages = sorted({o["page_number"] for o in x["occurrences"]} | {x["effective"]["page"]})
-            out["references"].append({"printed": v["printed_text"], "pages": pages,
+            out["references"].append({"printed": display_form(v["printed_text"]), "pages": pages,
                                       "kind": KIND_WORDS.get(v["kind"]) if v["kind"] != "UNKNOWN" else None,
                                       "group": v["kind_group"]})
     if shown["go_amount_facts"]:

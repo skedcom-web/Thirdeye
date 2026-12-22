@@ -41,6 +41,7 @@ _SAVED = "A citizen saved it"
 _DOWNLOADED = "It has been downloaded"
 _FACT_REVIEWED = "A reviewer decided on one of its facts"
 _OVERRIDDEN = "A human exception was recorded for it"
+REREAD = "It was re-read with a newer extraction engine"
 
 _ACTION_REASONS = {
     "field.corrected": _CORRECTED, "field.accepted": _ACCEPTED, "field.status_set": _FIELD_STATUS,
@@ -51,6 +52,7 @@ _ACTION_REASONS = {
     "record.reprocess_requested": "Someone asked for it to be reprocessed",
     "fact.confirmed": _FACT_REVIEWED, "fact.corrected": _FACT_REVIEWED, "fact.rejected": _FACT_REVIEWED,
     "fact.unresolved": _FACT_REVIEWED, "fact.added": _FACT_REVIEWED, "record.blockers_overridden": _OVERRIDDEN,
+    "record.reread": REREAD, "record.reread.replaced": REREAD,
 }
 
 

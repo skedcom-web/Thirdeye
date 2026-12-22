@@ -127,6 +127,21 @@ def cmd_facts_read(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_reread(args: argparse.Namespace) -> int:
+    """Re-read one record that no person has touched with the current engine, in
+    place (operations/reread.py). Refused for any record carrying a person's work."""
+    from .operations import reread
+
+    with session(_settings(args)) as conn:
+        try:
+            result = reread.reread(conn, _settings(args), args.record, actor=f"cli:reread:{args.actor}")
+        except reread.RereadRefused as exc:
+            print(f"record {args.record}: not re-read: {exc}", file=sys.stderr)
+            return 2
+    print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
+    return 0
+
+
 def cmd_backfill_identity(args: argparse.Namespace) -> int:
     """Explicit, one-off run of what init_db() used to do automatically on
     every boot (see db.py's GO_IDENTITY_DEPARTMENT_CODE_MIGRATIONS comment):
@@ -1714,6 +1729,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("facts-read", help="BP10: read facts into the new fact tables for records already extracted (additive)")
     p.add_argument("--record", type=int, help="one record id (default: every record)")
     p.set_defaults(func=cmd_facts_read)
+
+    p = sub.add_parser("reread", help="re-read one untouched record in place with the current engine (history kept)")
+    p.add_argument("--record", type=int, required=True)
+    p.add_argument("--actor", required=True, help="who asked for the re-read (recorded in the audit log)")
+    p.set_defaults(func=cmd_reread)
 
     p = sub.add_parser(
         "backfill-identity",

@@ -8,6 +8,9 @@ from __future__ import annotations
 import re
 
 AGREES, ROUNDING, MISMATCH, CANNOT = "agrees", "rounding difference", "mismatch", "cannot check"
+# facts-1.2: a figure found from the other two of quantity x unit price = total
+# and carried by the cell's own readings. It is not an independent agreement.
+RECONCILED = "reconciled"
 
 _UNITS = {w: i for i, w in enumerate(
     "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
@@ -62,6 +65,11 @@ def _line_checks(lines: list[dict]) -> list[dict]:
         if line["row_kind"] != "ITEM" or u is None or t is None or q is None:
             continue
         where = {"page": line["page"], "table_index": line["table_index"], "row_index": line["row_index"]}
+        if line.get("resolved"):
+            how = next(iter(line["resolved"].values()))
+            out.append(_check("line", RECONCILED, computed=q * u, stated=t, reason=how["evidence"],
+                              supporting=how["supporting"], **where))
+            continue
         if not all(line["certain"][k] for k in ("quantity", "unit_price", "line_total")):
             out.append(_check("line", CANNOT, reason="a figure in the line is uncertain", **where))
             continue
@@ -92,6 +100,10 @@ def _total_checks(lines: list[dict]) -> list[dict]:
             values = [p["columns"].get(col) for p in parts]
             if line["continued_table"]:
                 out.append(_check(kind, CANNOT, reason="the table began on an earlier page", **where))
+            elif f"column_{col}" in (line.get("resolved") or {}):
+                how = line["resolved"][f"column_{col}"]
+                out.append(_check(kind, RECONCILED, computed=how["value"], stated=how["value"], reason=how["evidence"],
+                                  supporting=how["supporting"], **where))
             elif not stated["certain"] or any(v is None or not v["certain"] for v in values):
                 out.append(_check(kind, CANNOT, reason="a figure in the column is missing or uncertain", **where))
             else:

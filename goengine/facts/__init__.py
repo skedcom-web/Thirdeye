@@ -15,7 +15,14 @@ from .parties import find_parties
 from .places import find_places
 from .references import find_references
 
-READER_VERSION = "facts-1.1-g3c"
+# facts-1.2: amount roles and repeats, rate-contract/LOA references, recital
+# party roles, scale and arithmetic reconciliation of cost tables, and the
+# all-capitals department heading.
+# facts-1.3: a total row read as one cell gives its figure to the amount column;
+# an unclear subtotal or total is reconciled from clean rows and its own
+# readings; a row checked in several columns keeps its least favourable result.
+# (facts-1.2 was the first reading of GO1232 in the same engineering task.)
+READER_VERSION = "facts-1.3"
 
 
 def read_facts(pages: list, tables: list[dict] | None = None) -> dict:

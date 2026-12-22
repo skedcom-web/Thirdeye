@@ -18,6 +18,7 @@ from ..extraction import tables as tableengine
 from . import READER_VERSION, read_facts
 from .tx import atomic
 
+_WORST = ("agrees", "cannot check", "rounding difference", "mismatch")
 TABLES = ("procurement_references", "go_amount_facts", "go_cost_lines", "go_parties", "go_places")
 SYSTEM = audit.SYSTEM_ACTOR
 
@@ -40,6 +41,20 @@ def _insert(conn: sqlite3.Connection, table: str, row: dict) -> int | None:
 
 def _digest(*parts) -> str:
     return hashlib.sha1("|".join(str(p) for p in parts).encode("utf-8")).hexdigest()[:10]
+
+
+def amount_context(a: dict) -> str | None:
+    """facts-1.2: where the figure stands and, for a repeat, which statement it
+    repeats. Kept in the amount's `subject` column, which no reader filled before."""
+    if not a.get("context"):
+        return None
+    out = a["context"]
+    if a.get("repeats"):
+        lead = a["repeats"]
+        out += f"; same figure as the {lead['amount_type'].lower().replace('_', ' ')} in the {lead['context']} on page {lead['page']}"
+    elif a.get("times_stated", 1) > 1:
+        out += f"; the leading statement of a figure stated {a['times_stated']} times"
+    return out
 
 
 def read_record(conn: sqlite3.Connection, record_id: int, *, actor: str = SYSTEM) -> dict:
@@ -71,20 +86,32 @@ def read_record(conn: sqlite3.Connection, record_id: int, *, actor: str = SYSTEM
                     "INSERT INTO procurement_reference_occurrences (reference_id, page_number, quote, printed_text, described_as,"
                     " kind_suggested, date_printed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
                     "ON CONFLICT (reference_id, page_number, quote) DO NOTHING",
-                    (new_id, o["page"], o["quote"], o["printed_text"], None, o["kind_suggested"], o["date_printed"], utcnow()))
+                    (new_id, o["page"], o["quote"], o["printed_text"], o.get("described_as"), o["kind_suggested"],
+                     o["date_printed"], utcnow()))
 
         cost_ids: dict[tuple, int] = {}
         results = {}
         for c in facts["checks"]:
             if c["check"] in ("line", "subtotal", "total") and "row_index" in c:
-                results[(c["page"], c["table_index"], c["row_index"])] = c["result"]
+                # facts-1.2: a reconciled figure is not an independent agreement.
+                # The column allows the four results of design 3.3 only, so it
+                # says "cannot check" and the reconciliation is kept in `cells`.
+                result = "cannot check" if c["result"] == "reconciled" else c["result"]
+                key = (c["page"], c["table_index"], c["row_index"])
+                # several columns of one row: the row keeps its least favourable result
+                if _WORST.index(result) > _WORST.index(results.get(key, "agrees")):
+                    results[key] = result
+                else:
+                    results.setdefault(key, result)
         for line in facts["cost_lines"]:
             printed = line["total_printed"] or " ".join(str(v) for v in line["printed"].values()) or line["description"] or "-"
             key = f"{line['table_page']}|{line['table_index']}|{line['row_index']}|{_digest(printed, line['description'])}"
             cells = json.dumps({"printed": line["printed"], "certain": line["certain"], "columns": line["columns"],
                                 "heading_unit": line["unit"], "unit_note": line["unit_note"], "scale": line["scale"],
                                 "line_total_rupees": line["line_total_rupees"], "incomplete_table": line["incomplete_table"],
-                                "boxes": line["boxes"], "continued_table": line["continued_table"]}, ensure_ascii=False)
+                                "boxes": line["boxes"], "continued_table": line["continued_table"],
+                                "readings": line.get("readings"), "resolved": line.get("resolved"),
+                                "unit_resolved": line.get("unit_resolved")}, ensure_ascii=False)
             row = {**_common(record, line["page"], (line["description"] or printed)[:300] or printed, printed[:300], key, 0.6,
                              "ruled-grid-table", actor),
                    "table_page": line["table_page"], "table_index": line["table_index"], "row_index": line["row_index"],
@@ -102,7 +129,7 @@ def read_record(conn: sqlite3.Connection, record_id: int, *, actor: str = SYSTEM
             row = {**_common(record, a["page"], a["quote"] or a["unit_as_printed"], a["unit_as_printed"] or str(a["value_rupees"]),
                              key, 0.6, "amount-reader", actor),
                    "amount_type": a["amount_type"], "value_rupees": a["value_rupees"], "unit_as_printed": a["unit_as_printed"],
-                   "stage": a["stage"], "subject": None, "cost_line_id": None, "financial_entry_id": None}
+                   "stage": a["stage"], "subject": amount_context(a), "cost_line_id": None, "financial_entry_id": None}
             if _insert(conn, "go_amount_facts", row):
                 added["go_amount_facts"] += 1
 
@@ -134,18 +161,34 @@ def read_record(conn: sqlite3.Connection, record_id: int, *, actor: str = SYSTEM
     return added
 
 
+def current_extraction(conn: sqlite3.Connection, record_id: int) -> int | None:
+    """The extraction the record now stands on. Facts read from an earlier
+    extraction (before a re-read) stay stored; they are shown only if a person
+    added or decided on them (see `CURRENT`)."""
+    record = conn.execute("SELECT extraction_id FROM go_records WHERE id = ?", (record_id,)).fetchone()
+    return None if record is None else int(record["extraction_id"])
+
+
+# A fact belongs to what a person sees as the record's facts when it was read
+# from the record's current extraction, or a person added it, or a person
+# decided on it.
+CURRENT = ("(t.origin = 'human' OR t.extraction_id = ? OR EXISTS "
+           "(SELECT 1 FROM fact_reviews r WHERE r.fact_table = ? AND r.fact_id = t.id))")
+
+
 def waiting_counts(conn: sqlite3.Connection, record_ids: list[int]) -> dict[int, int]:
     """Outstanding facts per record: no decision yet, or the latest one is
-    UNRESOLVED."""
+    UNRESOLVED. Only the facts a person sees (CURRENT)."""
     if not record_ids:
         return {}
-    marks = ", ".join("?" for _ in record_ids)
     out = {i: 0 for i in record_ids}
-    for table in TABLES:
-        for r in conn.execute(
-                f"SELECT t.record_id, COUNT(*) AS n FROM {table} t WHERE t.record_id IN ({marks}) AND COALESCE("
+    for record_id in record_ids:
+        extraction = current_extraction(conn, record_id)
+        for table in TABLES:
+            r = conn.execute(
+                f"SELECT COUNT(*) AS n FROM {table} t WHERE t.record_id = ? AND {CURRENT} AND COALESCE("
                 "(SELECT f.decision FROM fact_reviews f WHERE f.fact_table = ? AND f.fact_id = t.id"
-                " ORDER BY f.id DESC LIMIT 1), 'UNRESOLVED') = 'UNRESOLVED' GROUP BY t.record_id",
-                [*record_ids, table]).fetchall():
-            out[int(r["record_id"])] += int(r["n"])
+                " ORDER BY f.id DESC LIMIT 1), 'UNRESOLVED') = 'UNRESOLVED'",
+                (record_id, extraction, table, table)).fetchone()
+            out[record_id] += int(r["n"])
     return out

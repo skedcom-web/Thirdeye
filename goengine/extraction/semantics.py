@@ -152,10 +152,11 @@ def extract_jurisdiction(pages, structure: S.DocumentStructure) -> Jurisdiction:
                                     structure.region(page.page_number, m.start()))
                 )
     excepted = [d for d in suppressed if d.region == "exception"]
+    background = lambda page, m: _describes_present_state(page.text, m.start(), m.end())
     if excepted and not found:
         for page in pages:
             m = next((m for m in _STATEWIDE_CUE.finditer(page.text)
-                      if structure.region(page.page_number, m.start()) in S.CONTENT_REGIONS), None)
+                      if structure.region(page.page_number, m.start()) in S.CONTENT_REGIONS and not background(page, m)), None)
             if m:
                 names = list({d.district: d for d in excepted}.values())
                 return Jurisdiction(STATEWIDE, [], page.page_number, _snip(page.text, m.start(), m.end()),
@@ -179,11 +180,34 @@ def extract_jurisdiction(pages, structure: S.DocumentStructure) -> Jurisdiction:
                             (_IMPLEMENT_ACROSS, "STATEWIDE_CUE_IMPLEMENTATION"), (_TA_STATEWIDE, "STATEWIDE_CUE_TAMIL")):
             for m in pat.finditer(page.text):
                 region = structure.region(page.page_number, m.start())
-                if region in S.CONTENT_REGIONS and (method != "STATEWIDE_CUE_ABSTRACT" or region == S.ABSTRACT):
+                if region in S.CONTENT_REGIONS and (method != "STATEWIDE_CUE_ABSTRACT" or region == S.ABSTRACT) \
+                        and not background(page, m):
                     return Jurisdiction(STATEWIDE, [], page.page_number, _snip(page.text, m.start(), m.end()),
                                         region, 0.6, method, suppressed, _conditions(pages, structure, []))
     # Nothing in the content regions establishes applicability. Never guess.
     return Jurisdiction(UNKNOWN, [], None, None, None, 0.0, "NO_JURISDICTION_EVIDENCE", suppressed)
+
+
+# facts-1.2: a sentence that describes how things stand or have stood ("at
+# present 1,353 ambulances are operating across all 38 districts", "has been
+# implementing ... since 2008") says where an existing service runs, not where
+# this order applies. Such a sentence never makes an order statewide.
+_PRESENT_STATE = re.compile(
+    r"\bat\s+present\b|\bpresently\b|\bcurrently\b|\bare\s+(?:now\s+)?(?:operating|functioning|running|in\s+operation)\b|"
+    r"\bha(?:s|ve)\s+been\s+(?:successfully\s+)?(?:implement|operat|function|running|expanded)\w*|"
+    r"\bwas\s+(?:initially\s+)?launched\b|\bexisting\b|\bsince\s+\d{1,2}[./-]\d{1,2}[./-]\d{4}", re.I)
+_DIRECTS = re.compile(r"\bsanction\w*\b|\bhereby\b|\bshall\b|\bis\s+permitted\b|\bdirect\w*\b|\borders?\b|\bwill\s+be\b", re.I)
+
+
+def _sentence_at(text: str, start: int, end: int) -> str:
+    left = max(text.rfind(". ", 0, start), text.rfind(".\n", 0, start))
+    right = min([i for i in (text.find(". ", end), text.find(".\n", end)) if i >= 0] or [len(text)])
+    return text[left + 1:right + 1]
+
+
+def _describes_present_state(text: str, start: int, end: int) -> bool:
+    sentence = _sentence_at(text, start, end)
+    return bool(_PRESENT_STATE.search(sentence)) and not _DIRECTS.search(sentence)
 
 
 # ---------------------------------------------------------------------------
