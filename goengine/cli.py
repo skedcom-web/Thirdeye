@@ -142,6 +142,39 @@ def cmd_reread(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_automate(args: argparse.Namespace) -> int:
+    """Apply the automation policy in force to pending records, `--limit` at a
+    time (resumable with `--after`). Accepts validated facts and approves records
+    with no blocker and no exception, as the system actor. Never publishes."""
+    from . import automation
+
+    with session(_settings(args)) as conn:
+        result = automation.run(conn, settings=_settings(args), limit=args.limit, after_id=args.after)
+    if result["policy"] is None:
+        print("no automation policy is in force: nothing was done", file=sys.stderr)
+        return 2
+    print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
+    return 0
+
+
+def cmd_publish_batch(args: argparse.Namespace) -> int:
+    """Resume (continue) a publication batch a person started in the queue. The
+    named publisher must be an active user with the publish permission."""
+    from . import publication_queue
+    from .operations import auth as ops_auth
+
+    with session(_settings(args)) as conn:
+        user = conn.execute("SELECT id, username, role, state_id, active FROM users WHERE username = ?",
+                            (args.publisher,)).fetchone()
+        if user is None or not ops_auth.User(int(user["id"]), user["username"], user["role"], user["state_id"],
+                                             bool(user["active"])).has_permission(ops_auth.PERM_PUBLISH):
+            print(f"{args.publisher}: not an active user with the publish permission", file=sys.stderr)
+            return 2
+        state = publication_queue.process(conn, args.batch, publisher=args.publisher, limit=args.limit)
+    print(json.dumps(state["counts"], indent=1))
+    return 0
+
+
 def cmd_backfill_identity(args: argparse.Namespace) -> int:
     """Explicit, one-off run of what init_db() used to do automatically on
     every boot (see db.py's GO_IDENTITY_DEPARTMENT_CODE_MIGRATIONS comment):
@@ -1729,6 +1762,17 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("facts-read", help="BP10: read facts into the new fact tables for records already extracted (additive)")
     p.add_argument("--record", type=int, help="one record id (default: every record)")
     p.set_defaults(func=cmd_facts_read)
+
+    p = sub.add_parser("automate", help="apply the automation policy to pending records (never publishes)")
+    p.add_argument("--limit", type=int, default=200)
+    p.add_argument("--after", type=int, default=0, help="continue after this record id")
+    p.set_defaults(func=cmd_automate)
+
+    p = sub.add_parser("publish-batch", help="continue a publication batch started on the Bulk Publication page")
+    p.add_argument("--batch", type=int, required=True)
+    p.add_argument("--publisher", required=True, help="username of an active user with the publish permission")
+    p.add_argument("--limit", type=int, default=200)
+    p.set_defaults(func=cmd_publish_batch)
 
     p = sub.add_parser("reread", help="re-read one untouched record in place with the current engine (history kept)")
     p.add_argument("--record", type=int, required=True)

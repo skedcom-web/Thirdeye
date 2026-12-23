@@ -11,7 +11,8 @@ written criteria and the evidence the reading itself carries:
 
 What this does NOT do, on purpose (governance, unchanged):
 - it writes nothing: no fact_reviews row, no approval, no publication. It is
-  computed fresh every time from what is stored;
+  computed fresh every time from what is stored. Automatic acceptance under a
+  policy (automation.py, V008) is a separate, recorded act that reads this;
 - "validated" is not "confirmed": the public page still shows only facts a
   person confirmed or corrected, and approval and publication stay the
   separate, authorised actions they were;
@@ -40,6 +41,10 @@ from __future__ import annotations
 from collections import defaultdict
 
 VALIDATED, EXCEPTION, INFORMATION, DECIDED = "validated", "exception", "information", "decided"
+# automation (V008): a validated fact accepted by the system actor under the
+# policy. Re-checked every time: if its evidence no longer validates, it is an
+# exception again, acceptance or not.
+ACCEPTED = "accepted"
 
 CRITERIA = {
     "R1": "the kind of reference is printed beside it",
@@ -215,6 +220,11 @@ def validate(conn, record_id: int, sections: dict) -> dict:
                 states[fid] = _exception("A person marked it unresolved.")
             elif x["state"] == "rejected":
                 states.pop(fid, None)
+            elif x["state"] == "accepted" and states.get(fid, {}).get("status") == VALIDATED:
+                how = x["acceptance"]
+                states[fid] = {**states[fid], "status": ACCEPTED,
+                               "accepted": f"accepted automatically under policy {how['policy_key']}-v{how['policy_version']} "
+                                           f"on {how['accepted_at'][:10]} ({how['actor']})"}
             elif fid not in states:
                 states[fid] = _exception("Added by a person and not yet decided.")
         out[table] = states
@@ -230,7 +240,7 @@ def record_summary(conn, record_id: int, sections: dict | None = None) -> dict:
 
     sections = sections if sections is not None else staff(conn, record_id)
     states = validate(conn, record_id, sections)
-    counts = {VALIDATED: 0, EXCEPTION: 0, INFORMATION: 0, DECIDED: 0}
+    counts = {VALIDATED: 0, ACCEPTED: 0, EXCEPTION: 0, INFORMATION: 0, DECIDED: 0}
     queue = []
     by_criterion: dict[str, int] = defaultdict(int)
     for table, section in sections.items():

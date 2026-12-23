@@ -53,27 +53,43 @@ def eligibility(conn: sqlite3.Connection, record_id: int) -> dict[str, Any]:
 
 
 def publish(conn: sqlite3.Connection, record_id: int, *, publisher: str, note: str | None = None,
-            confirmed: bool = False) -> None:
+            confirmed: bool = False, batch_id: int | None = None) -> bool:
+    """Publish one approved, eligible record. Returns True if this call published
+    it, False if it was already published (no second event). Eligibility is
+    checked now, in this transaction; the state change is conditional, so two
+    publishers racing on one record cannot both publish it."""
+    from .transactions import atomic
+
     if not publisher:
         raise PublicationError("a publisher identity is required")
+    if publisher.startswith("system:"):
+        raise PublicationError("publication is an authorised person's action, never automatic")
     if not confirmed:
         raise PublicationError("publication requires explicit confirmation of the summary")
-    e = eligibility(conn, record_id)
-    row = conn.execute("SELECT publication_status FROM go_records WHERE id = ?", (record_id,)).fetchone()
-    if row["publication_status"] == PUBLISHED:
-        return  # idempotent: already published, no duplicate event
-    if not e["eligible"]:
-        raise PublicationError("not publication-eligible: " + "; ".join(b["code"] for b in e["blockers"]))
-    conn.execute(
-        "UPDATE go_records SET publication_status = 'published', published_at = ?, published_by = ?, "
-        "publication_note = ?, withdrawn_at = NULL, withdrawn_by = NULL, withdrawn_reason = NULL WHERE id = ?",
-        (utcnow(), publisher, note, record_id),
-    )
-    audit.record(
-        conn, action="record.published", entity_type="go_record", entity_id=record_id, actor=publisher,
-        field_name="publication_status", before_value=row["publication_status"], after_value=PUBLISHED,
-        detail={"note": note, "warnings_acknowledged": [w["code"] for w in e["warnings"]]},
-    )
+    with atomic(conn):
+        row = conn.execute("SELECT publication_status FROM go_records WHERE id = ? FOR UPDATE", (record_id,)).fetchone()
+        if row is None:
+            raise LookupError(f"no record {record_id}")
+        if row["publication_status"] == PUBLISHED:
+            return False  # idempotent: already published, no duplicate event
+        e = eligibility(conn, record_id)
+        if not e["eligible"]:
+            raise PublicationError("not publication-eligible: " + "; ".join(b["code"] for b in e["blockers"]))
+        changed = conn.execute(
+            "UPDATE go_records SET publication_status = 'published', published_at = ?, published_by = ?, "
+            "publication_note = ?, withdrawn_at = NULL, withdrawn_by = NULL, withdrawn_reason = NULL "
+            "WHERE id = ? AND status = 'approved' AND publication_status <> 'published'",
+            (utcnow(), publisher, note, record_id),
+        ).rowcount
+        if changed != 1:
+            return False
+        audit.record(
+            conn, action="record.published", entity_type="go_record", entity_id=record_id, actor=publisher,
+            field_name="publication_status", before_value=row["publication_status"], after_value=PUBLISHED,
+            detail={"note": note, "warnings_acknowledged": [w["code"] for w in e["warnings"]],
+                    **({"batch_id": batch_id} if batch_id is not None else {})},
+        )
+    return True
 
 
 def withdraw(conn: sqlite3.Connection, record_id: int, *, actor: str, reason: str) -> None:

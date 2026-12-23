@@ -1851,6 +1851,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     _register_operations_routes(app)
     _register_agent_routes(app)
+    _register_governance_routes(app)
 
     return app
 
@@ -1860,6 +1861,13 @@ def _register_operations_routes(app: FastAPI) -> None:
     from . import operations_routes
 
     operations_routes.register(app)
+
+
+def _register_governance_routes(app: FastAPI) -> None:
+    """V008: automation policy, exception queue and the central publication queue."""
+    from . import governance_routes
+
+    governance_routes.register(app)
 
 
 def _register_agent_routes(app: FastAPI) -> None:

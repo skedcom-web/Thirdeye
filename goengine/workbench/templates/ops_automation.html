@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Automation &amp; Exceptions · Third Eye{% endblock %}
+{% block content %}
+<div class="occ-page-header">
+  <div>
+    <div class="occ-page-kicker">Review</div>
+    <h1 class="occ-page-title">Automation &amp; Exceptions</h1>
+    <p class="muted" style="margin:4px 0 0;">What the system may settle on its own, and the orders that still need a person. The system never publishes: publication stays on the Bulk Publication page.</p>
+  </div>
+</div>
+
+{% if message %}<div class="panel" role="status" id="automation-message" style="margin-bottom:12px;"><span class="pill ok">done</span> {{ message }}</div>{% endif %}
+{% if error %}<div class="panel" role="alert" id="automation-error" style="margin-bottom:12px;"><span class="pill bad">not done</span> {{ error }}</div>{% endif %}
+
+<div class="panel" id="policy-panel">
+  <h2 style="margin-top:0;">Automation policy</h2>
+  {% if policy %}
+  <p>In force: <strong>{{ policy.key }} version {{ policy.version }}</strong>, set by {{ policy.created_by }} on {{ policy.created_at }}. Reason: {{ policy.reason }}</p>
+  {% else %}
+  <p><span class="pill warn">No policy in force</span> Nothing is accepted or approved automatically: every fact and every order waits for a person, as before.</p>
+  {% endif %}
+  <ul>
+    {% for name, words in words.items() %}
+    {% set value = policy.settings[name] if policy else none %}
+    <li>{{ words }}: <strong>{% if name == 'informational_warnings' %}{{ (value or [])|join(', ') or 'none' }}{% else %}{{ 'yes' if value else 'no' }}{% endif %}</strong></li>
+    {% endfor %}
+  </ul>
+  <p class="muted" style="font-size:12px;">Blockers (contradictions, missing core fields, duplicates, not a GO) always stop approval and publication. Exceptions stop automatic approval; a person may still approve with a reason. Information is recorded and stops nothing. Nothing is ever inferred to clear an exception: an order that states no district stays UNKNOWN.</p>
+
+  {% if can_manage %}
+  <details id="policy-edit"><summary>Change the policy (saved as a new version; platform administrator only)</summary>
+    <form method="post" action="/ops/automation/policy" style="display:flex; flex-direction:column; gap:6px; margin-top:8px;">
+      {% for name in ('accept_validated_facts', 'auto_approve', 'accept_unstated_jurisdiction', 'show_accepted_facts_publicly') %}
+      <label><input type="checkbox" name="{{ name }}" value="1" {{ 'checked' if policy and policy.settings[name] }}> {{ words[name] }}</label>
+      {% endfor %}
+      <fieldset><legend>{{ words.informational_warnings }}</legend>
+        {% for code, why in candidates.items() %}
+        <label><input type="checkbox" name="informational_warnings" value="{{ code }}" {{ 'checked' if policy and code in policy.settings.informational_warnings }}> {{ code }} &mdash; <span class="muted">{{ why }}</span></label><br>
+        {% endfor %}
+      </fieldset>
+      <label class="field-label" for="policy-reason">Reason for the change (recorded)</label>
+      <input type="text" id="policy-reason" name="reason" required maxlength="300">
+      <div><button type="submit" class="btn-primary">Save as a new version</button></div>
+    </form>
+  </details>
+  {% endif %}
+
+  {% if history %}
+  <details><summary>Policy history ({{ history|length }} version{{ '' if history|length == 1 else 's' }})</summary>
+    <table><thead><tr><th>Version</th><th>By</th><th>When</th><th>Reason</th><th>Settings</th></tr></thead><tbody>
+    {% for h in history %}<tr><td>{{ h.version }}</td><td>{{ h.created_by }}</td><td>{{ h.created_at }}</td><td>{{ h.reason }}</td><td class="mono" style="font-size:11px;">{{ h.settings|tojson }}</td></tr>{% endfor %}
+    </tbody></table>
+  </details>
+  {% endif %}
+</div>
+
+{% if can_run and policy %}
+<form method="post" action="/ops/automation/run" class="panel" style="margin-top:16px;" id="automation-run">
+  <input type="hidden" name="after_id" value="{{ next_after }}">
+  <p style="margin-top:0;">Apply the policy to pending orders, 200 at a time{% if next_after %}, continuing after record #{{ next_after }}{% endif %}. Validated facts are accepted; an order with no blocker and no exception is approved by the system. Nothing is published.</p>
+  <button type="submit">Apply the policy now</button>
+</form>
+{% endif %}
+
+<div class="panel" style="margin-top:16px;">
+  <h2 style="margin-top:0;">Pending orders and what stands in the way ({{ pending }})</h2>
+  <table id="exception-queue">
+    <thead><tr><th>#</th><th>Order</th><th>Blockers</th><th>Exceptions (need a person)</th><th>Information</th><th>Automatic approval</th></tr></thead>
+    <tbody>
+    {% for r in queue %}
+    <tr>
+      <td><a href="/records/{{ r.id }}">#{{ r.id }}</a></td>
+      <td class="mono" style="font-size:11px;">{{ r.canonical_go_id or '' }}</td>
+      <td style="font-size:12px;">{% for b in r.blockers %}<div><span class="pill bad">{{ b.code }}</span> {{ b.message }}</div>{% else %}<span class="muted">none</span>{% endfor %}</td>
+      <td style="font-size:12px;">
+        {% for e in r.exceptions if e.code != 'FACT_EXCEPTION' %}<div><span class="pill warn">{{ e.code }}</span> {{ e.message }}{% if e.page %} (page {{ e.page }}){% endif %}</div>{% endfor %}
+        {% for message, group in r.exceptions|selectattr('code', 'equalto', 'FACT_EXCEPTION')|groupby('message') %}
+        <div><span class="pill warn">FACT_EXCEPTION</span> {{ message }}{% if group|length > 1 %} ({{ group|length }} facts){% endif %}{% set pages = group|map(attribute='page')|select|unique|list %}{% if pages %} (page{{ 's' if pages|length > 1 }} {{ pages|join(', ') }}){% endif %}</div>
+        {% endfor %}
+        {% if not r.exceptions %}<span class="muted">none</span>{% endif %}
+      </td>
+      <td style="font-size:12px;">{% for i in r.information %}<div class="muted">{{ i.code }}: {{ i.message }}</div>{% else %}<span class="muted">none</span>{% endfor %}</td>
+      <td>{% if r.auto_approvable %}<span class="pill ok">allowed</span>{% elif not policy or not policy.settings.auto_approve %}<span class="muted">policy off</span>{% else %}<span class="pill warn">needs a person</span>{% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="muted">No pending order.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div style="display:flex; gap:12px; align-items:center; margin-top:12px;">
+    {% if page > 1 %}<a class="btn ghost" href="/ops/automation?page={{ page - 1 }}">← Previous</a>{% endif %}
+    <span class="muted">Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a class="btn ghost" href="/ops/automation?page={{ page + 1 }}">Next →</a>{% endif %}
+  </div>
+</div>
+{% endblock %}

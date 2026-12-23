@@ -15,11 +15,12 @@
   <div class="panel" id="facts-validation" style="margin:8px 0;">
     <strong>Extraction check:</strong>
     <span class="pill ok">{{ vc.validated }} machine-validated</span>
+    {% if vc.accepted %}<span class="pill ok">{{ vc.accepted }} accepted automatically</span>{% endif %}
     <span class="pill {{ 'warn' if vc.exception else 'ok' }}">{{ vc.exception }} exception{{ '' if vc.exception == 1 else 's' }}</span>
     {% if vc.information %}<span class="pill neutral">{{ vc.information }} information only</span>{% endif %}
     {% if vc.decided %}<span class="pill ok">{{ vc.decided }} decided by a person</span>{% endif %}
     <span class="muted">&middot; readiness: {{ validation.readiness_label }}</span>
-    <p class="muted" style="font-size:12px;">Machine-validated means the reading meets a written criterion with evidence from the order (shown on each fact). It is not a person's confirmation: the public page still shows only confirmed or corrected facts, and approval and publication are unchanged.</p>
+    <p class="muted" style="font-size:12px;">Machine-validated means the reading meets a written criterion with evidence from the order (shown on each fact). Accepted automatically means the system accepted a validated fact under the automation policy in force, with the policy, criterion and evidence recorded. Neither is a person's confirmation, and a person's decision always wins. Approval and publication are separate steps.</p>
     {% if validation.exceptions %}<details open><summary>Exceptions to look at ({{ validation.exceptions|length }})</summary><ul>
       {% for e in validation.exceptions %}<li>{{ e.section }}{% if e.page %} &middot; {{ page_link(e.page) }}{% endif %}: <strong>{{ e.what }}</strong> &mdash; {{ e.reason }}</li>{% endfor %}
     </ul></details>{% endif %}
@@ -63,12 +64,17 @@
             {% for c in x.source_cells %}<a href="/records/{{ record.record_id }}/tables/{{ c.page }}/{{ c.index }}/cells/{{ c.row }}/{{ c.col }}.png" target="_blank" title="{{ c.text }}">cell {{ c.col + 1 }} (page {{ c.page }})</a>{% if not loop.last %} &middot; {% endif %}{% endfor %}</div>{% endif %}
           {% set vs = validation.states[table].get(f.id) if validation else none %}
           {% if vs and vs.status == 'validated' %}<div class="pill ok" style="white-space:normal;">Machine-validated ({{ vs.criterion }}): {{ vs.reason }}</div>
+          {% elif vs and vs.status == 'accepted' %}<div class="pill ok" style="white-space:normal;">Accepted automatically ({{ vs.criterion }}): {{ vs.reason }} &middot; {{ vs.accepted }}</div>
           {% elif vs and vs.status == 'exception' %}<div class="pill warn" style="white-space:normal;">Exception: {{ vs.reason }}</div>{% endif %}
           {% for w in x.warnings %}<div class="pill warn" style="white-space:normal;">{{ w }}</div>{% endfor %}
           <div class="muted" style="font-size:11px;">{% if f.origin == 'human' %}entered by {{ f.created_by }}{% else %}software confidence {{ '%.0f'|format((f.confidence or 0) * 100) }}% (not a probability){% endif %}</div>
         </td>
         <td>
           {% if x.state == 'unreviewed' %}<span class="pill warn" style="white-space:normal;">{{ x.state_words }}</span>
+          {% elif x.state == 'accepted' %}
+            <span class="pill neutral" style="white-space:normal;">{{ x.state_words }}</span>
+            <div class="muted" style="font-size:12px;">{{ x.acceptance.actor }} &middot; {{ x.acceptance.accepted_at[:16].replace('T', ' ') }}</div>
+            <div class="muted" style="font-size:11px;">A person may still confirm, correct or reject it; a person's decision always wins.</div>
           {% else %}
             <span class="pill {{ 'bad' if x.state == 'rejected' else 'warn' if x.state == 'unresolved' else 'ok' }}" style="white-space:normal;">{{ x.state_words }}</span>
             <div class="muted" style="font-size:12px;">{{ x.decision.reviewer }} &middot; {{ x.decision.reviewed_at[:16].replace('T', ' ') }}</div>

@@ -64,7 +64,7 @@ def check_allowed(conn: sqlite3.Connection, record_id: int) -> None:
     if record is None:
         raise RereadRefused(f"no record {record_id}")
     # an earlier re-read is the only trace that does not stop another one
-    reasons = [r for r in dedup.protection_reasons(conn, record_id) if r != dedup.REREAD]
+    reasons = [r for r in dedup.protection_reasons(conn, record_id) if r not in (dedup.REREAD, dedup.AUTO_ACCEPTED)]
     if record["status"] != "pending" or record["publication_status"] != "unpublished" or reasons:
         raise RereadRefused("This record carries a person's work and is not re-read: " + "; ".join(reasons or [record["status"]]))
     if conn.execute("SELECT 1 FROM go_jurisdiction WHERE record_id = ? AND origin <> 'extracted'", (record_id,)).fetchone():

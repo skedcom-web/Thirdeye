@@ -24,8 +24,9 @@ def _state(conn, record_id, fact_id):
     return next(x for x in view.staff(conn, record_id)["go_parties"]["rows"] if x["fact"]["id"] == fact_id)["state"]
 
 
-def test_head_is_v007_and_it_is_recorded(conn):
-    assert migrations.head() == 7 and 7 in migrations.applied(conn.raw)
+def test_v007_is_applied_and_recorded(conn):
+    # V008 (automated governance) follows V007; V007 stays applied and recorded
+    assert migrations.head() >= 7 and 7 in migrations.applied(conn.raw)
     migrations.assert_at_head(conn.raw)
 
 
@@ -173,15 +174,24 @@ def test_migration_from_v006_keeps_data_and_rolls_back_only_while_unused():
                 return raw.execute("SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint"
                                    " WHERE connamespace = 'public'::regnamespace ORDER BY 1, 2").fetchall()
 
+            def apply_v007():
+                # V007 on its own (V008 follows it and is tested by itself)
+                m = next(m for m in migrations.discover() if m.version == 7)
+                with raw.transaction():
+                    raw.execute(m.sql)
+                    raw.execute("INSERT INTO schema_migrations (version, name, checksum) VALUES (%s, %s, %s)",
+                                (m.version, m.name, m.checksum))
+                return [7]
+
             data, before = _snapshot(raw, tables), schema()
-            assert migrations.up(raw, log=lambda *_: None) == [7]
+            assert apply_v007() == [7]
             assert _snapshot(raw, tables) == data and raw.execute("SELECT count(*) FROM fact_reviews").fetchone()[0] == 0
             header = next(m for m in migrations.discover() if m.version == 7).sql.split("-- Rollback", 1)[1]
             rollback = "\n".join(l[3:] for l in header.splitlines() if l.startswith("--   "))
             with raw.transaction():
                 raw.execute(rollback)
             assert schema() == before and _snapshot(raw, tables) == data
-            assert migrations.up(raw, log=lambda *_: None) == [7]
+            assert apply_v007() == [7]
             # one unresolved row (guards for its parents are off only to seed it)
             raw.execute("ALTER TABLE fact_reviews DISABLE TRIGGER fact_reviews_check")
             raw.execute("SET session_replication_role = replica")

@@ -467,7 +467,11 @@
 {% if record.status == 'approved' %}
 <div class="panel" id="publication-panel" style="border-left:5px solid {{ 'var(--ok)' if pub_row.publication_status == 'published' else 'var(--warn)' }};">
   <h2>Publication</h2>
+  {% if record.reviewed_by and record.reviewed_by.startswith('system:automation:') %}
+  <p><span class="pill ok">APPROVED AUTOMATICALLY</span> <span class="muted">by the system under automation policy {{ record.reviewed_by[18:] }} on {{ record.reviewed_at }}: no blocker and no exception remained. Not a person's approval. Approval does not publish.</span></p>
+  {% else %}
   <p><span class="pill ok">APPROVED</span> <span class="muted">by {{ record.reviewed_by }} on {{ record.reviewed_at }}. Approval does not publish.</span></p>
+  {% endif %}
   {% if pub_row.publication_status == 'published' %}
   <p><span class="pill ok">PUBLISHED</span> by {{ pub_row.published_by }} on {{ pub_row.published_at }}. Visible to citizens.</p>
   {% if can_publish %}

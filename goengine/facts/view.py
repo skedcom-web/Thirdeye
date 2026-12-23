@@ -18,11 +18,13 @@ from .references import display_form  # noqa: F401  (templates show references t
 from .store import CURRENT, current_extraction
 
 ORDER = ("procurement_references", "go_amount_facts", "go_cost_lines", "go_parties", "go_places")
-STATES = ("unreviewed", "unresolved", "confirmed", "corrected", "rejected")
+STATES = ("unreviewed", "unresolved", "accepted", "confirmed", "corrected", "rejected")
 OUTSTANDING = ("unreviewed", "unresolved")  # still waiting for a decision
 _STATE_OF = {"CONFIRMED": "confirmed", "CORRECTED": "corrected", "REJECTED": "rejected",
              "UNRESOLVED": "unresolved"}
-STATE_WORDS = {"unreviewed": "Machine extracted, unreviewed", "confirmed": "Human confirmed",
+STATE_WORDS = {"unreviewed": "Machine extracted, unreviewed",
+               "accepted": "Accepted automatically under the automation policy (not a human confirmation)",
+               "confirmed": "Human confirmed",
                "corrected": "Human corrected", "rejected": "Human rejected",
                "unresolved": "Unresolved, needs judgement"}
 
@@ -113,7 +115,10 @@ def _warnings(table: str, row: dict, cells: dict | None) -> list[str]:
 
 
 def staff(conn: sqlite3.Connection, record_id: int) -> dict:
+    from .. import automation
+
     latest, history = _latest(conn, record_id)
+    accepted = automation.acceptances(conn, record_id)
     record = conn.execute("SELECT extraction_id FROM go_records WHERE id = ?", (record_id,)).fetchone()
     joined = join_continued(tableengine.load(conn, int(record["extraction_id"]))) if record else []
     extraction = current_extraction(conn, record_id)
@@ -125,8 +130,11 @@ def staff(conn: sqlite3.Connection, record_id: int) -> dict:
                               (record_id, extraction, table)).fetchall():
             row = dict(r)
             decision = latest.get((table, int(row["id"])))
+            acceptance = accepted.get((table, int(row["id"])))
+            # a person's decision always wins over an automatic acceptance
             item = {"fact": row, "decision": decision, "history": history.get((table, int(row["id"])), []),
-                    "state": _STATE_OF[decision["decision"]] if decision else "unreviewed",
+                    "acceptance": acceptance,
+                    "state": _STATE_OF[decision["decision"]] if decision else "accepted" if acceptance else "unreviewed",
                     "effective": _effective(table, row, decision), "cells": None, "occurrences": [], "source_cells": []}
             item["state_words"] = STATE_WORDS[item["state"]]
             if table == "go_cost_lines":
@@ -160,42 +168,55 @@ def waiting_total(sections: dict) -> int:
 
 
 def public(conn: sqlite3.Connection, record_id: int) -> dict:
-    """Only for a published, approved order, and only reviewed facts. {} otherwise."""
+    """Only for a published, approved order, and only reviewed facts, plus facts
+    accepted automatically when the policy in force says they may be shown
+    (each labelled as such). {} otherwise."""
+    from .. import automation
+
     gate = conn.execute("SELECT 1 FROM go_records WHERE id = ? AND status = 'approved' AND publication_status = 'published'",
                         (record_id,)).fetchone()
     if gate is None:
         return {}
+    policy = automation.current_policy(conn)
+    states = ("confirmed", "corrected") + (("accepted",) if policy and policy["settings"]["show_accepted_facts_publicly"] else ())
     sections = staff(conn, record_id)
-    shown = {t: [x for x in s["rows"] if x["state"] in ("confirmed", "corrected")] for t, s in sections.items()}
-    out: dict = {}
+    shown = {t: [x for x in s["rows"] if x["state"] in states] for t, s in sections.items()}
+    out: dict = {"automatic": any(x["state"] == "accepted" for rows in shown.values() for x in rows),
+                 "by_person": any(x["state"] != "accepted" for rows in shown.values() for x in rows)}
     if shown["procurement_references"]:
         out["references"] = []
         for x in shown["procurement_references"]:
             v = x["effective"]["value"]
             pages = sorted({o["page_number"] for o in x["occurrences"]} | {x["effective"]["page"]})
             out["references"].append({"printed": display_form(v["printed_text"]), "pages": pages,
+                                      "automatic": x["state"] == "accepted",
                                       "kind": KIND_WORDS.get(v["kind"]) if v["kind"] != "UNKNOWN" else None,
                                       "group": v["kind_group"]})
     if shown["go_amount_facts"]:
         out["amounts"] = [{"label": AMOUNT_WORDS.get(x["effective"]["value"]["amount_type"], "Amount"),
-                           "printed": x["effective"]["value"]["unit_as_printed"] if x["state"] == "confirmed" else None,
+                           "printed": x["effective"]["value"]["unit_as_printed"] if x["state"] in ("confirmed", "accepted") else None,
+                           "automatic": x["state"] == "accepted",
                            "rupees": x["effective"]["value"]["value_rupees"], "page": x["effective"]["page"],
                            "type": x["effective"]["value"]["amount_type"]} for x in shown["go_amount_facts"]]
     lines = sections["go_cost_lines"]["rows"]
     if shown["go_cost_lines"]:
         confirmed = shown["go_cost_lines"]
         out["cost_lines"] = {"lines": [{"page": x["effective"]["page"], **x["effective"]["value"],
+                                        "automatic": x["state"] == "accepted",
                                         "rupees": (x["cells"] or {}).get("line_total_rupees")
-                                        if x["state"] == "confirmed" else None} for x in confirmed],
+                                        if x["state"] in ("confirmed", "accepted") else None} for x in confirmed],
                              "partial": len(confirmed) < sum(1 for x in lines if x["state"] != "rejected"),
                              "pages": sorted({x["effective"]["page"] for x in lines})}
     if shown["go_parties"]:
         out["parties"] = [{"name": x["effective"]["value"]["name"], "role": ROLE_WORDS.get(x["effective"]["value"]["role"], ""),
                            "firm": x["effective"]["value"]["role"] == "NAMED_FIRM", "page": x["effective"]["page"],
+                           "automatic": x["state"] == "accepted",
                            "words": x["effective"]["quote"]} for x in shown["go_parties"]]
     if shown["go_places"]:
         out["places"] = [{"name": x["effective"]["value"]["name"], "role": x["effective"]["value"]["place_role"],
-                         "page": x["effective"]["page"]} for x in shown["go_places"]]
+                         "page": x["effective"]["page"], "automatic": x["state"] == "accepted"} for x in shown["go_places"]]
+    if not any(k in out for k in ("references", "amounts", "cost_lines", "parties", "places")):
+        return {}
     return out
 
 

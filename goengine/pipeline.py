@@ -164,6 +164,19 @@ def parse_document(
         audit.record(conn, action="facts.failed", entity_type="go_record", entity_id=record_id,
                      detail={"error": f"{type(exc).__name__}: {exc}"[:300]})
 
+    # V008: under an automation policy, validated facts are accepted and a record
+    # with no blocker and no exception is approved by the system actor. With no
+    # policy this does nothing. It never publishes, and a failure never blocks
+    # extraction: the record simply stays for a person.
+    try:
+        from . import automation
+
+        if automation.current_policy(conn) is not None:
+            automation.process_record(conn, record_id, settings=settings)
+    except Exception as exc:
+        audit.record(conn, action="automation.failed", entity_type="go_record", entity_id=record_id,
+                     detail={"error": f"{type(exc).__name__}: {exc}"[:300]})
+
     row = conn.execute(
         "SELECT discovered_id FROM documents WHERE id = ?", (document_id,)
     ).fetchone()

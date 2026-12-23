@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Bulk Publication · Third Eye{% endblock %}
+{% block content %}
+<div class="occ-page-header">
+  <div>
+    <div class="occ-page-kicker">Review</div>
+    <h1 class="occ-page-title">Bulk Publication</h1>
+    <p class="muted" style="margin:4px 0 0;">Every approved order that is not yet public. Publish the eligible ones together. Each order is checked again, one by one, at the moment it is published; an order with a blocker is never published.</p>
+  </div>
+</div>
+
+{% if message %}<div class="panel" role="status" style="margin-bottom:12px;"><span class="pill ok">done</span> {{ message }}</div>{% endif %}
+{% if error %}<div class="panel" role="alert" id="publish-error" style="margin-bottom:12px;"><span class="pill bad">not done</span> {{ error }}</div>{% endif %}
+
+<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;" id="publish-counts">
+  <span class="qf-chip">Matching <span class="qf-count" id="count-matching">{{ q.matching }}</span></span>
+  <span class="qf-chip">Eligible <span class="qf-count" id="count-eligible">{{ q.eligible_count }}</span></span>
+  <span class="qf-chip">Blocked <span class="qf-count" id="count-blocked">{{ q.blocked_count }}</span></span>
+  <span class="qf-chip">Selected <span class="qf-count" id="count-selected">0</span></span>
+  {% if q.withdrawn_count %}<span class="qf-chip" title="Withdrawn orders go back only from their own page">Withdrawn (not in this queue) <span class="qf-count">{{ q.withdrawn_count }}</span></span>{% endif %}
+</div>
+<p class="muted" style="font-size:12px; margin-top:0;">Eligible and blocked counts use each order's last assessment; the rows below and every publication are checked afresh.</p>
+
+<form method="get" action="/ops/publish" class="panel" style="margin-bottom:16px;" id="publish-filters">
+  <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end;">
+    <div><label class="field-label">Search</label><input type="text" name="q" value="{{ f.q }}" placeholder="GO number, subject, file"></div>
+    <div><label class="field-label">Department</label>
+      <select name="department"><option value="">All</option>
+      {% for d in options.departments %}<option value="{{ d }}" {{ 'selected' if f.department == d }}>{{ d }}</option>{% endfor %}</select></div>
+    <div><label class="field-label">District</label>
+      <select name="district"><option value="">All</option>
+      {% for d in options.districts %}<option value="{{ d }}" {{ 'selected' if f.district == d }}>{{ d }}</option>{% endfor %}</select></div>
+    <div><label class="field-label">Source</label>
+      <select name="source"><option value="">All</option>
+      {% for s in options.sources %}<option value="{{ s.id }}" {{ 'selected' if f.source == s.id|string }}>{{ s.name }}</option>{% endfor %}</select></div>
+    <div><label class="field-label">Jurisdiction</label>
+      <select name="jurisdiction"><option value="">All</option>
+      {% for d in options.jurisdictions %}<option value="{{ d }}" {{ 'selected' if f.jurisdiction == d }}>{{ d }}</option>{% endfor %}</select></div>
+    <div><label class="field-label">GO date from</label><input type="date" name="date_from" value="{{ f.date_from }}"></div>
+    <div><label class="field-label">GO date to</label><input type="date" name="date_to" value="{{ f.date_to }}"></div>
+    <div><label class="field-label">Readiness</label>
+      <select name="readiness"><option value="">All</option>
+        <option value="eligible" {{ 'selected' if f.readiness == 'eligible' }}>Eligible</option>
+        <option value="blocked" {{ 'selected' if f.readiness == 'blocked' }}>Blocked</option></select></div>
+    <div><button type="submit">Filter</button> <a class="btn ghost" href="/ops/publish">Reset</a></div>
+  </div>
+</form>
+
+<form method="post" action="/ops/publish" id="publish-form">
+  {% for k, v in f.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <div class="panel">
+    <h2 style="margin-top:0;">Eligible to publish</h2>
+    <table id="eligible-table">
+      <thead><tr>
+        <th>{% if can_publish %}<input type="checkbox" id="select-page" aria-label="Select every eligible order on this page">{% endif %}</th>
+        <th>#</th><th>GO</th><th>Date</th><th>Department</th><th>Subject</th><th>District / area</th><th>Approved</th><th>Notes</th>
+      </tr></thead>
+      <tbody>
+      {% set eligible = q.rows|selectattr('eligible')|list %}
+      {% for r in eligible %}
+      <tr>
+        <td>{% if can_publish %}<input type="checkbox" class="publish-row" name="record_ids" value="{{ r.id }}" aria-label="Select #{{ r.id }}">{% endif %}</td>
+        <td><a href="/records/{{ r.id }}">#{{ r.id }}</a></td>
+        <td>{{ r.go_number or '—' }}<div class="mono muted" style="font-size:11px;">{{ r.canonical_go_id or '' }}</div></td>
+        <td>{{ r.go_date or '—' }}</td>
+        <td>{{ r.department or '—' }}</td>
+        <td style="max-width:300px;">{{ (r.subject or '—')[:120] }}{{ '…' if r.subject and r.subject|length > 120 }}</td>
+        <td>{{ r.districts|join(', ') if r.districts else (r.jurisdiction_type or 'UNKNOWN') }}</td>
+        <td>{% if r.automatic_approval %}<span class="pill ok" title="Approved by the system under the automation policy">automatically</span>{% else %}<span class="pill ok">by {{ r.reviewed_by }}</span>{% endif %}{% if r.human_exception %}<div><span class="pill warn">Human exception</span></div>{% endif %}</td>
+        <td style="font-size:12px;">{% for w in r.warnings %}<div class="muted">{{ w.code }}</div>{% endfor %}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="9" class="muted">No eligible order on this page.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+
+    {% if can_publish %}
+    <div style="margin-top:12px; display:flex; flex-direction:column; gap:8px;" id="publish-actions">
+      <label><input type="radio" name="scope" value="selected" checked> Publish the orders ticked above</label>
+      <label><input type="radio" name="scope" value="all" id="scope-all"> Publish <strong>all {{ q.eligible_count }} eligible</strong> orders matching the filters (every page)</label>
+      <label class="field-label" for="publish-note">Note recorded with each publication (optional)</label>
+      <input type="text" id="publish-note" name="note" maxlength="300" placeholder="e.g. weekly publication">
+      <label><input type="checkbox" name="confirm" value="1" id="publish-confirm"> I confirm these orders should be made public. Each is checked again before it is published; any that is no longer eligible is skipped and reported.</label>
+      <div><button type="submit" class="btn-primary" id="publish-btn">Publish</button></div>
+    </div>
+    {% else %}
+    <p class="muted">Your role can see this queue but cannot publish.</p>
+    {% endif %}
+  </div>
+</form>
+
+<div class="panel" style="margin-top:16px;">
+  <h2 style="margin-top:0;">Blocked: not offered for publication</h2>
+  <table id="blocked-table">
+    <thead><tr><th>#</th><th>GO</th><th>Department</th><th>Why it cannot be published</th></tr></thead>
+    <tbody>
+    {% for r in q.rows if not r.eligible %}
+    <tr>
+      <td><a href="/records/{{ r.id }}">#{{ r.id }}</a></td>
+      <td>{{ r.go_number or '—' }}<div class="mono muted" style="font-size:11px;">{{ r.canonical_go_id or '' }}</div></td>
+      <td>{{ r.department or '—' }}</td>
+      <td>{% for b in r.blockers %}<div><span class="pill bad">{{ b.code }}</span> {{ b.message }}{% if b.page %} (page {{ b.page }}){% endif %}</div>{% endfor %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="4" class="muted">No blocked order on this page.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div style="display:flex; gap:12px; align-items:center; margin-top:12px;">
+  {% if q.page > 1 %}<a class="btn ghost" href="/ops/publish?page={{ q.page - 1 }}&page_size={{ q.page_size }}&{{ qs }}">← Previous</a>{% endif %}
+  <span class="muted">Page {{ q.page }} of {{ q.pages }} ({{ q.total }} order{{ '' if q.total == 1 else 's' }})</span>
+  {% if q.page < q.pages %}<a class="btn ghost" href="/ops/publish?page={{ q.page + 1 }}&page_size={{ q.page_size }}&{{ qs }}">Next →</a>{% endif %}
+</div>
+
+{% if batches %}
+<div class="panel" style="margin-top:16px;">
+  <h2 style="margin-top:0;">Recent publication batches</h2>
+  <table><thead><tr><th>Batch</th><th>By</th><th>When</th><th>Status</th><th>Waiting</th></tr></thead><tbody>
+  {% for b in batches %}<tr><td><a href="/ops/publish/batches/{{ b.id }}">#{{ b.id }}</a></td><td>{{ b.requested_by }}</td><td>{{ b.requested_at }}</td><td>{{ b.status }}</td><td>{{ b.waiting }}</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+{% endif %}
+
+<script>
+(function () {
+  var form = document.getElementById("publish-form");
+  if (!form) return;
+  var all = document.getElementById("select-page");
+  var rows = form.querySelectorAll(".publish-row");
+  var count = document.getElementById("count-selected");
+  var scopeAll = document.getElementById("scope-all");
+  function refresh() {
+    var n = scopeAll && scopeAll.checked ? {{ q.eligible_count }} : form.querySelectorAll(".publish-row:checked").length;
+    count.textContent = n;
+  }
+  if (all) all.addEventListener("change", function () { rows.forEach(function (b) { b.checked = all.checked; }); refresh(); });
+  rows.forEach(function (b) { b.addEventListener("change", refresh); });
+  form.querySelectorAll("input[name=scope]").forEach(function (r) { r.addEventListener("change", refresh); });
+  form.addEventListener("submit", function (e) {
+    var n = parseInt(count.textContent, 10) || 0;
+    if (n === 0) { e.preventDefault(); alert("Select at least one eligible order."); return; }
+    if (!confirm("Publish " + n + " order(s)? Each is checked again before it is published.")) { e.preventDefault(); return; }
+    var btn = document.getElementById("publish-btn"); btn.disabled = true; btn.textContent = "Publishing…";
+  });
+})();
+</script>
+{% endblock %}

@@ -16,7 +16,8 @@ from goengine.operations import review as ops_review
 from goengine.workbench.app import create_app
 
 ROLES = [auth.ROLE_PLATFORM_ADMIN, auth.ROLE_REVIEWER, auth.ROLE_AUDITOR, auth.ROLE_READ_ONLY]
-REVIEW_MENU = ["/ops/review", "/ops/review/districts", "/ops/review/facts", "/ops/registers?kind=queue", "/ops/registers?kind=all",
+REVIEW_MENU = ["/ops/review", "/ops/review/districts", "/ops/review/facts", "/ops/publish", "/ops/automation",
+               "/ops/registers?kind=queue", "/ops/registers?kind=all",
                "/ops/review/dashboard"]
 SPECIALIST = ["/ops/failures", "/ops/review?queue=failure", "/ops/metadata-workbench", "/ops/ocr-recovery"]
 OLD_ADDRESSES = [

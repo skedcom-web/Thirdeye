@@ -403,6 +403,44 @@ def approve(
     )
 
 
+def approve_automatically(conn: sqlite3.Connection, record_id: int, *, actor: str, policy: dict, gate: dict) -> None:
+    """Approval by the system actor under the automation policy (automation.py).
+    The same readiness rule decides as for a person: a blocked record is never
+    approved, a human exception never automatically, and the only warnings
+    allowed are the ones the policy names as information (the gate says which).
+    Recorded as `record.approved` with `automatic: true`, the policy and the gate."""
+    from . import assessment
+
+    row = _require_record(conn, record_id)
+    _refuse_if_published(row)
+    _require_pending(row, "approve")
+    if not actor.startswith("system:automation:"):
+        raise ReviewError("an automatic approval is made by the automation system actor only")
+    ready = assessment.readiness(conn, record_id)
+    if ready["level"] == assessment.LEVEL_BLOCKED or ready["overridden"]:
+        raise ReviewError("This record needs a person: it is blocked or carries a human exception.")
+    informational = {i["code"] for i in gate["information"]}
+    open_warnings = [w["code"] for w in ready["warnings"] if w["code"] not in informational]
+    if open_warnings or gate["exceptions"] or gate["blockers"]:
+        raise ReviewError("This record has exceptions and is not approved automatically: "
+                          + ", ".join(open_warnings + [e["code"] for e in gate["exceptions"]]))
+    ref = f"{policy['key']}-v{policy['version']}"
+    note = f"Approved automatically under automation policy {ref}: no blocker and no exception."
+    conn.execute(
+        "UPDATE go_records SET status = ?, reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE id = ? AND status = ?",
+        (STATUS_APPROVED, actor, utcnow(), note, record_id, STATUS_PENDING),
+    )
+    _sync_discovered_status(conn, record_id, crawler.STATUS_VERIFIED, actor, note)
+    audit.record(
+        conn, action="record.approved", entity_type="go_record", entity_id=record_id, actor=actor,
+        field_name="status", before_value=row["status"], after_value=STATUS_APPROVED,
+        detail={"automatic": True, "policy": ref, "policy_id": policy["id"], "note": note,
+                "readiness": ready["level"], "information": sorted(informational) or None,
+                "warnings_acknowledged": None, "overridden_blockers": None, "override_ids": None, "reason": None,
+                "assessor_version": assessment.ASSESSOR_VERSION, **decided_values(conn, record_id)},
+    )
+
+
 def reject(
     conn: sqlite3.Connection, record_id: int, *, reviewer: str, reason: str
 ) -> None:

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Publication batch #{{ s.batch.id }} · Third Eye{% endblock %}
+{% block content %}
+<div class="occ-page-header">
+  <div>
+    <div class="occ-page-kicker">Bulk Publication</div>
+    <h1 class="occ-page-title">Publication batch #{{ s.batch.id }}</h1>
+    <p class="muted" style="margin:4px 0 0;">Started by {{ s.batch.requested_by }} on {{ s.batch.requested_at }} &middot; {{ s.selection.scope }} &middot; {{ s.batch.status }}{% if s.batch.finished_at %} on {{ s.batch.finished_at }}{% endif %}</p>
+  </div>
+</div>
+
+<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;" id="batch-counts">
+  <span class="qf-chip">Published <span class="qf-count" id="n-published">{{ s.counts.published }}</span></span>
+  <span class="qf-chip">Already published <span class="qf-count" id="n-already">{{ s.counts.already_published }}</span></span>
+  <span class="qf-chip">Not eligible <span class="qf-count" id="n-not-eligible">{{ s.counts.not_eligible }}</span></span>
+  <span class="qf-chip">Failed <span class="qf-count" id="n-failed">{{ s.counts.failed }}</span></span>
+  <span class="qf-chip">Waiting <span class="qf-count" id="n-waiting">{{ s.counts.waiting }}</span></span>
+</div>
+
+{% if s.counts.waiting and can_publish %}
+<form method="post" action="/ops/publish/batches/{{ s.batch.id }}/continue" class="panel" id="batch-continue">
+  <p style="margin-top:0;">{{ s.counts.waiting }} order(s) in this batch are still waiting (a batch is processed in steps, and an interrupted one keeps its place). Nothing already done is done again.</p>
+  <button type="submit" class="btn-primary">Continue publishing</button>
+</form>
+{% endif %}
+
+<div class="panel">
+  <table id="batch-items">
+    <thead><tr><th>#</th><th>GO</th><th>Outcome</th><th>Reason</th><th>When</th></tr></thead>
+    <tbody>
+    {% for i in s['items'] %}
+    <tr>
+      <td><a href="/records/{{ i.record_id }}">#{{ i.record_id }}</a></td>
+      <td>{{ i.go_number or '—' }}<div class="mono muted" style="font-size:11px;">{{ i.canonical_go_id or '' }}</div></td>
+      <td><span class="pill {{ 'ok' if i.outcome in ('published', 'already_published') else ('warn' if i.outcome == 'waiting' else 'bad') }}">{{ i.outcome|replace('_', ' ') }}</span></td>
+      <td>{{ i.reason or '' }}</td>
+      <td>{{ i.done_at or '' }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p><a href="/ops/publish">← Back to Bulk Publication</a></p>
+{% endblock %}

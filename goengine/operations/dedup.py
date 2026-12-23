@@ -26,7 +26,7 @@ DELETE, KEEP_NEWEST, RETAIN = "delete", "keep_newest", "retain"
 
 # Audit entries the software writes by itself. Any other entry on a record is
 # something a person did, including actions added after this was written.
-AUTOMATIC_ACTIONS = frozenset({"metadata.extracted", "record.assessed", "facts.read", "facts.failed"})
+AUTOMATIC_ACTIONS = frozenset({"metadata.extracted", "record.assessed", "facts.read", "facts.failed", "automation.failed"})
 
 _CORRECTED = "A reviewer corrected a field"
 _ACCEPTED = "A reviewer accepted a value"
@@ -42,6 +42,10 @@ _DOWNLOADED = "It has been downloaded"
 _FACT_REVIEWED = "A reviewer decided on one of its facts"
 _OVERRIDDEN = "A human exception was recorded for it"
 REREAD = "It was re-read with a newer extraction engine"
+# V008: facts accepted by the system under the automation policy. Kept (an
+# acceptance is never deleted, nor is its fact), so the record is never removed
+# as a duplicate; a re-read may still replace its reading, since no person decided.
+AUTO_ACCEPTED = "Facts were accepted automatically under the automation policy"
 
 _ACTION_REASONS = {
     "field.corrected": _CORRECTED, "field.accepted": _ACCEPTED, "field.status_set": _FIELD_STATUS,
@@ -53,6 +57,7 @@ _ACTION_REASONS = {
     "fact.confirmed": _FACT_REVIEWED, "fact.corrected": _FACT_REVIEWED, "fact.rejected": _FACT_REVIEWED,
     "fact.unresolved": _FACT_REVIEWED, "fact.added": _FACT_REVIEWED, "record.blockers_overridden": _OVERRIDDEN,
     "record.reread": REREAD, "record.reread.replaced": REREAD,
+    "fact.auto_accepted": AUTO_ACCEPTED,
 }
 
 
