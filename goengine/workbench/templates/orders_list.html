@@ -19,7 +19,7 @@
   <h1 id="orders-heading" class="page-title">Government Orders</h1>
   <p class="muted page-sub">
     {{ total }} verified Government Order{{ 's' if total != 1 else '' }}{% if selected_district %} naming {{ selected_district }}{% endif %}{% if selected_scope %} confirmed for the whole State{% endif %}{% if category_label %} with {{ category_label|lower }} words in the subject{% endif %}.
-    Each one was checked by a person against the original document.
+    Government Orders are checked against their original documents. Details validated by software are labelled accordingly. Orders requiring further human review are identified separately.
   </p>
 
   <form method="get" action="/orders" class="panel orders-filter-bar">

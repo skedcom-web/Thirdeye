@@ -614,3 +614,15 @@ def test_the_record_page_shows_automatic_acceptance_and_approval_as_the_systems(
     assert "Accepted automatically under the automation policy (not a human confirmation)" in page.text
     assert "system:automation:default-v1" in page.text and "APPROVED AUTOMATICALLY" in page.text
     assert "a person's decision always wins" in page.text
+
+
+PUBLIC_WORDING = ("Government Orders are checked against their original documents. Details validated by software are "
+                  "labelled accordingly. Orders requiring further human review are identified separately.")
+
+
+def test_public_wording_never_claims_every_order_was_checked_by_a_person(conn, app):
+    public = TestClient(app)
+    for path in ("/", "/orders"):
+        text = public.get(path).text
+        assert PUBLIC_WORDING in text, path
+        assert "checked by a person" not in text.lower(), path
